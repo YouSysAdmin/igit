@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/yousysadmin/igit/internal/fsutil"
 )
 
 // BlameLine holds blame information for a single line of a file.
@@ -49,18 +51,12 @@ func (g *Git) writeStagedBlameFile(file string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("read index contents for %s: %w", file, err)
 	}
-	tmp, err := os.CreateTemp("", "igit-blame-*")
+	tmp, err := fsutil.WriteTemp("igit-blame-*", []byte(indexContent))
 	if err != nil {
-		return "", fmt.Errorf("create temp blame file for %s: %w", file, err)
+		return "", fmt.Errorf("blame contents for %s: %w", file, err)
 	}
-	if _, err := tmp.WriteString(indexContent); err != nil {
-		_ = tmp.Close()
-		return "", fmt.Errorf("write temp blame file for %s: %w", file, err)
-	}
-	if err := tmp.Close(); err != nil {
-		return "", fmt.Errorf("close temp blame file for %s: %w", file, err)
-	}
-	return tmp.Name(), nil
+
+	return tmp, nil
 }
 
 func (g *Git) blameTargetRef(ref string) string {

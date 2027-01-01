@@ -479,8 +479,14 @@ func (c *CommitModel) loadRefDiff(ref string, fe git.FileEntry) tea.Cmd {
 	c.hist.diffSeq++
 	seq := c.hist.diffSeq
 	src := c.diff.diffSource
+	diffRef := ref
+	if fe.Status == git.FileUntracked {
+		// only a stash lists untracked files, and keeps them in a commit of their own
+		diffRef = gitops.StashUntrackedDiffRef(ref)
+	}
+
 	return func() tea.Msg {
-		lines, err := src.FileDiff(git.FileDiffRequest{Ref: ref, Path: fe.Path, OldPath: fe.OldPath, ContextLines: 3})
+		lines, err := src.FileDiff(git.FileDiffRequest{Ref: diffRef, Path: fe.Path, OldPath: fe.OldPath, ContextLines: 3})
 		return commitRefDiffMsg{seq: seq, ref: ref, path: fe.Path, orig: fe.OldPath, lines: lines, err: err}
 	}
 }
@@ -890,9 +896,9 @@ func (c *CommitModel) handleHistoryMenu(choice string) (tea.Cmd, bool) {
 func (c *CommitModel) handleHistoryConfirmed(id string, p pendingAction) (tea.Cmd, bool) {
 	switch id {
 	case "checkout":
-		return c.runHistoryOp("checkout "+p.name, func(ctx context.Context) error { return c.repo.Checkout(ctx, p.name, false) }), true
+		return c.runHistoryOp("checkout "+p.name, func(ctx context.Context) error { return c.repo.Checkout(ctx, p.name) }), true
 	case "checkout-remote":
-		return c.runHistoryOp("checkout "+p.name, func(ctx context.Context) error { return c.repo.CheckoutRemote(ctx, p.name, false) }), true
+		return c.runHistoryOp("checkout "+p.name, func(ctx context.Context) error { return c.repo.CheckoutRemote(ctx, p.name) }), true
 	case "reset-hard":
 		return c.runHistoryOp("reset to "+p.name, func(ctx context.Context) error { return c.repo.Reset(ctx, p.name, gitops.ResetHard) }), true
 	case "stash-drop":

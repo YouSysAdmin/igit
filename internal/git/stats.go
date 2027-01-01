@@ -3,7 +3,8 @@ package git
 import (
 	"os"
 	"path/filepath"
-	"strings"
+
+	"github.com/yousysadmin/igit/internal/fsutil"
 )
 
 // maxUntrackedBytes bounds the per-file size for untracked-content reads
@@ -107,6 +108,9 @@ func ComputeStats(req StatsRequest) Stats {
 				lines = cached
 			}
 		}
+		if len(lines) == 1 && lines[0].IsPlaceholder {
+			stats.Partial = true // a line too long to show, its counts are unknown
+		}
 		adds, removes := CountChanges(lines)
 		stats.Adds += adds
 		stats.Removes += removes
@@ -175,9 +179,8 @@ func safeWorkDirPath(workDir, realWorkDir, relPath string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	rel, err := filepath.Rel(realWorkDir, realFull)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return "", false
-	}
-	return full, true
+
+	_, inside := fsutil.RelInside(realWorkDir, realFull)
+
+	return full, inside
 }

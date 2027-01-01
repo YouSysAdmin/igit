@@ -8,7 +8,7 @@ import (
 )
 
 func TestViewLines_numbering(t *testing.T) {
-	p := MustParse(twoHunksWithMoreAdditionsThanRemovals)
+	p := mustParse(t, twoHunksWithMoreAdditionsThanRemovals)
 	vl := p.ViewLines()
 	require.Len(t, vl, p.LineCount())
 
@@ -43,7 +43,7 @@ func TestViewLines_numbering(t *testing.T) {
 }
 
 func TestViewLines_noNewlineMarkerAndEmptyBody(t *testing.T) {
-	vl := MustParse(removeNewlinefromEndOfFile).ViewLines()
+	vl := mustParse(t, removeNewlinefromEndOfFile).ViewLines()
 	last := vl[len(vl)-1]
 	assert.Equal(t, KindNoNewline, last.Kind)
 	assert.Equal(t, 0, last.OldNum)
@@ -58,7 +58,7 @@ func TestViewLines_noNewlineMarkerAndEmptyBody(t *testing.T) {
 
 func TestViewLines_selectionRoundTrip(t *testing.T) {
 	// pick the display rows for "+pear" and "+lemon" and stage exactly those via PatchIdx
-	p := MustParse(twoHunks)
+	p := mustParse(t, twoHunks)
 	var idxs []int
 	for _, v := range p.ViewLines() {
 		if v.Kind == KindAddition && (v.Content == "pear" || v.Content == "lemon") {

@@ -19,15 +19,14 @@ type StashEntry struct {
 }
 
 // Ref returns the stash@{N} reference.
-func (s StashEntry) Ref() string { return fmt.Sprintf("stash@{%d}", s.Index) }
+func (s StashEntry) Ref() string { return stashRef(s.Index) }
 
 // StashPushOpts tunes `git stash push`.
 type StashPushOpts struct {
 	Message          string
-	KeepIndex        bool     // --keep-index: leave staged changes in the index
-	IncludeUntracked bool     // --include-untracked
-	Staged           bool     // --staged: stash only the index (git >= 2.35)
-	Paths            []string // limit to these paths
+	KeepIndex        bool // --keep-index: leave staged changes in the index
+	IncludeUntracked bool // --include-untracked
+	Staged           bool // --staged: stash only the index (git >= 2.35)
 }
 
 // Stashes lists the stash entries, newest first.
@@ -88,10 +87,6 @@ func (g *Git) StashPush(ctx context.Context, o StashPushOpts) error {
 	if o.Message != "" {
 		args = append(args, "-m", o.Message)
 	}
-	if len(o.Paths) > 0 {
-		args = append(args, "--")
-		args = append(args, o.Paths...)
-	}
 	_, err := g.Run(ctx, git.RunOpts{GlobPathspecs: true}, args...)
 	return err
 }
@@ -115,14 +110,43 @@ func (g *Git) StashDrop(ctx context.Context, index int) error {
 }
 
 // StashFiles lists the files a stash touches, for the diff pane. The diff of
-// one file is then read through the review renderer with StashDiffRef.
+// one file is then read through the review renderer with StashDiffRef. Untracked
+// files the stash saved come last with the status FileUntracked, their content
+// is behind StashUntrackedDiffRef.
 func (g *Git) StashFiles(ctx context.Context, index int) ([]git.FileEntry, error) {
 	ref := stashRef(index)
-	out, err := g.Run(ctx, git.RunOpts{Background: true}, "diff", "--no-color", "--no-ext-diff", "--name-status", "-M", "-z", ref+"^", ref)
+	out, err := g.Run(ctx, git.RunOpts{Background: true}, git.DiffArgs("--name-status", "-M", "-z", ref+"^", ref, "--")...)
 	if err != nil {
 		return nil, err
 	}
-	return git.ParseNameStatus(out), nil
+
+	files := git.ParseNameStatus(out)
+	untracked := g.resolve(ctx, ref+"^3")
+	if untracked == "" {
+		return files, nil
+	}
+
+	out, err = g.Run(ctx, git.RunOpts{Background: true}, "ls-tree", "-r", "--name-only", "-z", untracked)
+	if err != nil {
+		return nil, err
+	}
+
+	for path := range strings.SplitSeq(strings.TrimRight(out, "\x00"), "\x00") {
+		files = append(files, git.FileEntry{Path: path, Status: git.FileUntracked})
+	}
+
+	return files, nil
+}
+
+// resolve returns the hash rev stands for, or an empty string when it names
+// nothing.
+func (g *Git) resolve(ctx context.Context, rev string) string {
+	out, err := g.Run(ctx, git.RunOpts{Background: true}, "rev-parse", "--verify", "--quiet", rev)
+	if err != nil {
+		return ""
+	}
+
+	return strings.TrimSpace(out)
 }
 
 // StashDiffRef returns the "A..B" ref that shows stash@{index} against its
@@ -130,6 +154,29 @@ func (g *Git) StashFiles(ctx context.Context, index int) ([]git.FileEntry, error
 func StashDiffRef(index int) string {
 	ref := stashRef(index)
 	return ref + "^.." + ref
+}
+
+// StashUntrackedDiffRef turns the ref of StashDiffRef into the one that shows
+// the untracked files of the same stash. Git keeps them in a third parent, a
+// commit of its own. Returns an empty string for any other ref.
+func StashUntrackedDiffRef(ref string) string {
+	parent := untrackedParent(ref)
+	if parent == "" {
+		return ""
+	}
+
+	return emptyTree + ".." + parent
+}
+
+// untrackedParent returns the commit holding a stash's untracked files for the
+// ref StashDiffRef built, or an empty string for any other ref.
+func untrackedParent(ref string) string {
+	parent, stash, ok := strings.Cut(ref, "..")
+	if !ok || parent != stash+"^" {
+		return ""
+	}
+
+	return stash + "^3"
 }
 
 func stashRef(index int) string { return fmt.Sprintf("stash@{%d}", index) }

@@ -32,14 +32,14 @@ func (c *CommitModel) openRegionMenu() {
 		c.hint = err.Error()
 		return
 	}
-	region, index, found := conflict.At(regions, dl.NewNum)
+	region, found := conflict.At(regions, dl.NewNum)
 	if !found {
 		c.hint = fmt.Sprintf("no conflict on this line, %s has %s", path, pluralConflicts(len(regions)))
 		return
 	}
-	c.pending = pendingAction{id: "region", name: path, index: index}
+	c.pending = pendingAction{id: "region", name: path, region: region}
 	c.overlay.OpenMenu(overlay.MenuSpec{
-		Title: fmt.Sprintf("conflict %d/%d in %s", index+1, len(regions), path),
+		Title: fmt.Sprintf("conflict %d/%d in %s", region.Index+1, len(regions), path),
 		Items: []overlay.MenuItem{
 			{Key: 'o', Label: "keep ours" + sideLabel(region.OursLabel), ID: "region-ours"},
 			{Key: 't', Label: "keep theirs" + sideLabel(region.TheirsLabel), ID: "region-theirs"},
@@ -69,8 +69,8 @@ func (c *CommitModel) handleRegionMenu(id string) (tea.Cmd, bool) {
 	if !ok {
 		return nil, false
 	}
-	path, index := c.pending.name, c.pending.index
-	return c.runOp(fmt.Sprintf("conflict %d in %s: %s", index+1, path, choice), func(context.Context) error {
-		return c.repo.ResolveConflictRegion(path, index, choice)
+	path, region := c.pending.name, c.pending.region
+	return c.runOp(fmt.Sprintf("conflict %d in %s: %s", region.Index+1, path, choice), func(context.Context) error {
+		return c.repo.ResolveConflictRegion(path, region, choice)
 	}), true
 }

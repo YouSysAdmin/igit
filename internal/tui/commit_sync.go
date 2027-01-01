@@ -74,7 +74,7 @@ func (c *CommitModel) handleSyncAction(action keymap.Action) tea.Cmd {
 			c.hint = "no upstream configured: set one with U on the Branches tab"
 			return nil
 		}
-		return c.runSync("pull", c.repo.PullCmd(gitops.PullOpts{}), true)
+		return c.runSync("pull", c.repo.PullCmd(), true)
 	case keymap.ActionPush:
 		c.openPushMenu()
 	case keymap.ActionAbortOrContinue:

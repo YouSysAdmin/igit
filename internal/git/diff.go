@@ -2,6 +2,7 @@ package git
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -13,6 +14,9 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/yousysadmin/igit/internal/fsutil"
+	"github.com/yousysadmin/igit/internal/patch"
 )
 
 // ChangeType represents the type of change for a diff line.
@@ -35,7 +39,8 @@ const (
 	fullFileContext = "-U1000000"
 
 	// MaxLineLength is the maximum line length (in bytes) that scanners will accept.
-	// used by parseUnifiedDiff, readReaderAsContext, and parseBlame.
+	// used by readReaderAsContext and parseBlame, and parseUnifiedDiff shows a
+	// placeholder for a longer line.
 	MaxLineLength = 1024 * 1024
 
 	// BinaryPlaceholder is the content used for binary file placeholders.
@@ -95,6 +100,9 @@ type FileDiffRequest struct {
 	ContextLines int
 }
 
+// isRename reports whether the request names a rename origin.
+func (r FileDiffRequest) isRename() bool { return r.OldPath != "" && r.OldPath != r.Path }
+
 // CountChanges tallies ChangeAdd and ChangeRemove lines in a DiffLine slice.
 // ChangeContext and ChangeDivider are excluded. new ChangeType values would
 // also fall through, which is the safe default for a line-stat counter.
@@ -139,14 +147,6 @@ type CommitInfo struct {
 type CommitLogger interface {
 	CommitLog(ref string) ([]CommitInfo, error)
 }
-
-// commitLogFormat is the git-log --format template used by (*Git).CommitLog.
-// Fields inside a record are separated by ASCII US (\x1f). records are
-// NUL-separated via -z. Subject and body are joined by a newline inside the
-// final field so the parser's SplitN naturally absorbs any control bytes
-// (including \x1f) that a crafted commit message might embed - splitCommitDesc
-// then separates subject and body on the first newline.
-const commitLogFormat = "%H%x1f%an <%ae>%x1f%cI%x1f%s%n%b"
 
 // ansiCSIRe matches complete ANSI CSI escape sequences (ESC [ ... final-byte).
 // Used by SanitizeCommitText to neutralize ANSI injection via crafted commit messages.
@@ -269,17 +269,28 @@ func (g *Git) CommitLog(ref string) ([]CommitInfo, error) {
 	if ref == "" {
 		return nil, nil
 	}
-	args := []string{
-		"log", "--no-color", "-z",
-		"--format=" + commitLogFormat,
-		"-n", strconv.Itoa(MaxCommits),
-		g.commitLogRange(ref),
-	}
-	out, err := g.runGit(args...)
+	records, err := g.ReadLog(context.Background(), g.commitLogRange(ref), MaxCommits)
 	if err != nil {
 		return nil, fmt.Errorf("commit log: %w", err)
 	}
-	return g.parseCommitLog(out), nil
+
+	commits := make([]CommitInfo, 0, len(records))
+	for _, rec := range records {
+		commits = append(commits, newCommitInfo(rec))
+	}
+
+	return commits, nil
+}
+
+// newCommitInfo sanitizes a log record for the overlay.
+func newCommitInfo(rec LogRecord) CommitInfo {
+	return CommitInfo{
+		Hash:    rec.Hash,
+		Author:  SanitizeCommitText(rec.Author + " <" + rec.Email + ">"),
+		Date:    rec.Date,
+		Subject: SanitizeCommitText(rec.Subject),
+		Body:    SanitizeCommitText(rec.Body),
+	}
 }
 
 // commitLogRange translates a combined ref string to git's log range syntax.
@@ -289,45 +300,6 @@ func (g *Git) commitLogRange(ref string) string {
 		return ref
 	}
 	return ref + "..HEAD"
-}
-
-// parseCommitLog parses the raw output of "git log -z --format=<commitLogFormat>"
-// into a slice of CommitInfo entries. Records are NUL-separated. within a record
-// fields are ASCII-US-separated (hash, author, date, desc) and desc holds subject
-// and body joined by a newline. The slice is capped at MaxCommits entries.
-func (g *Git) parseCommitLog(raw string) []CommitInfo {
-	raw = strings.TrimRight(raw, "\x00")
-	if raw == "" {
-		return nil
-	}
-	records := strings.Split(raw, "\x00")
-	commits := make([]CommitInfo, 0, len(records))
-	for _, record := range records {
-		// leading newline can appear between NUL-terminated records after a body
-		record = strings.TrimLeft(record, "\n")
-		if record == "" {
-			continue
-		}
-		fields := strings.SplitN(record, "\x1f", 4)
-		if len(fields) < 4 {
-			continue
-		}
-		subject, body := splitCommitDesc(fields[3])
-		ci := CommitInfo{
-			Hash:    fields[0],
-			Author:  SanitizeCommitText(fields[1]),
-			Subject: SanitizeCommitText(subject),
-			Body:    SanitizeCommitText(body),
-		}
-		if t, err := time.Parse(time.RFC3339, fields[2]); err == nil {
-			ci.Date = t
-		}
-		commits = append(commits, ci)
-		if len(commits) >= MaxCommits {
-			break
-		}
-	}
-	return commits
 }
 
 // UntrackedFiles returns untracked files (not in .gitignore) using git ls-files --others --exclude-standard.
@@ -352,44 +324,22 @@ func (g *Git) ChangedFiles(ref string, staged bool) ([]FileEntry, error) {
 	args := g.diffArgs(ref, staged)
 	// force rename detection (-M) so OldPath is populated regardless of the user's
 	// diff.renames config. FileDiff relies on OldPath to pair the rename
-	args = append(args, "--name-status", "-M", "-z")
+	// and the "--" keeps a ref that is also a file name a ref
+	args = append(args, "--name-status", "-M", "-z", "--")
 
 	out, err := g.runGit(args...)
 	if err != nil {
 		return nil, fmt.Errorf("get changed files: %w", err)
 	}
 
-	return g.parseNameStatusEntries(out), nil
+	return ParseNameStatus(out), nil
 }
 
-// fileExists reports whether path names something on disk.
-func fileExists(path string) bool {
-	_, err := os.Stat(path)
-	return err == nil
-}
-
-// bareUnmergedNotice reports whether git only announced an unmerged path and
-// produced no diff for it.
-func bareUnmergedNotice(out string) bool {
-	return strings.HasPrefix(out, "* Unmerged path") && !strings.Contains(out, "\n@@")
-}
-
-// wholeFileDiff renders the working-tree file as one addition. Returns an empty
-// diff when the path is gone from the working tree.
-func (g *Git) wholeFileDiff(path string) (string, error) {
-	if !fileExists(filepath.Join(g.workDir, path)) {
-		return "", nil
-	}
-	// --no-index implies --exit-code, so a non-empty diff exits 1
-	out, err := g.runGitAllowExit(1, "diff", "--no-color", "--no-ext-diff", "--no-index", "--", os.DevNull, path)
-	return out, err
-}
-
-// parseNameStatusEntries parses NUL-separated `git diff --name-status -z` output into
+// ParseNameStatus parses NUL-separated `git diff --name-status -z` output into
 // FileEntry values. For renames/copies (R<score>, C<score>) it consumes two paths -
 // the first is the rename origin (OldPath), the second is the new/current name - and
 // normalizes the status to a single letter (R100 -> R).
-func (g *Git) parseNameStatusEntries(out string) []FileEntry {
+func ParseNameStatus(out string) []FileEntry {
 	var entries []FileEntry
 	fields := strings.Split(strings.TrimRight(out, "\x00"), "\x00")
 	for i := 0; i < len(fields); {
@@ -470,8 +420,7 @@ func (g *Git) UntrackedRenames(untracked []string) ([]FileEntry, error) {
 	}
 	defer cleanup()
 
-	out, err := g.runGitWithEnv(g.renameIndexEnv(indexPath),
-		"diff", "--no-color", "--no-ext-diff", "--name-status", "-M", "-z")
+	out, err := g.runGitWithEnv(g.renameIndexEnv(indexPath), DiffArgs("--name-status", "-M", "-z")...)
 	if err != nil {
 		return nil, fmt.Errorf("detect untracked renames: %w", err)
 	}
@@ -481,7 +430,7 @@ func (g *Git) UntrackedRenames(untracked []string) ([]FileEntry, error) {
 		untrackedSet[u] = true
 	}
 	var renames []FileEntry
-	for _, e := range g.parseNameStatusEntries(out) {
+	for _, e := range ParseNameStatus(out) {
 		if e.Status == FileRenamed && untrackedSet[e.Path] {
 			renames = append(renames, e)
 		}
@@ -513,29 +462,20 @@ func (g *Git) tempIndexWithIntentToAdd(paths []string) (indexPath string, cleanu
 		return "", nil, fmt.Errorf("read git index: %w", err)
 	}
 
-	tmp, err := os.CreateTemp("", "igit-index-*")
+	tmp, err := fsutil.WriteTemp("igit-index-*", src)
 	if err != nil {
-		return "", nil, fmt.Errorf("create temp index: %w", err)
+		return "", nil, fmt.Errorf("temp index: %w", err)
 	}
+
 	// git resolves GIT_INDEX_FILE relative to cmd.Dir (g.workDir), but cleanup
 	// removes via the process cwd - make the path absolute so both agree even
 	// when TMPDIR is relative.
-	tmpPath, err := filepath.Abs(tmp.Name())
+	tmpPath, err := filepath.Abs(tmp)
 	if err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmp.Name())
+		_ = os.Remove(tmp)
 		return "", nil, fmt.Errorf("resolve temp index path: %w", err)
 	}
 	cleanup = func() { _ = os.Remove(tmpPath) }
-	if _, err = tmp.Write(src); err != nil {
-		_ = tmp.Close()
-		cleanup()
-		return "", nil, fmt.Errorf("write temp index: %w", err)
-	}
-	if err = tmp.Close(); err != nil {
-		cleanup()
-		return "", nil, fmt.Errorf("close temp index: %w", err)
-	}
 
 	addArgs := append([]string{"add", "-N", "--"}, paths...)
 	if _, err = g.runGitWithEnv(g.renameIndexEnv(tmpPath), addArgs...); err != nil {
@@ -567,26 +507,12 @@ func (g *Git) FileDiff(req FileDiffRequest) ([]DiffLine, error) {
 	args = append(args, unifiedContextArg(req.ContextLines))
 	args = append(args, g.pathArgs(req)...)
 
-	out, err := g.runGit(args...)
+	out, err := g.WorktreeDiff(context.Background(), req.Path, args)
 	if err != nil {
 		return nil, fmt.Errorf("get file diff for %s: %w", req.Path, err)
 	}
-	// a modify/delete conflict has no blob on our side to diff against, so
-	// --ours answers with the notice alone. The decision there is whether to
-	// keep the file at all, which needs its content, not a line diff
-	if bareUnmergedNotice(out) {
-		if whole, wholeErr := g.wholeFileDiff(req.Path); wholeErr == nil {
-			out = whole
-		}
-	}
 
-	// trailing divider is only meaningful in compact mode - full-file mode always
-	// reaches EOF, so probing the old-file size would be a wasted subprocess.
-	total := 0
-	if req.ContextLines > 0 && req.ContextLines < fullContextSentinel {
-		total = g.totalOldLines(req)
-	}
-	lines, err := parseUnifiedDiff(out, total)
+	lines, err := g.parseFileDiff(req, out)
 	if err != nil {
 		return nil, err
 	}
@@ -601,12 +527,24 @@ func (g *Git) FileDiff(req FileDiffRequest) ([]DiffLine, error) {
 	return lines, nil
 }
 
+// parseFileDiff parses the diff git printed for req. The size of the old file is
+// only needed for the trailing divider of a compact diff, a full one reaches the
+// end of the file anyway.
+func (g *Git) parseFileDiff(req FileDiffRequest, out string) ([]DiffLine, error) {
+	total := 0
+	if req.ContextLines > 0 && req.ContextLines < fullContextSentinel {
+		total = g.totalOldLines(req)
+	}
+
+	return parseUnifiedDiff(out, total)
+}
+
 // pathArgs builds the pathspec suffix for a file diff. For a rename (OldPath set
 // and distinct from Path) it returns "-M -- <old> <new>" so git pairs the rename
 // into a minimal diff instead of rendering the file as brand-new, otherwise it
 // returns "-- <path>".
 func (g *Git) pathArgs(req FileDiffRequest) []string {
-	if req.OldPath != "" && req.OldPath != req.Path {
+	if req.isRename() {
 		return []string{"-M", "--", req.OldPath, req.Path}
 	}
 	return []string{"--", req.Path}
@@ -618,7 +556,7 @@ func (g *Git) pathArgs(req FileDiffRequest) []string {
 // throwaway-index pass is required. OldPath is only populated in this mode by
 // UntrackedRenames, so the condition uniquely identifies that case.
 func (g *Git) isUntrackedRename(req FileDiffRequest) bool {
-	return req.Ref == "" && !req.Staged && req.OldPath != "" && req.OldPath != req.Path
+	return req.Ref == "" && !req.Staged && req.isRename()
 }
 
 // untrackedRenameDiff renders the diff for a rename whose new side is untracked by
@@ -626,51 +564,60 @@ func (g *Git) isUntrackedRename(req FileDiffRequest) bool {
 // tempIndexWithIntentToAdd). Without it, `git diff -M -- old new` reports only the
 // deletion of old because the untracked new path is invisible to git.
 func (g *Git) untrackedRenameDiff(req FileDiffRequest) ([]DiffLine, error) {
-	indexPath, cleanup, err := g.tempIndexWithIntentToAdd([]string{req.Path})
+	out, err := g.UntrackedRenameDiff(req.OldPath, req.Path, unifiedContextArg(req.ContextLines))
 	if err != nil {
 		return nil, err
 	}
+
+	return g.parseFileDiff(req, out)
+}
+
+// UntrackedRenameDiff returns the raw diff of a working-tree rename whose new
+// side is untracked. extra holds more `git diff` options.
+func (g *Git) UntrackedRenameDiff(oldPath, newPath string, extra ...string) (string, error) {
+	indexPath, cleanup, err := g.tempIndexWithIntentToAdd([]string{newPath})
+	if err != nil {
+		return "", err
+	}
 	defer cleanup()
 
-	args := g.diffArgs(req.Ref, req.Staged)
-	args = append(args, unifiedContextArg(req.ContextLines), "-M", "--", req.OldPath, req.Path)
+	args := append(DiffArgs(extra...), "-M", "--", oldPath, newPath)
 	out, err := g.runGitWithEnv(g.renameIndexEnv(indexPath), args...)
 	if err != nil {
-		return nil, fmt.Errorf("get file diff for %s: %w", req.Path, err)
+		return "", fmt.Errorf("get file diff for %s: %w", newPath, err)
 	}
 
-	total := 0
-	if req.ContextLines > 0 && req.ContextLines < fullContextSentinel {
-		total = g.totalOldLines(req)
-	}
-	return parseUnifiedDiff(out, total)
+	return out, nil
 }
 
 // totalOldLines returns the line count of the pre-change version of the file,
 // which parseUnifiedDiff needs for the trailing divider. 0 means unknown (new
 // file, bad ref) and the divider is skipped. The old side is HEAD for a staged
-// diff, the index for a worktree diff, the left operand of a range, otherwise
-// the ref itself. For a rename it is read from req.OldPath.
+// diff, the index for a worktree diff, the left operand of a range, the merge
+// base of a three-dot range, otherwise the ref itself. For a rename it is read
+// from req.OldPath.
 func (g *Git) totalOldLines(req FileDiffRequest) int {
 	oldRef := req.Ref
-	if left, _, ok := strings.Cut(req.Ref, "..."); ok {
-		oldRef = left
-	}
-	if left, _, ok := strings.Cut(oldRef, ".."); ok {
-		oldRef = left
+	if left, right, ok := strings.Cut(req.Ref, "..."); ok {
+		base, err := g.runGit("merge-base", cmp.Or(left, "HEAD"), cmp.Or(right, "HEAD"))
+		if err != nil {
+			return 0
+		}
+
+		oldRef = strings.TrimSpace(base)
+	} else if left, _, ok := strings.Cut(req.Ref, ".."); ok {
+		oldRef = cmp.Or(left, "HEAD")
 	}
 	if oldRef == "" && req.Staged {
 		oldRef = "HEAD"
 	}
-	file := req.Path
-	if req.OldPath != "" {
-		file = req.OldPath
-	}
+
 	// `git show :path` (empty oldRef) shows the index version of the file
-	out, err := g.runGit("show", oldRef+":"+file)
+	out, err := g.runGit("show", oldRef+":"+cmp.Or(req.OldPath, req.Path))
 	if err != nil {
 		return 0
 	}
+
 	return countLines(out)
 }
 
@@ -687,7 +634,7 @@ func unifiedContextArg(contextLines int) string {
 
 // diffArgs builds the base git diff arguments for the given ref and staged flag.
 func (g *Git) diffArgs(ref string, staged bool) []string {
-	args := []string{"diff", "--no-color", "--no-ext-diff"}
+	args := DiffArgs()
 	if staged {
 		args = append(args, "--cached")
 	}
@@ -695,13 +642,10 @@ func (g *Git) diffArgs(ref string, staged bool) []string {
 		args = append(args, ref)
 	}
 	if ref == "" && !staged {
-		// an unmerged path has no plain worktree diff: git answers with a
-		// combined diff no unified parser can read. --ours asks for the
-		// worktree against our side instead, which is an ordinary diff showing
-		// the conflict markers. It changes nothing for every other path, so it
-		// is set once here rather than threaded through every call site.
+		// see WorktreeDiff. It changes nothing for a path without a conflict
 		args = append(args, "--ours")
 	}
+
 	return args
 }
 
@@ -709,19 +653,13 @@ func (g *Git) diffArgs(ref string, staged bool) []string {
 // The read paths are driven from tea.Cmds that drop stale results by sequence
 // rather than canceling, so there is no caller context to thread here yet.
 func (g *Git) runGit(args ...string) (string, error) {
-	return g.Run(context.Background(), RunOpts{}, args...)
-}
-
-// runGitAllowExit runs git and treats one exit code as success, for the
-// commands that report a result through their status (`diff --no-index`).
-func (g *Git) runGitAllowExit(okCode int, args ...string) (string, error) {
-	return g.Run(context.Background(), RunOpts{OkExitCodes: []int{okCode}}, args...)
+	return g.Run(context.Background(), RunOpts{Background: true}, args...)
 }
 
 // runGitWithEnv runs git with extra environment entries (e.g. GIT_INDEX_FILE),
 // used by the throwaway-index rename detection path.
 func (g *Git) runGitWithEnv(extraEnv []string, args ...string) (string, error) {
-	return g.Run(context.Background(), RunOpts{ExtraEnv: extraEnv}, args...)
+	return g.Run(context.Background(), RunOpts{Background: true, ExtraEnv: extraEnv}, args...)
 }
 
 // binarySizeDesc runs git diff --stat for a binary file and returns a human-readable
@@ -834,11 +772,6 @@ func (g *Git) formatSize(bytes int64) string {
 	}
 }
 
-// hunkHeaderRe matches unified diff hunk headers like @@ -1,5 +1,7 @@.
-// Lengths are optional per git's spec (omitted means length 1) and are captured
-// so the parser can compute the old-side end of each hunk.
-var hunkHeaderRe = regexp.MustCompile(`^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@`)
-
 // countLines returns the number of lines in s, counting a final non-newline-terminated
 // line as one additional line. Empty input returns 0. Used by totalOldLines to
 // translate file contents into a line count for the trailing divider.
@@ -870,134 +803,69 @@ func appendGapDivider(lines []DiffLine, gap int) []DiffLine {
 // Assumes English locale. non-English git may localize this message.
 var binaryFilesRe = regexp.MustCompile(`^Binary files .+ and .+ differ$`)
 
-// parseUnifiedDiff parses unified diff output into a slice of DiffLine entries.
-// it handles the diff header, hunk headers, and content lines.
-// for binary diffs ("Binary files ... differ"), it returns a single placeholder DiffLine.
-// intended for single-file diffs. multi-file diffs are not fully supported.
+// parseUnifiedDiff turns the unified diff of one file into display rows. A
+// binary diff yields a single placeholder row, and so does one with a line over
+// MaxLineLength.
 //
-// totalOldLines is the total line count of the pre-change file, used to emit a
-// trailing gap divider after the last hunk when it does not reach EOF.
-// Pass 0 when unknown (context-only sources, tests, or any case where the caller
-// cannot cheaply determine the old file's size) - trailing divider is then skipped.
+// totalOldLines is the line count of the pre-change file, used to emit a gap
+// divider after the last hunk when it does not reach the end. 0 means unknown
+// and skips that divider.
 func parseUnifiedDiff(raw string, totalOldLines int) ([]DiffLine, error) {
+	p, err := patch.Parse(raw)
+	if err != nil {
+		return nil, fmt.Errorf("parse diff: %w", err)
+	}
+
+	if content, ok := binaryPlaceholder(p.Header()); ok {
+		return []DiffLine{{OldNum: 1, NewNum: 1, Content: content, ChangeType: ChangeContext, IsBinary: true}}, nil
+	}
+
 	var lines []DiffLine
-	scanner := bufio.NewScanner(strings.NewReader(raw))
-	scanner.Buffer(make([]byte, 0, bufio.MaxScanTokenSize), MaxLineLength)
-
-	// skip diff header lines (---, +++, diff --git, index, etc.)
-	inHeader := true
-	var oldNum, newNum int
-	// prevOldEnd = next untouched old-side line. Initialized to 1 so the first hunk's
-	// leading divider uses the same `oldStart - prevOldEnd` formula as between-hunks gaps.
-	prevOldEnd := 1
-	// sawHunk tracks whether any hunk header was parsed - used as the guard for the
-	// trailing divider so that insertion-at-start hunks (@@ -0,0 ...) don't collide
-	// with the prevOldEnd==1 initialization sentinel.
-	var sawHunk bool
-	var isNewFile, isDeletedFile bool
-
-	for scanner.Scan() {
-		line := scanner.Text()
-
-		if inHeader {
-			switch {
-			case strings.HasPrefix(line, "new file mode"):
-				isNewFile = true
-				continue
-			case strings.HasPrefix(line, "deleted file mode"):
-				isDeletedFile = true
-				continue
-			case binaryFilesRe.MatchString(line):
-				content := BinaryPlaceholder
-				switch {
-				case isNewFile:
-					content = "(new binary file)"
-				case isDeletedFile:
-					content = "(deleted binary file)"
-				}
-				return []DiffLine{{OldNum: 1, NewNum: 1, Content: content, ChangeType: ChangeContext, IsBinary: true}}, nil
-			case !hunkHeaderRe.MatchString(line):
-				continue
-			}
-			inHeader = false
-		}
-
-		// parse hunk header
-		if m := hunkHeaderRe.FindStringSubmatch(line); m != nil {
-			oldStart, errOld := strconv.Atoi(m[1])
-			newStart, errNew := strconv.Atoi(m[3])
-			if errOld != nil || errNew != nil {
-				return nil, fmt.Errorf("parse hunk header %q: old=%w new=%w", line, errOld, errNew)
-			}
-			// Atoi("") returns 0 with error. regex guarantees m[2] is digits when non-empty.
-			// Both the omitted-length case (git spec: implicit 1) and the literal `,0` (insertion-only)
-			// end up at oldLen=0 here, and max(oldLen,1) below resolves both to the same advance.
-			oldLen, _ := strconv.Atoi(m[2])
-
-			// emit divider representing unchanged lines BEFORE this hunk.
-			// Leading divider (first hunk) uses prevOldEnd=1 initialization. between-hunks use
-			// prevOldEnd from prior iteration. Gap uses hunk-header metadata not oldNum, so
-			// insertion-only hunks (@@ -K,0 ...) compute correctly. oldNum stays put on `+` lines.
-			lines = appendGapDivider(lines, oldStart-prevOldEnd)
-			sawHunk = true
-			// prevOldEnd = line number AFTER the current hunk on the old side. Normal hunks
-			// (oldLen>0) cover [oldStart, oldStart+oldLen). Insertion-only hunks (oldLen==0,
-			// e.g. @@ -K,0 ...) insert between old lines K and K+1 - handled by max(oldLen,1).
-			prevOldEnd = oldStart + max(oldLen, 1)
-
-			oldNum = oldStart
-			newNum = newStart
+	nextOld := 1 // the first old line no hunk has covered yet
+	for _, v := range p.ViewLines() {
+		if v.Kind == patch.KindHunkHeader {
+			lines = appendGapDivider(lines, v.OldNum-nextOld)
+			nextOld = max(nextOld, v.OldNum+1)
 			continue
 		}
 
-		// no-newline marker
-		if strings.HasPrefix(line, `\ No newline at end of file`) {
+		line, ok := DiffLineFromPatch(v)
+		if !ok {
 			continue
 		}
 
-		if line == "" {
-			// empty context line (happens for blank lines in source)
-			lines = append(lines, DiffLine{OldNum: oldNum, NewNum: newNum, Content: "", ChangeType: ChangeContext})
-			oldNum++
-			newNum++
-			continue
+		if len(line.Content) > MaxLineLength {
+			return []DiffLine{tooLongPlaceholder()}, nil
 		}
 
-		prefix := line[0]
-		content := line[1:]
-
-		switch prefix {
-		case '+':
-			lines = append(lines, DiffLine{OldNum: 0, NewNum: newNum, Content: content, ChangeType: ChangeAdd})
-			newNum++
-		case '-':
-			lines = append(lines, DiffLine{OldNum: oldNum, NewNum: 0, Content: content, ChangeType: ChangeRemove})
-			oldNum++
-		case ' ':
-			lines = append(lines, DiffLine{OldNum: oldNum, NewNum: newNum, Content: content, ChangeType: ChangeContext})
-			oldNum++
-			newNum++
-		default:
-			// unknown prefix, treat as context
-			lines = append(lines, DiffLine{OldNum: oldNum, NewNum: newNum, Content: line, ChangeType: ChangeContext})
-			oldNum++
-			newNum++
-		}
+		line.Content = strings.TrimSuffix(line.Content, "\r")
+		nextOld = max(nextOld, line.OldNum+1)
+		lines = append(lines, line)
 	}
 
-	if err := scanner.Err(); err != nil {
-		return nil, fmt.Errorf("scan diff: %w", err)
-	}
-
-	// trailing divider: unchanged lines after the last hunk on the old side.
-	// Emitted only when the caller supplied totalOldLines AND at least one hunk
-	// was processed. sawHunk (not prevOldEnd > 1) is the correct "processed" flag
-	// - insertion-at-start hunks (@@ -0,0 ...) leave prevOldEnd at 1 but still count.
-	if totalOldLines > 0 && sawHunk {
-		lines = appendGapDivider(lines, totalOldLines-prevOldEnd+1)
+	if totalOldLines > 0 && p.HunkCount() > 0 {
+		lines = appendGapDivider(lines, totalOldLines-nextOld+1)
 	}
 
 	return lines, nil
+}
+
+// binaryPlaceholder returns the text standing in for a binary diff. ok is false
+// when the header is not one of a binary diff.
+func binaryPlaceholder(header []string) (content string, ok bool) {
+	content = BinaryPlaceholder
+	for _, line := range header {
+		switch {
+		case strings.HasPrefix(line, "new file mode"):
+			content = "(new binary file)"
+		case strings.HasPrefix(line, "deleted file mode"):
+			content = "(deleted binary file)"
+		case binaryFilesRe.MatchString(line):
+			return content, true
+		}
+	}
+
+	return "", false
 }
 
 // normalizePrefixes trims whitespace and trailing slashes from each prefix,
@@ -1026,8 +894,8 @@ func matchesPrefix(file string, prefixes []string) bool {
 	return false
 }
 
-// PathFilter returns the include/exclude predicate behind IncludeFilter,
-// ExcludeFilter and FilterPaths: with include prefixes set a path must match
+// PathFilter returns the include/exclude predicate behind FilterSource and
+// FilterPaths: with include prefixes set a path must match
 // one of them, and a path matching an exclude prefix is always rejected.
 // Prefixes are normalized as in the filter wrappers. with neither list set the
 // predicate accepts everything.
@@ -1043,7 +911,7 @@ func PathFilter(include, exclude []string) func(path string) bool {
 }
 
 // FilterPaths keeps the paths permitted by the given include/exclude prefixes,
-// mirroring IncludeFilter+ExcludeFilter semantics for path lists that bypass the
+// with the semantics of FilterSource for path lists that bypass the
 // DiffSource chain - notably untracked files, which come straight from the
 // UntrackedFiles call and never pass through the filter wrappers. Empty
 // include/exclude returns paths unchanged.
@@ -1059,10 +927,4 @@ func FilterPaths(paths, include, exclude []string) []string {
 		}
 	}
 	return filtered
-}
-
-// ParseNameStatus parses NUL-separated `git diff --name-status -z` output into
-// file entries. the package-level form for callers outside the Git reader.
-func ParseNameStatus(out string) []FileEntry {
-	return (&Git{}).parseNameStatusEntries(out)
 }

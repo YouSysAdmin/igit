@@ -117,15 +117,15 @@ func TestParseUnifiedDiff_GapLabels(t *testing.T) {
 		{
 			name: "plural gap, standard two-hunk",
 			raw: "--- a\n+++ b\n" +
-				"@@ -1,3 +1,3 @@\n a\n-b\n+B\n" +
-				"@@ -10,3 +10,3 @@\n x\n-y\n+Y\n",
+				"@@ -1,3 +1,3 @@\n a\n-b\n+B\n z\n" +
+				"@@ -10,3 +10,3 @@\n x\n-y\n+Y\n z\n",
 			dividers: []string{"⋯ 6 lines ⋯"},
 		},
 		{
 			name: "singular gap",
 			raw: "--- a\n+++ b\n" +
-				"@@ -1,3 +1,3 @@\n a\n-b\n+B\n" +
-				"@@ -5,3 +5,3 @@\n x\n-y\n+Y\n",
+				"@@ -1,3 +1,3 @@\n a\n-b\n+B\n z\n" +
+				"@@ -5,3 +5,3 @@\n x\n-y\n+Y\n z\n",
 			dividers: []string{"⋯ 1 line ⋯"},
 		},
 		{
@@ -139,7 +139,7 @@ func TestParseUnifiedDiff_GapLabels(t *testing.T) {
 			name: "insertion-only prior hunk (oldLen==0, mid-file)",
 			raw: "--- a\n+++ b\n" +
 				"@@ -5,0 +6,2 @@\n+x\n+y\n" +
-				"@@ -10,3 +12,3 @@\n p\n-q\n+Q\n",
+				"@@ -10,3 +12,3 @@\n p\n-q\n+Q\n z\n",
 			// leading: lines 1..4 before first hunk = 4 lines.
 			// between: prior hunk inserts between old lines 5 and 6 (prevOldEnd=6), next at 10 -> gap=4.
 			dividers: []string{"⋯ 4 lines ⋯", "⋯ 4 lines ⋯"},
@@ -148,7 +148,7 @@ func TestParseUnifiedDiff_GapLabels(t *testing.T) {
 			name: "insertion-only prior hunk at start (@@ -0,0)",
 			raw: "--- a\n+++ b\n" +
 				"@@ -0,0 +1,2 @@\n+x\n+y\n" +
-				"@@ -5,3 +7,3 @@\n p\n-q\n+Q\n",
+				"@@ -5,3 +7,3 @@\n p\n-q\n+Q\n z\n",
 			// prior hunk prepends. next untouched old line is 1. gap = 5 - 1 = 4.
 			dividers: []string{"⋯ 4 lines ⋯"},
 		},
@@ -163,21 +163,21 @@ func TestParseUnifiedDiff_GapLabels(t *testing.T) {
 		{
 			name: "leading divider when first hunk starts after line 1",
 			raw: "--- a\n+++ b\n" +
-				"@@ -48,3 +48,3 @@\n ctx\n-old\n+new\n",
+				"@@ -48,3 +48,3 @@\n ctx\n-old\n+new\n z\n",
 			// 47 unchanged lines precede the first hunk.
 			dividers: []string{"⋯ 47 lines ⋯"},
 		},
 		{
 			name: "no leading divider when first hunk starts at line 1",
 			raw: "--- a\n+++ b\n" +
-				"@@ -1,3 +1,3 @@\n ctx\n-old\n+new\n",
+				"@@ -1,3 +1,3 @@\n ctx\n-old\n+new\n z\n",
 			dividers: nil,
 		},
 		{
 			name: "leading + between-hunks dividers",
 			raw: "--- a\n+++ b\n" +
-				"@@ -10,2 +10,2 @@\n a\n+b\n" +
-				"@@ -20,2 +20,2 @@\n c\n+d\n",
+				"@@ -10,2 +10,2 @@\n a\n+b\n-z\n" +
+				"@@ -20,2 +20,2 @@\n c\n+d\n-z\n",
 			// 9 lines before first hunk. 8 lines between (prevOldEnd=12, next oldStart=20).
 			dividers: []string{"⋯ 9 lines ⋯", "⋯ 8 lines ⋯"},
 		},
@@ -219,7 +219,7 @@ func TestParseUnifiedDiff_TrailingDivider(t *testing.T) {
 		{
 			name: "trailing plural — hunk ends at line 10, total 300",
 			raw: "--- a\n+++ b\n" +
-				"@@ -8,3 +8,3 @@\n a\n-b\n+B\n",
+				"@@ -8,3 +8,3 @@\n a\n-b\n+B\n z\n",
 			// prevOldEnd=11, trailing = 300-11+1 = 290.
 			totalOldLines: 300,
 			wantDividers:  []string{"⋯ 7 lines ⋯", "⋯ 290 lines ⋯"},
@@ -227,7 +227,7 @@ func TestParseUnifiedDiff_TrailingDivider(t *testing.T) {
 		{
 			name: "trailing singular — exactly one line after last hunk",
 			raw: "--- a\n+++ b\n" +
-				"@@ -1,3 +1,3 @@\n a\n-b\n+B\n",
+				"@@ -1,3 +1,3 @@\n a\n-b\n+B\n z\n",
 			// prevOldEnd=4, totalOldLines=4, gap = 4-4+1 = 1 -> singular label
 			totalOldLines: 4,
 			wantDividers:  []string{"⋯ 1 line ⋯"},
@@ -235,7 +235,7 @@ func TestParseUnifiedDiff_TrailingDivider(t *testing.T) {
 		{
 			name: "no trailing — last hunk covers to EOF",
 			raw: "--- a\n+++ b\n" +
-				"@@ -1,3 +1,3 @@\n a\n-b\n+B\n",
+				"@@ -1,3 +1,3 @@\n a\n-b\n+B\n z\n",
 			// prevOldEnd=4, total=3, 4>3 -> no trailing.
 			totalOldLines: 3,
 			wantDividers:  nil,
@@ -243,15 +243,15 @@ func TestParseUnifiedDiff_TrailingDivider(t *testing.T) {
 		{
 			name: "totalOldLines=0 → no trailing (unknown)",
 			raw: "--- a\n+++ b\n" +
-				"@@ -1,3 +1,3 @@\n a\n-b\n+B\n",
+				"@@ -1,3 +1,3 @@\n a\n-b\n+B\n z\n",
 			totalOldLines: 0,
 			wantDividers:  nil,
 		},
 		{
 			name: "leading + between + trailing",
 			raw: "--- a\n+++ b\n" +
-				"@@ -5,2 +5,2 @@\n a\n+b\n" +
-				"@@ -15,2 +15,2 @@\n c\n+d\n",
+				"@@ -5,2 +5,2 @@\n a\n+b\n-z\n" +
+				"@@ -15,2 +15,2 @@\n c\n+d\n-z\n",
 			// leading: 4 lines. between: prevOldEnd=7, next=15 -> 8. trailing: prevOldEnd=17, total=50 -> 34.
 			totalOldLines: 50,
 			wantDividers:  []string{"⋯ 4 lines ⋯", "⋯ 8 lines ⋯", "⋯ 34 lines ⋯"},
@@ -285,7 +285,7 @@ func TestParseUnifiedDiff_TrailingDivider(t *testing.T) {
 		{
 			name: "exact boundary prevOldEnd == totalOldLines + 1 emits no trailing",
 			raw: "--- a\n+++ b\n" +
-				"@@ -5,3 +5,3 @@\n a\n-b\n+B\n",
+				"@@ -5,3 +5,3 @@\n a\n-b\n+B\n z\n",
 			// leading: 4 lines (5-1). prevOldEnd = 8. totalOldLines = 7 -> 7-8+1 = 0 -> no trailing.
 			totalOldLines: 7,
 			wantDividers:  []string{"⋯ 4 lines ⋯"},
@@ -1251,15 +1251,27 @@ func TestGit_CommitLogRange(t *testing.T) {
 	}
 }
 
-func TestGit_ParseCommitLog(t *testing.T) {
-	g := NewGit("")
+// commitInfos parses log output the way CommitLog does.
+func commitInfos(t *testing.T, out string) []CommitInfo {
+	t.Helper()
+	records, err := parseLog(out)
+	require.NoError(t, err)
+	infos := make([]CommitInfo, 0, len(records))
+	for _, rec := range records {
+		infos = append(infos, newCommitInfo(rec))
+	}
+
+	return infos
+}
+
+func TestParseLog_commitInfo(t *testing.T) {
 
 	t.Run("empty output returns nil", func(t *testing.T) {
-		assert.Nil(t, g.parseCommitLog(readFixture(t, "gitlog_empty.txt")))
+		assert.Empty(t, commitInfos(t, readFixture(t, "gitlog_empty.txt")))
 	})
 
 	t.Run("single record", func(t *testing.T) {
-		got := g.parseCommitLog(readFixture(t, "gitlog_single.txt"))
+		got := commitInfos(t, readFixture(t, "gitlog_single.txt"))
 		require.Len(t, got, 1)
 		assert.Equal(t, "abc123def456789012345678901234567890abcd", got[0].Hash)
 		assert.Equal(t, "Eugene <umputun@gmail.com>", got[0].Author)
@@ -1271,7 +1283,7 @@ func TestGit_ParseCommitLog(t *testing.T) {
 	})
 
 	t.Run("many records preserve order and separate bodies", func(t *testing.T) {
-		got := g.parseCommitLog(readFixture(t, "gitlog_many.txt"))
+		got := commitInfos(t, readFixture(t, "gitlog_many.txt"))
 		require.Len(t, got, 3)
 		assert.Equal(t, "First commit", got[0].Subject)
 		assert.Equal(t, "Body of first commit.", got[0].Body)
@@ -1282,14 +1294,14 @@ func TestGit_ParseCommitLog(t *testing.T) {
 	})
 
 	t.Run("empty body produces empty Body field", func(t *testing.T) {
-		got := g.parseCommitLog(readFixture(t, "gitlog_nobody.txt"))
+		got := commitInfos(t, readFixture(t, "gitlog_nobody.txt"))
 		require.Len(t, got, 1)
 		assert.Equal(t, "Fix typo", got[0].Subject)
 		assert.Empty(t, got[0].Body)
 	})
 
 	t.Run("tricky content: CJK, ANSI escapes, tabs in body and subject", func(t *testing.T) {
-		got := g.parseCommitLog(readFixture(t, "gitlog_tricky.txt"))
+		got := commitInfos(t, readFixture(t, "gitlog_tricky.txt"))
 		require.Len(t, got, 4)
 
 		// CJK chars preserved as UTF-8
@@ -1313,34 +1325,24 @@ func TestGit_ParseCommitLog(t *testing.T) {
 		assert.Equal(t, "body with just one line", got[3].Body)
 	})
 
-	t.Run("malformed record (fewer than 4 fields) is skipped", func(t *testing.T) {
-		// three fields only - no desc (subject/body)
-		raw := "hash\x1fauthor\x1f2026-04-10T12:00:00-04:00\x00"
-		assert.Empty(t, g.parseCommitLog(raw))
-	})
-
-	t.Run("records cap at MaxCommits", func(t *testing.T) {
-		var b strings.Builder
-		for range MaxCommits + 50 {
-			b.WriteString("hash\x1fauthor\x1f2026-04-10T12:00:00-04:00\x1fsubject\x00")
-		}
-		got := g.parseCommitLog(b.String())
-		assert.Len(t, got, MaxCommits)
+	t.Run("a record with fields missing is an error", func(t *testing.T) {
+		_, err := parseLog("hash\x1fh\x1fauthor\x1fe@x\x1f2026-04-10T12:00:00-04:00\x00")
+		require.ErrorContains(t, err, "malformed record")
 	})
 
 	t.Run("malformed date leaves zero-value Date", func(t *testing.T) {
-		raw := "hash\x1fauthor\x1fnot-a-date\x1fsubject\nbody\x00"
-		got := g.parseCommitLog(raw)
+		raw := "hash\x1fh\x1fauthor\x1fe@x\x1fnot-a-date\x1f\x1f\x1fsubject\nbody\x00"
+		got := commitInfos(t, raw)
 		require.Len(t, got, 1)
 		assert.True(t, got[0].Date.IsZero())
 	})
 
 	t.Run("subject containing \\x1f absorbs into final field and US byte is sanitized", func(t *testing.T) {
-		// crafted subject with US byte embedded - SplitN(4) absorbs all trailing
+		// crafted subject with US byte embedded - the split absorbs all trailing
 		// \x1f into the last field. SanitizeCommitText then drops the US byte so
 		// the rendered subject has no framing artifacts
-		raw := "hash\x1fauthor\x1f2026-04-10T12:00:00-04:00\x1fsubject\x1fwith-us\nactual body\x00"
-		got := g.parseCommitLog(raw)
+		raw := "hash\x1fh\x1fauthor\x1fe@x\x1f2026-04-10T12:00:00-04:00\x1f\x1f\x1fsubject\x1fwith-us\nactual body\x00"
+		got := commitInfos(t, raw)
 		require.Len(t, got, 1)
 		assert.Equal(t, "subjectwith-us", got[0].Subject)
 		assert.NotContains(t, got[0].Subject, "\x1f")
@@ -1348,8 +1350,8 @@ func TestGit_ParseCommitLog(t *testing.T) {
 	})
 
 	t.Run("author ANSI escape is stripped", func(t *testing.T) {
-		raw := "hash\x1fEvil\x1b[31mRed\x1b[0m <e@x>\x1f2026-04-10T12:00:00-04:00\x1fsubject\nbody\x00"
-		got := g.parseCommitLog(raw)
+		raw := "hash\x1fh\x1fEvil\x1b[31mRed\x1b[0m\x1fe@x\x1f2026-04-10T12:00:00-04:00\x1f\x1f\x1fsubject\nbody\x00"
+		got := commitInfos(t, raw)
 		require.Len(t, got, 1)
 		assert.Equal(t, "EvilRed <e@x>", got[0].Author)
 		assert.NotContains(t, got[0].Author, "\x1b")
@@ -1358,8 +1360,8 @@ func TestGit_ParseCommitLog(t *testing.T) {
 	t.Run("author BEL and C1 single-byte CSI stripped", func(t *testing.T) {
 		// BEL would ring the terminal bell. 0x9b is 8-bit CSI which some terminals
 		// interpret the same as ESC [ and would trigger styling on the popup
-		raw := "hash\x1fAlice\x07\u009b31m <a@x>\x1f2026-04-10T12:00:00-04:00\x1fsubject\nbody\x00"
-		got := g.parseCommitLog(raw)
+		raw := "hash\x1fh\x1fAlice\x07\u009b31m\x1fa@x\x1f2026-04-10T12:00:00-04:00\x1f\x1f\x1fsubject\nbody\x00"
+		got := commitInfos(t, raw)
 		require.Len(t, got, 1)
 		assert.Equal(t, "Alice31m <a@x>", got[0].Author)
 		assert.NotContains(t, got[0].Author, "\x07")
@@ -1370,8 +1372,8 @@ func TestGit_ParseCommitLog(t *testing.T) {
 		// delimiter injection in author shifts downstream fields. SanitizeCommitText
 		// still strips any ESC/BEL/C1 bytes in whatever content ends up in each
 		// parsed slot, so no terminal-control sequence reaches the overlay
-		raw := "hash\x1fEvil\x1fname\x1fwith\x1b[31mred\x1b[0m <e@x>\nbody\x00"
-		got := g.parseCommitLog(raw)
+		raw := "hash\x1fh\x1fEvil\x1fname\x1fwith\x1b[31mred\x1b[0m\x1fe@x\x1f2026-04-10T12:00:00-04:00\x1f\x1f\x1fsubject\nbody\x00"
+		got := commitInfos(t, raw)
 		require.Len(t, got, 1)
 		assert.NotContains(t, got[0].Author, "\x1f")
 		assert.NotContains(t, got[0].Subject, "\x1b")
@@ -1984,4 +1986,83 @@ func TestGit_ChangedFiles_mergeConflict(t *testing.T) {
 	}
 	assert.Contains(t, body.String(), "<<<<<<< HEAD")
 	assert.Contains(t, body.String(), ">>>>>>> feature")
+}
+
+func TestParseLog(t *testing.T) {
+	out := "h1\x1fs1\x1fAlice\x1fa@x\x1f2023-11-14T22:13:20Z\x1fp1 p2\x1fHEAD -> main, tag: v1, origin/main, with,comma\x1fmerge it\nbody line\n\nmore\n\x00" +
+		"h2\x1fs2\x1fBob\x1fb@x\x1f2020-09-13T12:26:40Z\x1f\x1f\x1froot\n\x00"
+	commits, err := parseLog(out)
+	require.NoError(t, err)
+	require.Len(t, commits, 2)
+	assert.Equal(t, "body line\n\nmore", commits[0].Body)
+	assert.Empty(t, commits[1].Body)
+	assert.Equal(t, []string{"p1", "p2"}, commits[0].Parents)
+	assert.Equal(t, []string{"main", "v1", "origin/main", "with,comma"}, commits[0].Refs)
+	assert.Equal(t, "merge it", commits[0].Subject)
+	assert.Empty(t, commits[1].Parents)
+	assert.Nil(t, commits[1].Refs)
+	_, err = parseLog("bad\x00")
+	require.Error(t, err)
+}
+
+func TestGit_FileDiff_userConfigDoesNotChangeTheFormat(t *testing.T) {
+	for _, name := range []string{"diff.noprefix", "diff.mnemonicPrefix", "diff.suppressBlankEmpty"} {
+		t.Run(name, func(t *testing.T) {
+			dir := setupTestRepo(t)
+			writeFile(t, dir, "f", "a\n\nb\n")
+			gitCmd(t, dir, "add", "f")
+			gitCmd(t, dir, "config", name, "true")
+			writeFile(t, dir, "f", "a\n\nB\n")
+
+			lines, err := NewGit(dir).FileDiff(FileDiffRequest{Path: "f"})
+			require.NoError(t, err)
+			assert.Equal(t, []DiffLine{
+				{OldNum: 1, NewNum: 1, Content: "a", ChangeType: ChangeContext},
+				{OldNum: 2, NewNum: 2, ChangeType: ChangeContext},
+				{OldNum: 3, Content: "b", ChangeType: ChangeRemove},
+				{NewNum: 3, Content: "B", ChangeType: ChangeAdd},
+			}, lines)
+		})
+	}
+}
+
+func TestGit_FileDiff_threeDotRangeCountsTheMergeBase(t *testing.T) {
+	dir := setupTestRepo(t)
+	writeFile(t, dir, "f", "1\n2\n3\n4\n5\n6\n")
+	gitCmd(t, dir, "add", "f")
+	gitCmd(t, dir, "commit", "-q", "-m", "base")
+	gitCmd(t, dir, "branch", "base")
+	gitCmd(t, dir, "checkout", "-q", "-b", "side")
+	writeFile(t, dir, "f", "X\n2\n3\n4\n5\n6\n")
+	gitCmd(t, dir, "commit", "-q", "-am", "side")
+	gitCmd(t, dir, "checkout", "-q", "-b", "ahead", "base")
+	writeFile(t, dir, "f", "1\n2\n3\n4\n5\n6\n"+strings.Repeat("more\n", 50))
+	gitCmd(t, dir, "commit", "-q", "-am", "ahead")
+
+	lines, err := NewGit(dir).FileDiff(FileDiffRequest{Ref: "ahead...side", Path: "f", ContextLines: 2})
+	require.NoError(t, err)
+	assert.Equal(t, "⋯ 3 lines ⋯", lines[len(lines)-1].Content)
+}
+
+func TestGit_FileDiff_lineTooLong(t *testing.T) {
+	dir := setupTestRepo(t)
+	writeFile(t, dir, "f", "short\n")
+	gitCmd(t, dir, "add", "f")
+	writeFile(t, dir, "f", strings.Repeat("x", MaxLineLength+1)+"\n")
+
+	lines, err := NewGit(dir).FileDiff(FileDiffRequest{Path: "f"})
+	require.NoError(t, err)
+	assert.Equal(t, []DiffLine{tooLongPlaceholder()}, lines)
+}
+
+func TestFallbackSource_dotDotNameIsInsideTheRepository(t *testing.T) {
+	dir := setupTestRepo(t)
+	writeFile(t, dir, "..cfg", "old\n")
+	gitCmd(t, dir, "add", "..cfg")
+	writeFile(t, dir, "..cfg", "new\n")
+
+	lines, err := NewFallbackSource(NewGit(dir), []string{"..cfg"}, dir).FileDiff(FileDiffRequest{Path: "..cfg"})
+	require.NoError(t, err)
+	adds, removes := CountChanges(lines)
+	assert.Equal(t, [2]int{1, 1}, [2]int{adds, removes}, "the git diff is shown, not the plain file")
 }

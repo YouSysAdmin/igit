@@ -28,10 +28,10 @@ import (
 //			BranchesFunc: func(ctx context.Context) ([]gitops.Branch, error) {
 //				panic("mock out the Branches method")
 //			},
-//			CheckoutFunc: func(ctx context.Context, name string, force bool) error {
+//			CheckoutFunc: func(ctx context.Context, name string) error {
 //				panic("mock out the Checkout method")
 //			},
-//			CheckoutRemoteFunc: func(ctx context.Context, remoteRef string, force bool) error {
+//			CheckoutRemoteFunc: func(ctx context.Context, remoteRef string) error {
 //				panic("mock out the CheckoutRemote method")
 //			},
 //			CommitEditorCmdFunc: func(o gitops.CommitOpts, seed string) (*exec.Cmd, func(), error) {
@@ -76,7 +76,7 @@ import (
 //			MergeFunc: func(ctx context.Context, name string, o gitops.MergeOpts) error {
 //				panic("mock out the Merge method")
 //			},
-//			PullCmdFunc: func(o gitops.PullOpts) *exec.Cmd {
+//			PullCmdFunc: func() *exec.Cmd {
 //				panic("mock out the PullCmd method")
 //			},
 //			PushCmdFunc: func(o gitops.PushOpts) *exec.Cmd {
@@ -100,7 +100,7 @@ import (
 //			ResolveConflictFunc: func(ctx context.Context, path string, ours bool) error {
 //				panic("mock out the ResolveConflict method")
 //			},
-//			ResolveConflictRegionFunc: func(path string, index int, choice conflict.Choice) error {
+//			ResolveConflictRegionFunc: func(path string, region conflict.Region, choice conflict.Choice) error {
 //				panic("mock out the ResolveConflictRegion method")
 //			},
 //			SetUpstreamFunc: func(ctx context.Context, branch string, remote string, remoteBranch string) error {
@@ -142,7 +142,7 @@ import (
 //			UnstageAllFunc: func(ctx context.Context, unborn bool) error {
 //				panic("mock out the UnstageAll method")
 //			},
-//			UnstageDuringMergeFunc: func(ctx context.Context, path string, unborn bool) error {
+//			UnstageDuringMergeFunc: func(ctx context.Context, f gitops.StatusEntry, unborn bool) error {
 //				panic("mock out the UnstageDuringMerge method")
 //			},
 //			UnstageFilesFunc: func(ctx context.Context, paths []string, unborn bool) error {
@@ -165,10 +165,10 @@ type RepoMock struct {
 	BranchesFunc func(ctx context.Context) ([]gitops.Branch, error)
 
 	// CheckoutFunc mocks the Checkout method.
-	CheckoutFunc func(ctx context.Context, name string, force bool) error
+	CheckoutFunc func(ctx context.Context, name string) error
 
 	// CheckoutRemoteFunc mocks the CheckoutRemote method.
-	CheckoutRemoteFunc func(ctx context.Context, remoteRef string, force bool) error
+	CheckoutRemoteFunc func(ctx context.Context, remoteRef string) error
 
 	// CommitEditorCmdFunc mocks the CommitEditorCmd method.
 	CommitEditorCmdFunc func(o gitops.CommitOpts, seed string) (*exec.Cmd, func(), error)
@@ -213,7 +213,7 @@ type RepoMock struct {
 	MergeFunc func(ctx context.Context, name string, o gitops.MergeOpts) error
 
 	// PullCmdFunc mocks the PullCmd method.
-	PullCmdFunc func(o gitops.PullOpts) *exec.Cmd
+	PullCmdFunc func() *exec.Cmd
 
 	// PushCmdFunc mocks the PushCmd method.
 	PushCmdFunc func(o gitops.PushOpts) *exec.Cmd
@@ -237,7 +237,7 @@ type RepoMock struct {
 	ResolveConflictFunc func(ctx context.Context, path string, ours bool) error
 
 	// ResolveConflictRegionFunc mocks the ResolveConflictRegion method.
-	ResolveConflictRegionFunc func(path string, index int, choice conflict.Choice) error
+	ResolveConflictRegionFunc func(path string, region conflict.Region, choice conflict.Choice) error
 
 	// SetUpstreamFunc mocks the SetUpstream method.
 	SetUpstreamFunc func(ctx context.Context, branch string, remote string, remoteBranch string) error
@@ -279,7 +279,7 @@ type RepoMock struct {
 	UnstageAllFunc func(ctx context.Context, unborn bool) error
 
 	// UnstageDuringMergeFunc mocks the UnstageDuringMerge method.
-	UnstageDuringMergeFunc func(ctx context.Context, path string, unborn bool) error
+	UnstageDuringMergeFunc func(ctx context.Context, f gitops.StatusEntry, unborn bool) error
 
 	// UnstageFilesFunc mocks the UnstageFiles method.
 	UnstageFilesFunc func(ctx context.Context, paths []string, unborn bool) error
@@ -311,8 +311,6 @@ type RepoMock struct {
 			Ctx context.Context
 			// Name is the name argument value.
 			Name string
-			// Force is the force argument value.
-			Force bool
 		}
 		// CheckoutRemote holds details about calls to the CheckoutRemote method.
 		CheckoutRemote []struct {
@@ -320,8 +318,6 @@ type RepoMock struct {
 			Ctx context.Context
 			// RemoteRef is the remoteRef argument value.
 			RemoteRef string
-			// Force is the force argument value.
-			Force bool
 		}
 		// CommitEditorCmd holds details about calls to the CommitEditorCmd method.
 		CommitEditorCmd []struct {
@@ -429,8 +425,6 @@ type RepoMock struct {
 		}
 		// PullCmd holds details about calls to the PullCmd method.
 		PullCmd []struct {
-			// O is the o argument value.
-			O gitops.PullOpts
 		}
 		// PushCmd holds details about calls to the PushCmd method.
 		PushCmd []struct {
@@ -491,8 +485,8 @@ type RepoMock struct {
 		ResolveConflictRegion []struct {
 			// Path is the path argument value.
 			Path string
-			// Index is the index argument value.
-			Index int
+			// Region is the region argument value.
+			Region conflict.Region
 			// Choice is the choice argument value.
 			Choice conflict.Choice
 		}
@@ -587,8 +581,8 @@ type RepoMock struct {
 		UnstageDuringMerge []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
-			// Path is the path argument value.
-			Path string
+			// F is the f argument value.
+			F gitops.StatusEntry
 			// Unborn is the unborn argument value.
 			Unborn bool
 		}
@@ -752,23 +746,21 @@ func (mock *RepoMock) BranchesCalls() []struct {
 }
 
 // Checkout calls CheckoutFunc.
-func (mock *RepoMock) Checkout(ctx context.Context, name string, force bool) error {
+func (mock *RepoMock) Checkout(ctx context.Context, name string) error {
 	if mock.CheckoutFunc == nil {
 		panic("RepoMock.CheckoutFunc: method is nil but Repo.Checkout was just called")
 	}
 	callInfo := struct {
-		Ctx   context.Context
-		Name  string
-		Force bool
+		Ctx  context.Context
+		Name string
 	}{
-		Ctx:   ctx,
-		Name:  name,
-		Force: force,
+		Ctx:  ctx,
+		Name: name,
 	}
 	mock.lockCheckout.Lock()
 	mock.calls.Checkout = append(mock.calls.Checkout, callInfo)
 	mock.lockCheckout.Unlock()
-	return mock.CheckoutFunc(ctx, name, force)
+	return mock.CheckoutFunc(ctx, name)
 }
 
 // CheckoutCalls gets all the calls that were made to Checkout.
@@ -776,14 +768,12 @@ func (mock *RepoMock) Checkout(ctx context.Context, name string, force bool) err
 //
 //	len(mockedRepo.CheckoutCalls())
 func (mock *RepoMock) CheckoutCalls() []struct {
-	Ctx   context.Context
-	Name  string
-	Force bool
+	Ctx  context.Context
+	Name string
 } {
 	var calls []struct {
-		Ctx   context.Context
-		Name  string
-		Force bool
+		Ctx  context.Context
+		Name string
 	}
 	mock.lockCheckout.RLock()
 	calls = mock.calls.Checkout
@@ -792,23 +782,21 @@ func (mock *RepoMock) CheckoutCalls() []struct {
 }
 
 // CheckoutRemote calls CheckoutRemoteFunc.
-func (mock *RepoMock) CheckoutRemote(ctx context.Context, remoteRef string, force bool) error {
+func (mock *RepoMock) CheckoutRemote(ctx context.Context, remoteRef string) error {
 	if mock.CheckoutRemoteFunc == nil {
 		panic("RepoMock.CheckoutRemoteFunc: method is nil but Repo.CheckoutRemote was just called")
 	}
 	callInfo := struct {
 		Ctx       context.Context
 		RemoteRef string
-		Force     bool
 	}{
 		Ctx:       ctx,
 		RemoteRef: remoteRef,
-		Force:     force,
 	}
 	mock.lockCheckoutRemote.Lock()
 	mock.calls.CheckoutRemote = append(mock.calls.CheckoutRemote, callInfo)
 	mock.lockCheckoutRemote.Unlock()
-	return mock.CheckoutRemoteFunc(ctx, remoteRef, force)
+	return mock.CheckoutRemoteFunc(ctx, remoteRef)
 }
 
 // CheckoutRemoteCalls gets all the calls that were made to CheckoutRemote.
@@ -818,12 +806,10 @@ func (mock *RepoMock) CheckoutRemote(ctx context.Context, remoteRef string, forc
 func (mock *RepoMock) CheckoutRemoteCalls() []struct {
 	Ctx       context.Context
 	RemoteRef string
-	Force     bool
 } {
 	var calls []struct {
 		Ctx       context.Context
 		RemoteRef string
-		Force     bool
 	}
 	mock.lockCheckoutRemote.RLock()
 	calls = mock.calls.CheckoutRemote
@@ -1348,19 +1334,16 @@ func (mock *RepoMock) MergeCalls() []struct {
 }
 
 // PullCmd calls PullCmdFunc.
-func (mock *RepoMock) PullCmd(o gitops.PullOpts) *exec.Cmd {
+func (mock *RepoMock) PullCmd() *exec.Cmd {
 	if mock.PullCmdFunc == nil {
 		panic("RepoMock.PullCmdFunc: method is nil but Repo.PullCmd was just called")
 	}
 	callInfo := struct {
-		O gitops.PullOpts
-	}{
-		O: o,
-	}
+	}{}
 	mock.lockPullCmd.Lock()
 	mock.calls.PullCmd = append(mock.calls.PullCmd, callInfo)
 	mock.lockPullCmd.Unlock()
-	return mock.PullCmdFunc(o)
+	return mock.PullCmdFunc()
 }
 
 // PullCmdCalls gets all the calls that were made to PullCmd.
@@ -1368,10 +1351,8 @@ func (mock *RepoMock) PullCmd(o gitops.PullOpts) *exec.Cmd {
 //
 //	len(mockedRepo.PullCmdCalls())
 func (mock *RepoMock) PullCmdCalls() []struct {
-	O gitops.PullOpts
 } {
 	var calls []struct {
-		O gitops.PullOpts
 	}
 	mock.lockPullCmd.RLock()
 	calls = mock.calls.PullCmd
@@ -1644,23 +1625,23 @@ func (mock *RepoMock) ResolveConflictCalls() []struct {
 }
 
 // ResolveConflictRegion calls ResolveConflictRegionFunc.
-func (mock *RepoMock) ResolveConflictRegion(path string, index int, choice conflict.Choice) error {
+func (mock *RepoMock) ResolveConflictRegion(path string, region conflict.Region, choice conflict.Choice) error {
 	if mock.ResolveConflictRegionFunc == nil {
 		panic("RepoMock.ResolveConflictRegionFunc: method is nil but Repo.ResolveConflictRegion was just called")
 	}
 	callInfo := struct {
 		Path   string
-		Index  int
+		Region conflict.Region
 		Choice conflict.Choice
 	}{
 		Path:   path,
-		Index:  index,
+		Region: region,
 		Choice: choice,
 	}
 	mock.lockResolveConflictRegion.Lock()
 	mock.calls.ResolveConflictRegion = append(mock.calls.ResolveConflictRegion, callInfo)
 	mock.lockResolveConflictRegion.Unlock()
-	return mock.ResolveConflictRegionFunc(path, index, choice)
+	return mock.ResolveConflictRegionFunc(path, region, choice)
 }
 
 // ResolveConflictRegionCalls gets all the calls that were made to ResolveConflictRegion.
@@ -1669,12 +1650,12 @@ func (mock *RepoMock) ResolveConflictRegion(path string, index int, choice confl
 //	len(mockedRepo.ResolveConflictRegionCalls())
 func (mock *RepoMock) ResolveConflictRegionCalls() []struct {
 	Path   string
-	Index  int
+	Region conflict.Region
 	Choice conflict.Choice
 } {
 	var calls []struct {
 		Path   string
-		Index  int
+		Region conflict.Region
 		Choice conflict.Choice
 	}
 	mock.lockResolveConflictRegion.RLock()
@@ -2144,23 +2125,23 @@ func (mock *RepoMock) UnstageAllCalls() []struct {
 }
 
 // UnstageDuringMerge calls UnstageDuringMergeFunc.
-func (mock *RepoMock) UnstageDuringMerge(ctx context.Context, path string, unborn bool) error {
+func (mock *RepoMock) UnstageDuringMerge(ctx context.Context, f gitops.StatusEntry, unborn bool) error {
 	if mock.UnstageDuringMergeFunc == nil {
 		panic("RepoMock.UnstageDuringMergeFunc: method is nil but Repo.UnstageDuringMerge was just called")
 	}
 	callInfo := struct {
 		Ctx    context.Context
-		Path   string
+		F      gitops.StatusEntry
 		Unborn bool
 	}{
 		Ctx:    ctx,
-		Path:   path,
+		F:      f,
 		Unborn: unborn,
 	}
 	mock.lockUnstageDuringMerge.Lock()
 	mock.calls.UnstageDuringMerge = append(mock.calls.UnstageDuringMerge, callInfo)
 	mock.lockUnstageDuringMerge.Unlock()
-	return mock.UnstageDuringMergeFunc(ctx, path, unborn)
+	return mock.UnstageDuringMergeFunc(ctx, f, unborn)
 }
 
 // UnstageDuringMergeCalls gets all the calls that were made to UnstageDuringMerge.
@@ -2169,12 +2150,12 @@ func (mock *RepoMock) UnstageDuringMerge(ctx context.Context, path string, unbor
 //	len(mockedRepo.UnstageDuringMergeCalls())
 func (mock *RepoMock) UnstageDuringMergeCalls() []struct {
 	Ctx    context.Context
-	Path   string
+	F      gitops.StatusEntry
 	Unborn bool
 } {
 	var calls []struct {
 		Ctx    context.Context
-		Path   string
+		F      gitops.StatusEntry
 		Unborn bool
 	}
 	mock.lockUnstageDuringMerge.RLock()

@@ -699,44 +699,13 @@ func (m Model) filterOnly(entries []git.FileEntry) []git.FileEntry {
 	var filtered []git.FileEntry
 	for _, e := range entries {
 		for _, pattern := range m.session.only {
-			if m.entryMatchesOnly(e.Path, pattern) {
+			if git.MatchesOnly(m.session.workDir, e.Path, pattern) {
 				filtered = append(filtered, e)
 				break
 			}
 		}
 	}
 	return filtered
-}
-
-// entryMatchesOnly reports whether a file entry matches a single --only pattern.
-// checks exact match, suffix match, and workDir-normalized equality/suffix.
-// normalization handles "./" prefixes, absolute patterns, and absolute entries uniformly.
-func (m Model) entryMatchesOnly(entry, pattern string) bool {
-	if entry == pattern || strings.HasSuffix(entry, "/"+pattern) {
-		return true
-	}
-	if m.session.workDir == "" {
-		return false
-	}
-	entryRel := m.workDirRel(entry)
-	patternRel := m.workDirRel(pattern)
-	if entryRel == "" || patternRel == "" {
-		return false
-	}
-	return entryRel == patternRel || strings.HasSuffix(entryRel, "/"+patternRel)
-}
-
-// workDirRel returns path as workDir-relative, or "" if path escapes workDir.
-// relative input is joined with workDir first. absolute input is used as-is.
-func (m Model) workDirRel(path string) string {
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(m.session.workDir, path)
-	}
-	rel, err := filepath.Rel(m.session.workDir, path)
-	if err != nil || strings.HasPrefix(rel, "..") {
-		return ""
-	}
-	return rel
 }
 
 // computeFileStats counts added and removed lines in the current file.

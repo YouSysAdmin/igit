@@ -518,7 +518,7 @@ func TestFallbackRenderer_PathMatches(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, fr.pathMatches(tt.file, tt.pattern))
+			assert.Equal(t, tt.want, MatchesOnly(fr.workDir, tt.file, tt.pattern))
 		})
 	}
 }

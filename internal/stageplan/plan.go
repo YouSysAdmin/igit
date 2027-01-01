@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/yousysadmin/igit/internal/git"
 )
@@ -58,12 +59,13 @@ func NewRange(block []git.DiffLine) Range {
 }
 
 // HashLines fingerprints the changed lines' kinds and contents, in order, so a
-// range can be re-identified in a freshly generated diff.
+// range can be re-identified in a freshly generated diff. A carriage return at
+// the end of a line is left out, the review reads its lines without it.
 func HashLines(changes []git.DiffLine) string {
 	h := sha256.New()
 	for _, dl := range changes {
 		h.Write([]byte(string(dl.ChangeType)))
-		h.Write([]byte(dl.Content))
+		h.Write([]byte(strings.TrimSuffix(dl.Content, "\r")))
 		h.Write([]byte{'\n'})
 	}
 	return hex.EncodeToString(h.Sum(nil))
@@ -71,8 +73,9 @@ func HashLines(changes []git.DiffLine) string {
 
 // FileMarks is what the plan holds for one path: the whole file, or ranges.
 type FileMarks struct {
-	Whole  bool
-	Ranges []Range
+	Whole   bool
+	Ranges  []Range
+	OldPath string // origin of a renamed file, its ranges refer to the diff against it
 }
 
 // Plan is the set of marks, keyed by path. Version increments on every change
@@ -105,7 +108,10 @@ func (p *Plan) Marks(path string) (FileMarks, bool) {
 	if !ok {
 		return FileMarks{}, false
 	}
-	return FileMarks{Whole: m.Whole, Ranges: slices.Clone(m.Ranges)}, true
+	marks := *m
+	marks.Ranges = slices.Clone(m.Ranges)
+
+	return marks, true
 }
 
 // Has reports whether path carries any mark.
@@ -154,6 +160,18 @@ func (p *Plan) ToggleRange(path string, r Range) bool {
 	})
 	p.version++
 	return true
+}
+
+// SetOldPath records that path is a rename of oldPath. It does nothing for a
+// path without marks.
+func (p *Plan) SetOldPath(path, oldPath string) {
+	m, ok := p.files[path]
+	if !ok || m.OldPath == oldPath {
+		return
+	}
+
+	m.OldPath = oldPath
+	p.version++
 }
 
 // Covers reports whether the diff line (oldNum, newNum) of path is marked.

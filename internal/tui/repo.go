@@ -50,12 +50,12 @@ type Stasher interface {
 // Brancher lists and manipulates branches.
 type Brancher interface {
 	Branches(ctx context.Context) ([]gitops.Branch, error)
-	Checkout(ctx context.Context, name string, force bool) error
-	CheckoutRemote(ctx context.Context, remoteRef string, force bool) error
+	Checkout(ctx context.Context, name string) error
+	CheckoutRemote(ctx context.Context, remoteRef string) error
 	ResolveConflict(ctx context.Context, path string, ours bool) error
 	ConflictRegions(path string) ([]conflict.Region, error)
-	ResolveConflictRegion(path string, index int, choice conflict.Choice) error
-	UnstageDuringMerge(ctx context.Context, path string, unborn bool) error
+	ResolveConflictRegion(path string, region conflict.Region, choice conflict.Choice) error
+	UnstageDuringMerge(ctx context.Context, f gitops.StatusEntry, unborn bool) error
 	AbortOperation(ctx context.Context, state gitops.RepoState) error
 	ContinueCmd(state gitops.RepoState) (*exec.Cmd, error)
 	CreateBranch(ctx context.Context, name, base string, checkout bool) error
@@ -78,7 +78,7 @@ type LogReader interface {
 // Syncer builds the interactive push/pull/fetch commands.
 type Syncer interface {
 	PushCmd(o gitops.PushOpts) *exec.Cmd
-	PullCmd(o gitops.PullOpts) *exec.Cmd
+	PullCmd() *exec.Cmd
 	FetchCmd(all, prune bool) *exec.Cmd
 }
 

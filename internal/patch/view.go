@@ -2,7 +2,8 @@ package patch
 
 // ViewLine is one displayable line of a patch: its index into Lines, its kind,
 // the old/new file line numbers (0 when the side does not have the line) and
-// the content with the leading marker stripped.
+// the content with the leading marker stripped. A hunk header carries the start
+// lines of its hunk.
 type ViewLine struct {
 	PatchIdx int
 	Kind     LineKind
@@ -23,10 +24,19 @@ func (p *Patch) ViewLines() []ViewLine {
 		idx++
 	}
 	for hi, hunk := range p.hunks {
-		out = append(out, ViewLine{PatchIdx: idx, Kind: KindHunkHeader, Content: hunk.formatHeaderLine(), HunkIdx: hi})
-		idx++
 		oldNum, newNum := hunk.oldStart, hunk.newStart
+		out = append(out, ViewLine{
+			PatchIdx: idx, Kind: KindHunkHeader, OldNum: oldNum, NewNum: newNum,
+			Content: hunk.formatHeaderLine(), HunkIdx: hi,
+		})
+		idx++
 		for _, line := range hunk.bodyLines {
+			if line.Kind == KindHeader {
+				out = append(out, ViewLine{PatchIdx: idx, Kind: KindHeader, Content: line.Content, HunkIdx: -1})
+				idx++
+				continue
+			}
+
 			vl := ViewLine{PatchIdx: idx, Kind: line.Kind, Content: stripMarker(line.Content), HunkIdx: hi}
 			switch line.Kind {
 			case KindAddition:

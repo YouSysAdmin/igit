@@ -6,6 +6,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/yousysadmin/igit/internal/conflict"
 	"github.com/yousysadmin/igit/internal/git"
 	"github.com/yousysadmin/igit/internal/gitops"
 	"github.com/yousysadmin/igit/internal/keymap"
@@ -115,6 +116,7 @@ type pendingAction struct {
 	seed    string // previous commit message for an amend prompt
 	name    string // branch name or stash ref the action targets
 	index   int    // stash index the action targets
+	region  conflict.Region
 }
 
 // NewCommitModel validates the configuration and builds the model, including

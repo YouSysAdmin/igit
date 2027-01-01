@@ -92,23 +92,20 @@ func rawToDiffLines(raw string) (lines []git.DiffLine, mapping []int, hunks int,
 	lines = make([]git.DiffLine, 0, len(views))
 	mapping = make([]int, 0, len(views))
 	for _, v := range views {
-		switch v.Kind {
-		case patch.KindHeader, patch.KindNoNewline:
+		line, ok := git.DiffLineFromPatch(v)
+		if !ok {
 			continue
-		case patch.KindHunkHeader:
-			lines = append(lines, git.DiffLine{ChangeType: git.ChangeDivider, Content: v.Content})
-			mapping = append(mapping, -1)
-		case patch.KindAddition:
-			lines = append(lines, git.DiffLine{NewNum: v.NewNum, Content: v.Content, ChangeType: git.ChangeAdd})
-			mapping = append(mapping, v.PatchIdx)
-		case patch.KindDeletion:
-			lines = append(lines, git.DiffLine{OldNum: v.OldNum, Content: v.Content, ChangeType: git.ChangeRemove})
-			mapping = append(mapping, v.PatchIdx)
-		case patch.KindContext:
-			lines = append(lines, git.DiffLine{OldNum: v.OldNum, NewNum: v.NewNum, Content: v.Content, ChangeType: git.ChangeContext})
-			mapping = append(mapping, v.PatchIdx)
 		}
+
+		lines = append(lines, line)
+		if line.ChangeType == git.ChangeDivider {
+			mapping = append(mapping, -1)
+			continue
+		}
+
+		mapping = append(mapping, v.PatchIdx)
 	}
+
 	return lines, mapping, p.HunkCount(), false
 }
 

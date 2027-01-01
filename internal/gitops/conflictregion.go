@@ -22,8 +22,9 @@ func (g *Git) ConflictRegions(path string) ([]conflict.Region, error) {
 // ResolveConflictRegion rewrites one merge block of a working-tree file to the
 // chosen side, markers and all. The other blocks are left alone, so a file can
 // be settled one conflict at a time. The path stays unmerged until it is
-// staged, which is what marks it resolved for git.
-func (g *Git) ResolveConflictRegion(path string, index int, choice conflict.Choice) error {
+// staged, which is what marks it resolved for git. region comes from
+// ConflictRegions, a file whose conflict changed since is left alone.
+func (g *Git) ResolveConflictRegion(path string, region conflict.Region, choice conflict.Choice) error {
 	full := filepath.Join(g.WorkDir(), path)
 	info, err := os.Stat(full)
 	if err != nil {
@@ -33,7 +34,7 @@ func (g *Git) ResolveConflictRegion(path string, index int, choice conflict.Choi
 	if err != nil {
 		return err
 	}
-	next, err := conflict.Resolve(body, index, choice)
+	next, err := conflict.Resolve(body, region, choice)
 	if err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}

@@ -92,3 +92,21 @@ func TestPlan_toggleFileAndRange(t *testing.T) {
 	assert.False(t, ok)
 	assert.Positive(t, p.Version())
 }
+
+func TestPlan_SetOldPath(t *testing.T) {
+	p := New()
+	p.SetOldPath("new.go", "old.go")
+	assert.True(t, p.Empty(), "a path without marks stays out of the plan")
+
+	p.ToggleFile("new.go")
+	p.SetOldPath("new.go", "old.go")
+	marks, ok := p.Marks("new.go")
+	require.True(t, ok)
+	assert.Equal(t, "old.go", marks.OldPath)
+}
+
+func TestHashLines_ignoresCarriageReturn(t *testing.T) {
+	line := func(s string) []git.DiffLine { return []git.DiffLine{{Content: s, ChangeType: git.ChangeAdd}} }
+	assert.Equal(t, HashLines(line("a")), HashLines(line("a\r")))
+	assert.NotEqual(t, HashLines(line("a")), HashLines(line("a\rb")))
+}

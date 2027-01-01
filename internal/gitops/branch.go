@@ -26,10 +26,12 @@ type Branch struct {
 }
 
 // Branches lists local branches first (most recent commit first), then
-// remote-tracking branches, skipping the symbolic origin/HEAD.
+// remote-tracking branches, skipping the symbolic origin/HEAD. Names come from
+// the full ref: the short form of a branch sharing its name with a tag is
+// "heads/<name>", which no branch command accepts.
 func (g *Git) Branches(ctx context.Context) ([]Branch, error) {
 	out, err := g.Run(ctx, git.RunOpts{Background: true}, "for-each-ref", "--sort=-committerdate",
-		"--format=%(HEAD)%1f%(refname)%1f%(refname:short)%1f%(upstream:short)%1f%(upstream:track)%1f%(objectname:short)%1f%(committerdate:unix)%1f%(subject)%1f%(symref)",
+		"--format=%(HEAD)%1f%(refname)%1f%(refname:lstrip=2)%1f%(upstream:lstrip=2)%1f%(upstream:track)%1f%(objectname:short)%1f%(committerdate:unix)%1f%(subject)%1f%(symref)",
 		"refs/heads", "refs/remotes")
 	if err != nil {
 		return nil, err
@@ -84,14 +86,12 @@ func parseBranches(out string) []Branch {
 	return append(local, remote...)
 }
 
-// Checkout switches to name (a branch, or a remote branch which git turns
-// into a tracking branch). force discards local changes.
-func (g *Git) Checkout(ctx context.Context, name string, force bool) error {
-	args := []string{"checkout", "-q"}
-	if force {
-		args = append(args, "--force")
-	}
-	_, err := g.Run(ctx, git.RunOpts{}, append(args, name)...)
+// Checkout switches to the local branch name.
+func (g *Git) Checkout(ctx context.Context, name string) error {
+	// without the "--" a name that is no branch any more is taken for a path,
+	// and git restores that file over its edits
+	_, err := g.Run(ctx, git.RunOpts{GlobPathspecs: true}, "checkout", "-q", name, "--")
+
 	return err
 }
 
@@ -100,7 +100,7 @@ func (g *Git) Checkout(ctx context.Context, name string, force bool) error {
 // detaches HEAD, which is never what picking a branch from the list means. When
 // the local branch is already there it is checked out as it stands, because
 // --track would refuse to overwrite it.
-func (g *Git) CheckoutRemote(ctx context.Context, remoteRef string, force bool) error {
+func (g *Git) CheckoutRemote(ctx context.Context, remoteRef string) error {
 	remotes, err := g.Remotes(ctx)
 	if err != nil {
 		return err
@@ -110,13 +110,11 @@ func (g *Git) CheckoutRemote(ctx context.Context, remoteRef string, force bool) 
 		return fmt.Errorf("checkout %s: no remote owns this branch", remoteRef)
 	}
 	if g.hasLocalBranch(ctx, local) {
-		return g.Checkout(ctx, local, force)
+		return g.Checkout(ctx, local)
 	}
-	args := []string{"checkout", "-q"}
-	if force {
-		args = append(args, "--force")
-	}
-	_, err = g.Run(ctx, git.RunOpts{}, append(args, "--track", remoteRef)...)
+
+	_, err = g.Run(ctx, git.RunOpts{GlobPathspecs: true}, "checkout", "-q", "--track", "-b", local, "refs/remotes/"+remoteRef)
+
 	return err
 }
 
@@ -138,8 +136,31 @@ func localBranchFor(remoteRef string, remotes []string) string {
 
 // hasLocalBranch reports whether refs/heads/<name> exists.
 func (g *Git) hasLocalBranch(ctx context.Context, name string) bool {
-	_, err := g.Run(ctx, git.RunOpts{Background: true, OkExitCodes: []int{1}}, "show-ref", "--verify", "--quiet", "refs/heads/"+name)
+	return g.hasRef(ctx, "refs/heads/"+name)
+}
+
+// hasRef reports whether the full ref name exists.
+func (g *Git) hasRef(ctx context.Context, ref string) bool {
+	_, err := g.Run(ctx, git.RunOpts{Background: true}, "show-ref", "--verify", "--quiet", ref)
+
 	return err == nil
+}
+
+// branchRef returns what to call branch name in a command that takes any
+// revision. Git resolves a bare name to the tag when both exist, the full ref
+// says which one is meant. Everything else is returned as it is.
+func (g *Git) branchRef(ctx context.Context, name string) string {
+	if !g.hasRef(ctx, "refs/tags/"+name) {
+		return name
+	}
+
+	for _, prefix := range []string{"refs/heads/", "refs/remotes/"} {
+		if g.hasRef(ctx, prefix+name) {
+			return prefix + name
+		}
+	}
+
+	return name
 }
 
 // CreateBranch creates name from base ("" = HEAD), optionally checking it out.
@@ -151,9 +172,10 @@ func (g *Git) CreateBranch(ctx context.Context, name, base string, checkout bool
 		args = []string{"branch", name}
 	}
 	if base != "" {
-		args = append(args, base)
+		args = append(args, g.branchRef(ctx, base))
 	}
-	_, err := g.Run(ctx, git.RunOpts{}, args...)
+	_, err := g.Run(ctx, git.RunOpts{GlobPathspecs: true}, args...)
+
 	return err
 }
 
@@ -188,7 +210,7 @@ func (g *Git) Merge(ctx context.Context, name string, o MergeOpts) error {
 	case o.NoFF:
 		args = append(args, "--no-ff")
 	}
-	_, err := g.Run(ctx, git.RunOpts{ExtraEnv: []string{"GIT_MERGE_AUTOEDIT=no"}}, append(args, name)...)
+	_, err := g.Run(ctx, git.RunOpts{GlobPathspecs: true, ExtraEnv: []string{"GIT_MERGE_AUTOEDIT=no"}}, append(args, g.branchRef(ctx, name))...)
 	return err
 }
 
@@ -209,7 +231,9 @@ func (g *Git) Rebase(ctx context.Context, onto string, o RebaseOpts) error {
 	}
 	// the sequence editor is never needed for a plain rebase, pin it to a no-op
 	// so a configured interactive editor cannot capture the terminal
-	_, err := g.Run(ctx, git.RunOpts{ExtraEnv: []string{"GIT_SEQUENCE_EDITOR=:", "GIT_EDITOR=:"}}, append(args, onto)...)
+	opts := git.RunOpts{GlobPathspecs: true, ExtraEnv: []string{"GIT_SEQUENCE_EDITOR=:", "GIT_EDITOR=:"}}
+	_, err := g.Run(ctx, opts, append(args, g.branchRef(ctx, onto))...)
+
 	return err
 }
 
@@ -229,7 +253,7 @@ func (g *Git) Reset(ctx context.Context, ref string, mode ResetMode) error {
 	if mode == "" {
 		mode = ResetMixed
 	}
-	_, err := g.Run(ctx, git.RunOpts{}, "reset", string(mode), ref)
+	_, err := g.Run(ctx, git.RunOpts{}, "reset", "-q", string(mode), g.branchRef(ctx, ref), "--")
 	return err
 }
 

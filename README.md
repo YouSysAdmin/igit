@@ -126,7 +126,8 @@ always.
 A conflicted file sits in its own section of the Files list, marked `UU`, and
 its diff is the working tree against your side, so the markers are visible.
 `space` on the file offers the whole-file answers: resolved as it stands,
-take ours, take theirs. `space` on a single conflict block settles that block
+take ours, take theirs. Taking a side that deleted the file deletes it.
+`space` on a single conflict block settles that block
 alone, keeping ours, theirs or both, so a file with several conflicts is
 decided one at a time. `e` opens it in `$EDITOR` when a block needs a
 hand-written merge.
@@ -153,7 +154,7 @@ cycle). `t` hides the pane, as it hides the tree in review mode.
 | `A`                  | amend HEAD, keeping or editing the message                                                        |
 | `S`                  | stash menu                                                                                        |
 | `P` / `F` / `f`      | push (menu) / pull / fetch, run interactively                                                     |
-| `M`                  | abort or continue a merge, rebase or cherry-pick left half-finished                               |
+| `M`                  | abort or continue a merge, rebase, cherry-pick or `git am` left half-finished                     |
 | `n` / `p`, `]` / `[` | next / previous file, next / previous hunk, from either pane                                      |
 
 In the diff pane the keys mirror review mode: `space` stages the cursor line (or unstages it, on the staged side), `s`
@@ -167,6 +168,8 @@ Branches: `enter` checks out, `b` creates, `d` deletes, `r` renames, `m`
 merges, `U` sets the upstream. Log and Stash show the complete diff of the
 selected entry, each file under its own header and the message under the title.
 `enter` drills into the entry's file list, stash `d` drops, `S` pops or applies.
+A stash shows the untracked files it saved, a merge commit its changes against
+the first parent.
 
 ## Reviewing a pull or merge request
 

@@ -25,10 +25,11 @@ const (
 	StateCherryPick RepoState = "cherry-picking"
 	StateReverting  RepoState = "reverting"
 	StateBisecting  RepoState = "bisecting"
+	StateApplying   RepoState = "applying patches"
 )
 
 // InProgress describes the unfinished operation, if any. Step and Total are
-// set for a rebase, which is the only one that counts its way through a list.
+// set for a rebase and for `git am`, which count their way through a list.
 type InProgress struct {
 	State RepoState
 	Step  int
@@ -67,13 +68,11 @@ func (g *Git) gitDir(ctx context.Context) (string, error) {
 
 // InProgress reports the operation the working tree is in the middle of, or a
 // zero value when there is none. Cheaper than a full Status: one ref lookup and
-// a handful of stats.
-func (g *Git) InProgress(ctx context.Context) InProgress { return g.readInProgress(ctx) }
-
-// readInProgress reports the unfinished operation. A rebase is checked first:
-// it leaves CHERRY_PICK_HEAD behind while a step conflicts, so the more
-// specific state has to win.
-func (g *Git) readInProgress(ctx context.Context) InProgress {
+// a handful of stats. A rebase is checked first: it leaves CHERRY_PICK_HEAD
+// behind while a step conflicts, so the more specific state has to win. The
+// sequencer's list comes last, it is all that is left of a cherry-pick of
+// several commits once the conflicted one was committed by hand.
+func (g *Git) InProgress(ctx context.Context) InProgress {
 	dir, err := g.gitDir(ctx)
 	if err != nil {
 		return InProgress{}
@@ -88,6 +87,10 @@ func (g *Git) readInProgress(ctx context.Context) InProgress {
 		return InProgress{State: StateRebasing, Step: step, Total: total}
 	case exists("rebase-apply"):
 		step, total := rebaseProgress(dir, "rebase-apply", "next", "last")
+		if exists("rebase-apply/applying") {
+			return InProgress{State: StateApplying, Step: step, Total: total}
+		}
+
 		return InProgress{State: StateRebasing, Step: step, Total: total}
 	case exists("CHERRY_PICK_HEAD"):
 		return InProgress{State: StateCherryPick}
@@ -95,10 +98,36 @@ func (g *Git) readInProgress(ctx context.Context) InProgress {
 		return InProgress{State: StateReverting}
 	case exists("MERGE_HEAD"):
 		return InProgress{State: StateMerging}
-	case exists("BISECT_LOG"):
+	}
+
+	if state := sequencerState(dir); state != StateNone {
+		return InProgress{State: state}
+	}
+
+	if exists("BISECT_LOG") {
 		return InProgress{State: StateBisecting}
 	}
+
 	return InProgress{}
+}
+
+// sequencerState reads which command the remaining steps of a cherry-pick or
+// revert of several commits belong to.
+func sequencerState(gitDir string) RepoState {
+	todo, err := os.ReadFile(filepath.Join(gitDir, "sequencer", "todo")) //nolint:gosec // path built from the resolved git dir
+	if err != nil {
+		return StateNone
+	}
+
+	command, _, _ := strings.Cut(strings.TrimSpace(string(todo)), " ")
+	switch command {
+	case "pick", "p":
+		return StateCherryPick
+	case "revert":
+		return StateReverting
+	}
+
+	return StateNone
 }
 
 // rebaseProgress reads the step counters a rebase keeps in its state directory.
@@ -132,6 +161,8 @@ func abortArgs(state RepoState) []string {
 		return []string{"revert", "--abort"}
 	case StateBisecting:
 		return []string{"bisect", "reset"}
+	case StateApplying:
+		return []string{"am", "--abort"}
 	case StateNone:
 	}
 	return nil
@@ -144,7 +175,8 @@ func (g *Git) AbortOperation(ctx context.Context, state RepoState) error {
 	if args == nil {
 		return errors.New("nothing to abort")
 	}
-	_, err := g.Run(ctx, git.RunOpts{}, args...)
+	_, err := g.Run(ctx, git.RunOpts{GlobPathspecs: true}, args...)
+
 	return err
 }
 
@@ -162,6 +194,8 @@ func (g *Git) ContinueCmd(state RepoState) (*exec.Cmd, error) {
 		args = []string{"cherry-pick", "--continue"}
 	case StateReverting:
 		args = []string{"revert", "--continue"}
+	case StateApplying:
+		args = []string{"am", "--continue"}
 	case StateBisecting, StateNone:
 		return nil, errors.New("nothing to continue")
 	}

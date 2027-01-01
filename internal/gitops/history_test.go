@@ -1,6 +1,8 @@
 package gitops
 
 import (
+	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -26,7 +28,7 @@ func TestStash_e2e(t *testing.T) {
 	assert.Empty(t, statusMap(t, g), "everything stashed")
 
 	writeRepoFile(t, dir, "a.txt", "one\nSECOND\nthree\n")
-	require.NoError(t, g.StashPush(ctx, StashPushOpts{Message: "wip two", Paths: []string{"a.txt"}}))
+	require.NoError(t, g.StashPush(ctx, StashPushOpts{Message: "wip two"}))
 
 	entries, err = g.Stashes(ctx)
 	require.NoError(t, err)
@@ -41,7 +43,7 @@ func TestStash_e2e(t *testing.T) {
 
 	files, err := g.StashFiles(ctx, 1)
 	require.NoError(t, err)
-	assert.Equal(t, []string{"a.txt"}, git.FileEntryPaths(files), "untracked files live in a third parent, not the stash diff")
+	assert.Equal(t, []git.FileEntry{{Path: "a.txt", Status: git.FileModified}, {Path: "u.txt", Status: git.FileUntracked}}, files)
 	// the review renderer reads a stash file diff through the A..B ref
 	lines, err := git.NewGit(dir).FileDiff(git.FileDiffRequest{Ref: StashDiffRef(1), Path: "a.txt", ContextLines: 3})
 	require.NoError(t, err)
@@ -143,7 +145,7 @@ func TestBranches_e2e(t *testing.T) {
 	assert.Equal(t, "feature work", branches[0].Subject)
 
 	// merge feature into main with fast-forward only
-	require.NoError(t, g.Checkout(ctx, "main", false))
+	require.NoError(t, g.Checkout(ctx, "main"))
 	require.NoError(t, g.Merge(ctx, "feature", MergeOpts{FFOnly: true}))
 	assert.Equal(t, gitOut(t, dir, "rev-parse", "feature"), gitOut(t, dir, "rev-parse", "main"))
 
@@ -159,18 +161,16 @@ func TestBranches_e2e(t *testing.T) {
 	writeRepoFile(t, dir, "d.txt", "d\n")
 	gitRun(t, dir, "add", "d.txt")
 	gitRun(t, dir, "commit", "-q", "-m", "dangling")
-	require.NoError(t, g.Checkout(ctx, "main", false))
+	require.NoError(t, g.Checkout(ctx, "main"))
 	require.Error(t, g.DeleteBranch(ctx, "dangling", false))
 	require.NoError(t, g.DeleteBranch(ctx, "dangling", true))
 
-	// checkout with local changes needs force
+	// local changes in the way are not overwritten
 	writeRepoFile(t, dir, "a.txt", "dirty\n")
 	require.NoError(t, g.CreateBranch(ctx, "other", "", false))
 	gitRun(t, dir, "commit", "-q", "-am", "main moves")
 	writeRepoFile(t, dir, "a.txt", "dirtier\n")
-	require.Error(t, g.Checkout(ctx, "other", false), "conflicting local edit")
-	require.NoError(t, g.Checkout(ctx, "other", true))
-	assert.Empty(t, statusMap(t, g))
+	require.Error(t, g.Checkout(ctx, "other"), "conflicting local edit")
 
 	remotes, err := g.Remotes(ctx)
 	require.NoError(t, err)
@@ -235,12 +235,11 @@ func TestBranches_remoteTracking_e2e(t *testing.T) {
 	assert.Equal(t, []string{"git", "fetch", "--no-write-fetch-head", "--all", "--prune"}, fetch.Args)
 	out, err = fetch.CombinedOutput()
 	require.NoError(t, err, string(out))
-	pull := g.PullCmd(PullOpts{Remote: "origin", Branch: "main", FFOnly: true})
-	assert.Equal(t, []string{"git", "pull", "--no-edit", "--ff-only", "origin", "main"}, pull.Args)
+	pull := g.PullCmd()
+	assert.Equal(t, []string{"git", "pull", "--no-edit"}, pull.Args)
 	assert.Contains(t, pull.Env, "GIT_SEQUENCE_EDITOR=:")
-	assert.Equal(t, []string{"git", "push", "--force-with-lease", "origin", "HEAD:dev"}, g.PushCmd(PushOpts{Remote: "origin", Branch: "dev", ForceWithLease: true}).Args)
+	assert.Equal(t, []string{"git", "push", "--force-with-lease", "origin", "HEAD"}, g.PushCmd(PushOpts{Remote: "origin", ForceWithLease: true}).Args)
 	assert.Equal(t, []string{"git", "push"}, g.PushCmd(PushOpts{}).Args)
-	assert.Equal(t, []string{"git", "pull", "--no-edit", "--rebase"}, g.PullCmd(PullOpts{Rebase: true}).Args)
 }
 
 func TestParseBranches(t *testing.T) {
@@ -320,21 +319,166 @@ func TestLog_unborn_e2e(t *testing.T) {
 	assert.Empty(t, commits)
 }
 
-func TestParseLog(t *testing.T) {
-	out := "h1\x1fs1\x1fAlice\x1fa@x\x1f1700000000\x1fp1 p2\x1fHEAD -> main, tag: v1, origin/main\x1fmerge it\x1fbody line\n\nmore\n\x00" +
-		"h2\x1fs2\x1fBob\x1fb@x\x1f1600000000\x1f\x1f\x1froot\x1f\x00"
-	commits, err := parseLog(out)
+// commitFile writes one file and commits it.
+func commitFile(t *testing.T, dir, name, content string) {
+	t.Helper()
+	writeRepoFile(t, dir, name, content)
+	gitRun(t, dir, "add", "--", name)
+	gitRun(t, dir, "commit", "-q", "-m", "change "+name)
+}
+
+func TestCommitFiles_mergeCommit(t *testing.T) {
+	g := setupRepo(t)
+	dir := g.WorkDir()
+	gitRun(t, dir, "config", "log.showRoot", "false")
+	gitRun(t, dir, "checkout", "-q", "-b", "side")
+	commitFile(t, dir, "side.txt", "s\n")
+	gitRun(t, dir, "checkout", "-q", "main")
+	commitFile(t, dir, "main.txt", "m\n")
+	require.NoError(t, g.Merge(t.Context(), "side", MergeOpts{}))
+
+	files, err := g.CommitFiles(t.Context(), "HEAD")
 	require.NoError(t, err)
-	require.Len(t, commits, 2)
-	assert.Equal(t, "body line\n\nmore", commits[0].Body)
-	assert.Equal(t, "merge it\n\nbody line\n\nmore", commits[0].Message())
-	assert.Empty(t, commits[1].Body)
-	assert.Equal(t, "root", commits[1].Message())
-	assert.Equal(t, []string{"p1", "p2"}, commits[0].Parents)
-	assert.Equal(t, []string{"main", "v1", "origin/main"}, commits[0].Refs)
-	assert.Equal(t, "merge it", commits[0].Subject)
-	assert.Nil(t, commits[1].Parents)
-	assert.Nil(t, commits[1].Refs)
-	_, err = parseLog("bad\x00")
+	assert.Equal(t, []git.FileEntry{{Path: "side.txt", Status: git.FileAdded}}, files, "what the merge brought in")
+
+	files, err = g.CommitFiles(t.Context(), "HEAD~2")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"a.txt"}, git.FileEntryPaths(files), "the root commit lists its files whatever log.showRoot says")
+}
+
+func TestMerge_conflictErrorSaysSo(t *testing.T) {
+	g := setupConflict(t)
+	gitRun(t, g.WorkDir(), "merge", "--abort")
+	branches, err := g.Branches(t.Context())
+	require.NoError(t, err)
+	for _, b := range branches {
+		if !b.Head {
+			err = g.Merge(t.Context(), b.Name, MergeOpts{})
+		}
+	}
+	require.ErrorContains(t, err, "Automatic merge failed")
+	gitErr, ok := errors.AsType[*git.Error](err)
+	require.True(t, ok)
+	assert.Contains(t, gitErr.Detail(), "both.txt", "the detail names the conflicted file")
+}
+
+func TestStash_untrackedFilesAreShown(t *testing.T) {
+	g := setupRepo(t)
+	dir := g.WorkDir()
+	writeRepoFile(t, dir, "u.txt", "untracked\n")
+	require.NoError(t, g.StashPush(t.Context(), StashPushOpts{IncludeUntracked: true}))
+
+	raw, err := g.RangeDiff(t.Context(), StashDiffRef(0), 3)
+	require.NoError(t, err)
+	assert.Contains(t, raw, "+++ b/u.txt")
+	assert.Contains(t, raw, "+untracked")
+
+	lines, err := git.NewGit(dir).FileDiff(git.FileDiffRequest{Ref: StashUntrackedDiffRef(StashDiffRef(0)), Path: "u.txt", ContextLines: 3})
+	require.NoError(t, err)
+	require.Len(t, lines, 1)
+	assert.Equal(t, "untracked", lines[0].Content)
+	assert.Empty(t, StashUntrackedDiffRef("main~1..main"))
+}
+
+func TestBranches_sharingTheirNameWithATag(t *testing.T) {
+	g := setupRepo(t)
+	dir := g.WorkDir()
+	gitRun(t, dir, "tag", "v1")
+	gitRun(t, dir, "checkout", "-q", "-b", "v1")
+	commitFile(t, dir, "v1.txt", "v\n")
+	gitRun(t, dir, "checkout", "-q", "main")
+
+	branches, err := g.Branches(t.Context())
+	require.NoError(t, err)
+	names := make([]string, 0, len(branches))
+	for _, b := range branches {
+		names = append(names, b.Name)
+	}
+	assert.ElementsMatch(t, []string{"main", "v1"}, names)
+
+	require.NoError(t, g.Merge(t.Context(), "v1", MergeOpts{}))
+	assert.FileExists(t, filepath.Join(dir, "v1.txt"), "the branch is merged, not the tag")
+	require.NoError(t, g.Checkout(t.Context(), "v1"))
+	assert.Equal(t, "refs/heads/v1\n", gitOut(t, dir, "symbolic-ref", "HEAD"))
+}
+
+func TestRefNamedLikeAPath(t *testing.T) {
+	g := setupRepo(t)
+	dir := g.WorkDir()
+	commitFile(t, dir, "docs/a", "a\n")
+	gitRun(t, dir, "branch", "docs")
+	writeRepoFile(t, dir, "docs/a", "work\n")
+
+	files, err := git.NewGit(dir).ChangedFiles("docs", false)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"docs/a"}, git.FileEntryPaths(files))
+	_, err = g.Log(t.Context(), "docs", 1)
+	require.NoError(t, err)
+	_, err = g.RangeDiff(t.Context(), "docs", 3)
+	require.NoError(t, err)
+
+	gitRun(t, dir, "branch", "-D", "docs")
+	require.Error(t, g.Checkout(t.Context(), "docs"), "a branch deleted meanwhile is not taken for the path")
+	assert.Equal(t, "work\n", readFile(t, g, "docs/a"))
+}
+
+func TestCheckoutRemote_branchOfTwoRemotes(t *testing.T) {
+	g := setupRepo(t)
+	dir := g.WorkDir()
+	gitRun(t, dir, "update-ref", "refs/remotes/origin/docs", "HEAD")
+	commitFile(t, dir, "docs/a", "a\n")
+	gitRun(t, dir, "update-ref", "refs/remotes/up/docs", "HEAD")
+	for _, remote := range []string{"origin", "up"} {
+		gitRun(t, dir, "remote", "add", remote, "/nowhere")
+	}
+	writeRepoFile(t, dir, "docs/a", "precious\n")
+
+	require.NoError(t, g.CheckoutRemote(t.Context(), "up/docs"))
+	assert.Equal(t, "refs/heads/docs\n", gitOut(t, dir, "symbolic-ref", "HEAD"))
+	assert.Equal(t, "precious\n", readFile(t, g, "docs/a"))
+}
+
+func TestHooksSeeDefaultPathspecs(t *testing.T) {
+	g := setupRepo(t)
+	dir := g.WorkDir()
+	gitRun(t, dir, "branch", "side")
+	hook := filepath.Join(dir, ".git", "hooks", "post-checkout")
+	require.NoError(t, os.MkdirAll(filepath.Dir(hook), 0o700))
+	require.NoError(t, os.WriteFile(hook, []byte("#!/bin/sh\ngit ls-files -- '*.txt' > .git/seen\n"), 0o700)) //nolint:gosec // hook must be executable
+
+	require.NoError(t, g.Checkout(t.Context(), "side"))
+	assert.Equal(t, "a.txt\n", readFile(t, g, ".git/seen"))
+}
+
+func TestInProgress_cherryPickSequenceAfterManualCommit(t *testing.T) {
+	g := setupRepo(t)
+	dir := g.WorkDir()
+	gitRun(t, dir, "checkout", "-q", "-b", "side")
+	commitFile(t, dir, "a.txt", "side\n")
+	commitFile(t, dir, "next.txt", "n\n")
+	gitRun(t, dir, "checkout", "-q", "main")
+	commitFile(t, dir, "a.txt", "main\n")
+	_, err := g.Run(t.Context(), git.RunOpts{}, "cherry-pick", "main..side")
 	require.Error(t, err)
+	commitFile(t, dir, "a.txt", "resolved\n")
+
+	assert.Equal(t, StateCherryPick, g.InProgress(t.Context()).State)
+	require.NoError(t, g.AbortOperation(t.Context(), StateCherryPick))
+	assert.Equal(t, StateNone, g.InProgress(t.Context()).State)
+}
+
+func TestInProgress_applyingPatches(t *testing.T) {
+	g := setupRepo(t)
+	dir := g.WorkDir()
+	commitFile(t, dir, "a.txt", "patched\n")
+	mail := gitOut(t, dir, "format-patch", "-1", "--stdout")
+	gitRun(t, dir, "reset", "-q", "--hard", "HEAD^")
+	commitFile(t, dir, "a.txt", "other\n")
+	_, err := g.Run(t.Context(), git.RunOpts{Stdin: strings.NewReader(mail)}, "am")
+	require.Error(t, err)
+
+	op := g.InProgress(t.Context())
+	assert.Equal(t, StateApplying, op.State)
+	require.NoError(t, g.AbortOperation(t.Context(), op.State))
+	assert.False(t, g.InProgress(t.Context()).Active())
 }

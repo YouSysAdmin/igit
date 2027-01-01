@@ -31,12 +31,6 @@ type Line struct {
 // IsChange reports whether the line is an addition or a deletion.
 func (l *Line) IsChange() bool { return l.Kind == KindAddition || l.Kind == KindDeletion }
 
-// IsAddition reports whether the line is an addition.
-func (l *Line) IsAddition() bool { return l.Kind == KindAddition }
-
-// IsDeletion reports whether the line is a deletion.
-func (l *Line) IsDeletion() bool { return l.Kind == KindDeletion }
-
 // countKinds returns how many lines have one of the given kinds.
 func countKinds(lines []*Line, kinds ...LineKind) int {
 	n := 0
@@ -46,4 +40,19 @@ func countKinds(lines []*Line, kinds ...LineKind) int {
 		}
 	}
 	return n
+}
+
+// noNewlineMarker follows a line that ends its file without a newline.
+const noNewlineMarker = `\ No newline at end of file`
+
+// markerOf returns the character a body line of the given kind starts with.
+func markerOf(kind LineKind) string {
+	switch kind {
+	case KindAddition:
+		return "+"
+	case KindDeletion:
+		return "-"
+	default:
+		return " "
+	}
 }

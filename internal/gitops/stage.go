@@ -2,11 +2,14 @@ package gitops
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
+	"github.com/yousysadmin/igit/internal/fsutil"
 	"github.com/yousysadmin/igit/internal/git"
 )
 
@@ -15,53 +18,87 @@ func (g *Git) StageFiles(ctx context.Context, paths []string) error {
 	if len(paths) == 0 {
 		return nil
 	}
-	_, err := g.Run(ctx, git.RunOpts{}, append([]string{"add", "--"}, paths...)...)
+	_, err := g.Run(ctx, git.RunOpts{RetryLocked: true}, append([]string{"add", "--"}, paths...)...)
 	return err
 }
 
 // ResolveConflict settles an unmerged path by taking one side whole and
-// marking it resolved. The checkout writes the chosen stage into the working
-// tree, the add removes the path from the unmerged list.
+// marking it resolved. A side that deleted the file has no version of it, taking
+// that side deletes the file. Otherwise the checkout writes the chosen stage into
+// the working tree and the add removes the path from the unmerged list.
 func (g *Git) ResolveConflict(ctx context.Context, path string, ours bool) error {
-	side := "--theirs"
+	side, stage := "--theirs", "3"
 	if ours {
-		side = "--ours"
+		side, stage = "--ours", "2"
 	}
-	if _, err := g.Run(ctx, git.RunOpts{}, "checkout", side, "--", path); err != nil {
+	stages, err := g.unmergedStages(ctx, path)
+	if err != nil {
 		return err
 	}
+
+	if len(stages) > 0 && !slices.Contains(stages, stage) {
+		_, err = g.Run(ctx, git.RunOpts{RetryLocked: true}, "rm", "-q", "--force", "--", path)
+
+		return err
+	}
+
+	if _, err = g.Run(ctx, git.RunOpts{RetryLocked: true}, "checkout", side, "--", path); err != nil {
+		return err
+	}
+
 	return g.StageFiles(ctx, []string{path})
 }
 
+// unmergedStages returns the index stages of an unmerged path: 1 for the base,
+// 2 for our side, 3 for theirs. A path without a conflict has none.
+func (g *Git) unmergedStages(ctx context.Context, path string) ([]string, error) {
+	out, err := g.Run(ctx, git.RunOpts{Background: true}, "ls-files", "-u", "-z", "--", path)
+	if err != nil {
+		return nil, err
+	}
+
+	var stages []string
+	for entry := range strings.SplitSeq(out, "\x00") {
+		// "<mode> <object> <stage>\t<path>"
+		if info, _, ok := strings.Cut(entry, "\t"); ok {
+			stages = append(stages, info[len(info)-1:])
+		}
+	}
+
+	return stages, nil
+}
+
 // RestoreConflict puts one path's merge conflict back, undoing the staging
-// that marked it resolved. A path that never conflicted is left alone, so it
-// is safe to try before an ordinary unstage.
-func (g *Git) RestoreConflict(ctx context.Context, path string) error {
-	_, err := g.Run(ctx, git.RunOpts{}, "checkout", "-m", "--", path)
-	return err
+// that marked it resolved. restored is false for a path that never conflicted.
+// Its conflict record is asked for first: `git checkout -m` on a path without one
+// writes the staged version over the worktree file.
+func (g *Git) RestoreConflict(ctx context.Context, path string) (restored bool, err error) {
+	record, err := g.Run(ctx, git.RunOpts{Background: true}, "ls-files", "--resolve-undo", "-z", "--", path)
+	if err != nil || record == "" {
+		return false, err
+	}
+
+	_, err = g.Run(ctx, git.RunOpts{RetryLocked: true}, "checkout", "-m", "--", path)
+
+	return err == nil, err
 }
 
-// hasUnmergedStages reports whether the index still holds the higher stages of
-// a conflict for path.
-func (g *Git) hasUnmergedStages(ctx context.Context, path string) bool {
-	out, err := g.Run(ctx, git.RunOpts{Background: true}, "ls-files", "-u", "--", path)
-	return err == nil && strings.TrimSpace(out) != ""
-}
-
-// UnstageDuringMerge undoes the staging of one path while a merge, rebase or
+// UnstageDuringMerge undoes the staging of one entry while a merge, rebase or
 // cherry-pick is in progress. A path that was a resolved conflict gets its
 // conflict back, which is the real inverse of marking it resolved. Any other
 // staged path is unstaged the ordinary way.
-func (g *Git) UnstageDuringMerge(ctx context.Context, path string, unborn bool) error {
-	if err := g.RestoreConflict(ctx, path); err == nil && g.hasUnmergedStages(ctx, path) {
-		return nil
+func (g *Git) UnstageDuringMerge(ctx context.Context, f StatusEntry, unborn bool) error {
+	restored, err := g.RestoreConflict(ctx, f.Path)
+	if err != nil || restored {
+		return err
 	}
-	return g.UnstageFiles(ctx, []string{path}, unborn)
+
+	return g.UnstageFiles(ctx, f.StagedPaths(), unborn)
 }
 
 // StageAll stages every change including untracked files (`git add -A`).
 func (g *Git) StageAll(ctx context.Context) error {
-	_, err := g.Run(ctx, git.RunOpts{}, "add", "-A")
+	_, err := g.Run(ctx, git.RunOpts{RetryLocked: true}, "add", "-A")
 	return err
 }
 
@@ -72,20 +109,20 @@ func (g *Git) UnstageFiles(ctx context.Context, paths []string, unborn bool) err
 		return nil
 	}
 	if unborn {
-		_, err := g.Run(ctx, git.RunOpts{}, append([]string{"rm", "--cached", "-q", "--force", "-r", "--"}, paths...)...)
+		_, err := g.Run(ctx, git.RunOpts{RetryLocked: true}, append([]string{"rm", "--cached", "-q", "--force", "-r", "--"}, paths...)...)
 		return err
 	}
-	_, err := g.Run(ctx, git.RunOpts{}, append([]string{"reset", "-q", "HEAD", "--"}, paths...)...)
+	_, err := g.Run(ctx, git.RunOpts{RetryLocked: true}, append([]string{"reset", "-q", "HEAD", "--"}, paths...)...)
 	return err
 }
 
 // UnstageAll empties the index changes (`git reset`).
 func (g *Git) UnstageAll(ctx context.Context, unborn bool) error {
 	if unborn {
-		_, err := g.Run(ctx, git.RunOpts{}, "rm", "--cached", "-q", "--force", "-r", "--", ".")
+		_, err := g.Run(ctx, git.RunOpts{RetryLocked: true}, "rm", "--cached", "-q", "--force", "-r", "--", ".")
 		return err
 	}
-	_, err := g.Run(ctx, git.RunOpts{}, "reset", "-q")
+	_, err := g.Run(ctx, git.RunOpts{RetryLocked: true}, "reset", "-q")
 	return err
 }
 
@@ -98,63 +135,99 @@ const (
 	DiscardAll                          // index and worktree back to HEAD
 )
 
-// Discard reverts a file. Untracked files are deleted from disk. a file added
-// to the index is removed from the index and, for DiscardAll, from disk. a
-// staged rename is undone by restoring the original path. Tracked files are
-// checked out from the index (DiscardUnstaged) or reset and checked out from
-// HEAD (DiscardAll).
+// ErrNestedRepo is returned instead of deleting a directory that is a git
+// repository of its own. Its history exists nowhere else.
+var ErrNestedRepo = errors.New("is a git repository of its own, delete it by hand")
+
+// Discard reverts a file. Untracked files are deleted from disk. DiscardUnstaged
+// checks a tracked file out from the index. DiscardAll brings the file, and the
+// origin of a staged rename, back to HEAD in the index and the worktree, which
+// deletes a file HEAD does not have and drops both sides of a conflict.
 func (g *Git) Discard(ctx context.Context, f StatusEntry, scope DiscardScope, unborn bool) error {
-	switch {
-	case f.Untracked:
+	if f.Untracked {
 		return g.removeFromWorktree(f.Path)
-	case f.IsNewInIndex() || (unborn && f.HasStaged()):
-		if scope == DiscardUnstaged {
-			// keep the index entry, drop the worktree edits on top of it
-			_, err := g.Run(ctx, git.RunOpts{}, "checkout", "--", f.Path)
-			return err
-		}
-		if err := g.UnstageFiles(ctx, []string{f.Path}, unborn); err != nil {
-			return err
-		}
-		return g.removeFromWorktree(f.Path)
-	case scope == DiscardUnstaged:
-		_, err := g.Run(ctx, git.RunOpts{}, "checkout", "--", f.Path)
-		return err
 	}
-	// DiscardAll on a tracked file: reset index to HEAD, then restore the worktree
-	paths := []string{f.Path}
-	if f.OrigPath != "" && f.OrigPath != f.Path {
-		paths = append(paths, f.OrigPath)
+
+	// an intent-to-add file is nothing but an unstaged change
+	if scope == DiscardUnstaged && f.Worktree != 'A' {
+		return g.checkoutFromIndex(ctx, f.Path)
+	}
+
+	paths := f.StagedPaths()
+	var restore, remove []string
+	for _, path := range paths {
+		inHead, err := g.inHead(ctx, path, unborn)
+		if err != nil {
+			return err
+		}
+
+		if inHead {
+			restore = append(restore, path)
+			continue
+		}
+
+		if g.isNestedRepo(path) {
+			return fmt.Errorf("%s %w", path, ErrNestedRepo)
+		}
+
+		remove = append(remove, path)
 	}
 	if err := g.UnstageFiles(ctx, paths, unborn); err != nil {
 		return err
 	}
-	if f.OrigPath != "" && f.OrigPath != f.Path {
-		// the rename target does not exist in HEAD. delete it and restore the source
-		if err := g.removeFromWorktree(f.Path); err != nil {
+
+	for _, path := range remove {
+		if err := g.removeFromWorktree(path); err != nil {
 			return err
 		}
-		_, err := g.Run(ctx, git.RunOpts{}, "checkout", "--", f.OrigPath)
-		return err
 	}
-	_, err := g.Run(ctx, git.RunOpts{}, "checkout", "--", f.Path)
+
+	return g.checkoutFromIndex(ctx, restore...)
+}
+
+// checkoutFromIndex writes the index version of paths into the worktree.
+func (g *Git) checkoutFromIndex(ctx context.Context, paths ...string) error {
+	if len(paths) == 0 {
+		return nil
+	}
+
+	_, err := g.Run(ctx, git.RunOpts{RetryLocked: true}, append([]string{"checkout", "--"}, paths...)...)
+
 	return err
 }
 
-// removeFromWorktree deletes path (file or directory) after checking that it
-// stays inside the working tree.
-func (g *Git) removeFromWorktree(path string) error {
-	root, err := filepath.Abs(g.WorkDir())
-	if err != nil {
-		return fmt.Errorf("resolve worktree: %w", err)
+// inHead reports whether HEAD has path.
+func (g *Git) inHead(ctx context.Context, path string, unborn bool) (bool, error) {
+	if unborn {
+		return false, nil
 	}
-	abs := filepath.Join(root, path)
-	rel, err := filepath.Rel(root, abs)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+
+	out, err := g.Run(ctx, git.RunOpts{Background: true}, "ls-tree", "--name-only", "-z", "HEAD", "--", path)
+
+	return out != "", err
+}
+
+// isNestedRepo reports whether path is a directory with a repository of its own.
+func (g *Git) isNestedRepo(path string) bool {
+	_, err := os.Lstat(filepath.Join(g.WorkDir(), path, ".git"))
+
+	return err == nil
+}
+
+// removeFromWorktree deletes path (file or directory) after checking that it
+// stays inside the working tree and is not a repository of its own.
+func (g *Git) removeFromWorktree(path string) error {
+	if rel, ok := fsutil.RelInside(g.WorkDir(), path); !ok || rel == "." {
 		return fmt.Errorf("refusing to remove %q: outside the working tree", path)
 	}
-	if err := os.RemoveAll(abs); err != nil {
+
+	if g.isNestedRepo(path) {
+		return fmt.Errorf("%s %w", path, ErrNestedRepo)
+	}
+
+	if err := os.RemoveAll(filepath.Join(g.WorkDir(), path)); err != nil {
 		return fmt.Errorf("remove %s: %w", path, err)
 	}
+
 	return nil
 }

@@ -85,12 +85,10 @@ func TestStatus_e2e(t *testing.T) {
 		byPath[f.Path] = f
 	}
 	assert.Equal(t, "AM", byPath["b.txt"].ShortStatus())
-	assert.True(t, byPath["b.txt"].IsNewInIndex())
 	assert.True(t, byPath["c.txt"].Untracked)
 	renamed := byPath["sub dir/renamed.txt"]
 	assert.Equal(t, "sub dir/d.txt", renamed.OrigPath)
 	assert.Equal(t, ChangeCode('R'), renamed.Index)
-	assert.Equal(t, 100, renamed.RenameScore)
 
 	// stash count shows up
 	gitRun(t, dir, "stash", "push", "-q", "-m", "wip", "--", "a.txt")

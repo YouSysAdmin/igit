@@ -244,20 +244,6 @@ func TestApplyLines_noNewlineAndCRLF_e2e(t *testing.T) {
 	assert.Equal(t, "a\r\nB  \r\nc\r\n", gitOut(t, dir, "show", ":crlf.txt"))
 }
 
-func TestHunkIndices(t *testing.T) {
-	raw := "--- a/f\n+++ b/f\n@@ -1,2 +1,2 @@\n a\n-b\n+B\n@@ -10,2 +10,2 @@\n x\n-y\n+Y\n"
-	idxs, ok := HunkIndices(raw, 4)
-	require.True(t, ok)
-	assert.Equal(t, []int{2, 3, 4, 5}, idxs)
-	idxs, ok = HunkIndices(raw, 8)
-	require.True(t, ok)
-	assert.Equal(t, []int{6, 7, 8, 9}, idxs)
-	_, ok = HunkIndices(raw, 0)
-	assert.False(t, ok, "header line is in no hunk")
-	_, ok = HunkIndices("@@ broken", 0)
-	assert.False(t, ok)
-}
-
 func TestDiscard_e2e(t *testing.T) {
 	g := setupRepo(t)
 	dir := g.WorkDir()

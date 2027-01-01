@@ -220,3 +220,15 @@ func TestStage_planSurvivesReload(t *testing.T) {
 	assert.NotNil(t, cmd)
 	assert.True(t, m.StagePlan().Has("a.go"))
 }
+
+func TestStage_markOnARenameKeepsItsOrigin(t *testing.T) {
+	for _, action := range []keymap.Action{keymap.ActionStageMark, keymap.ActionStageMarkFile} {
+		m := newStageModel(t, true)
+		m.tree.Rebuild([]git.FileEntry{{Path: "a.go", OldPath: "old.go", Status: git.FileRenamed}})
+		m.nav.diffCursor = 2
+		m, _ = dispatch(t, m, action)
+		marks, ok := m.StagePlan().Marks("a.go")
+		require.True(t, ok, action)
+		assert.Equal(t, "old.go", marks.OldPath, action)
+	}
+}

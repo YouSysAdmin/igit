@@ -126,6 +126,7 @@ func (m Model) handleStageMark() (tea.Model, tea.Cmd) {
 	} else {
 		m.stage.hint = "mark removed"
 	}
+	m.stage.plan.SetOldPath(m.file.name, m.tree.OldPath(m.file.name))
 	m.invalidateRenderCaches()
 	m.syncViewportToCursor()
 	return m, nil
@@ -148,6 +149,7 @@ func (m Model) handleStageMarkFile() (tea.Model, tea.Cmd) {
 	} else {
 		m.stage.hint = "mark removed from " + file
 	}
+	m.stage.plan.SetOldPath(file, m.tree.OldPath(file))
 	m.invalidateRenderCaches()
 	if len(m.file.lines) > 0 {
 		m.syncViewportToCursor()

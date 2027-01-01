@@ -49,7 +49,7 @@ func TestGit_CheckoutRemote(t *testing.T) {
 	g := setupClone(t)
 
 	// picking a remote branch means working on it, not visiting its commit
-	require.NoError(t, g.CheckoutRemote(t.Context(), "origin/feature", false))
+	require.NoError(t, g.CheckoutRemote(t.Context(), "origin/feature"))
 	assert.Equal(t, "feature", headRef(t, g), "a plain checkout of origin/feature would detach HEAD")
 	assert.True(t, g.hasLocalBranch(t.Context(), "feature"))
 
@@ -70,13 +70,13 @@ func TestGit_CheckoutRemote_existingLocalBranch(t *testing.T) {
 	gitRun(t, g.WorkDir(), "checkout", "-q", "main")
 
 	// --track would refuse here, the branch is simply checked out instead
-	require.NoError(t, g.CheckoutRemote(t.Context(), "origin/shared", false))
+	require.NoError(t, g.CheckoutRemote(t.Context(), "origin/shared"))
 	assert.Equal(t, "shared", headRef(t, g))
 }
 
 func TestGit_CheckoutRemote_unknownRemote(t *testing.T) {
 	g := setupClone(t)
-	err := g.CheckoutRemote(t.Context(), "nowhere/feature", false)
+	err := g.CheckoutRemote(t.Context(), "nowhere/feature")
 	require.ErrorContains(t, err, "no remote owns this branch")
 	assert.Equal(t, "main", headRef(t, g), "a rejected checkout leaves HEAD alone")
 }
@@ -162,6 +162,7 @@ func TestAbortArgs(t *testing.T) {
 	assert.Equal(t, []string{"cherry-pick", "--abort"}, abortArgs(StateCherryPick))
 	assert.Equal(t, []string{"revert", "--abort"}, abortArgs(StateReverting))
 	assert.Equal(t, []string{"bisect", "reset"}, abortArgs(StateBisecting), "a bisect has no abort")
+	assert.Equal(t, []string{"am", "--abort"}, abortArgs(StateApplying))
 	assert.Nil(t, abortArgs(StateNone))
 }
 
@@ -178,23 +179,25 @@ func TestGit_UnstageDuringMerge(t *testing.T) {
 	require.Empty(t, st.Conflicted())
 
 	// undoing that brings the conflict back rather than freezing the resolution
-	require.NoError(t, g.UnstageDuringMerge(t.Context(), "both.txt", false))
+	require.NoError(t, g.UnstageDuringMerge(t.Context(), StatusEntry{Path: "both.txt"}, false))
 	st, err = g.Status(t.Context())
 	require.NoError(t, err)
 	require.Len(t, st.Conflicted(), 1)
 	assert.Equal(t, "both.txt", st.Conflicted()[0].Path)
-	assert.True(t, g.hasUnmergedStages(t.Context(), "both.txt"), "the higher stages are back")
+	stages, err := g.unmergedStages(t.Context(), "both.txt")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"1", "2", "3"}, stages, "the higher stages are back")
 	body, err := os.ReadFile(filepath.Join(g.WorkDir(), "both.txt"))
 	require.NoError(t, err)
 	assert.Contains(t, string(body), "<<<<<<<", "the markers are back too")
 
 	// a path that never conflicted is unstaged the ordinary way
-	require.NoError(t, g.UnstageDuringMerge(t.Context(), "a.txt", false))
+	require.NoError(t, g.UnstageDuringMerge(t.Context(), StatusEntry{Path: "a.txt"}, false))
 	st, err = g.Status(t.Context())
 	require.NoError(t, err)
 	assert.Empty(t, st.Staged(), "the plain staged change is gone from the index")
 	assert.True(t, st.InProgress.Active(), "the merge is untouched throughout")
-	assert.False(t, g.hasUnmergedStages(t.Context(), "a.txt"))
+	assert.Len(t, st.Conflicted(), 1, "only the restored conflict is unmerged")
 }
 
 func TestGit_RestoreConflict_leavesCleanFilesAlone(t *testing.T) {
@@ -202,7 +205,9 @@ func TestGit_RestoreConflict_leavesCleanFilesAlone(t *testing.T) {
 	writeRepoFile(t, g.WorkDir(), "a.txt", "one\ntwo\nthree\nfour\n")
 	gitRun(t, g.WorkDir(), "add", "a.txt")
 
-	require.NoError(t, g.RestoreConflict(t.Context(), "a.txt"))
+	restored, err := g.RestoreConflict(t.Context(), "a.txt")
+	require.NoError(t, err)
+	assert.False(t, restored)
 	st, err := g.Status(t.Context())
 	require.NoError(t, err)
 	require.Len(t, st.Staged(), 1, "a file that never conflicted keeps its staging")
@@ -215,10 +220,11 @@ func TestGit_ConflictRegionsAndResolve(t *testing.T) {
 	regions, err := g.ConflictRegions("both.txt")
 	require.NoError(t, err)
 	require.Len(t, regions, 1, "the fixture leaves one block")
+	picked := regions[0]
 	assert.Equal(t, []string{"ours"}, regions[0].Ours)
 	assert.Equal(t, []string{"theirs"}, regions[0].Theirs)
 
-	require.NoError(t, g.ResolveConflictRegion("both.txt", 0, conflict.Both))
+	require.NoError(t, g.ResolveConflictRegion("both.txt", regions[0], conflict.Both))
 	body, err := os.ReadFile(filepath.Join(g.WorkDir(), "both.txt"))
 	require.NoError(t, err)
 	assert.Equal(t, "alpha\nours\ntheirs\ngamma\n", string(body), "both sides kept, markers gone")
@@ -227,7 +233,7 @@ func TestGit_ConflictRegionsAndResolve(t *testing.T) {
 	regions, err = g.ConflictRegions("both.txt")
 	require.NoError(t, err)
 	assert.Empty(t, regions)
-	require.ErrorContains(t, g.ResolveConflictRegion("both.txt", 0, conflict.Ours), "is not in the file")
+	require.ErrorIs(t, g.ResolveConflictRegion("both.txt", picked, conflict.Ours), conflict.ErrChanged)
 
 	// the path is still unmerged until it is staged
 	st, err := g.Status(t.Context())
@@ -240,7 +246,10 @@ func TestGit_ResolveConflictRegion_keepsTheFileMode(t *testing.T) {
 	full := filepath.Join(g.WorkDir(), "both.txt")
 	require.NoError(t, os.Chmod(full, 0o755)) //nolint:gosec // an executable file is the point of the test
 
-	require.NoError(t, g.ResolveConflictRegion("both.txt", 0, conflict.Ours))
+	regions, err := g.ConflictRegions("both.txt")
+	require.NoError(t, err)
+	require.Len(t, regions, 1)
+	require.NoError(t, g.ResolveConflictRegion("both.txt", regions[0], conflict.Ours))
 	info, err := os.Stat(full)
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o755), info.Mode().Perm(), "an executable file stays executable")

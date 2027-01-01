@@ -9,7 +9,6 @@ import (
 
 	"github.com/yousysadmin/igit/internal/git"
 	"github.com/yousysadmin/igit/internal/tui"
-	"github.com/yousysadmin/igit/internal/tui/mocks"
 )
 
 func TestGitDiffSource_WithOnly(t *testing.T) {
@@ -57,7 +56,7 @@ func TestGitDiffSource_WithExclude(t *testing.T) {
 	renderer, workDir, err := gitDiffSource(g, options{Exclude: []string{"vendor"}}, dir)
 	require.NoError(t, err)
 	require.NotNil(t, renderer)
-	assert.IsType(t, &git.ExcludeFilter{}, renderer)
+	assert.IsType(t, &git.FilterSource{}, renderer)
 	assert.Equal(t, dir, workDir)
 }
 
@@ -67,28 +66,8 @@ func TestGitDiffSource_WithInclude(t *testing.T) {
 	renderer, workDir, err := gitDiffSource(g, options{Include: []string{"src"}}, dir)
 	require.NoError(t, err)
 	require.NotNil(t, renderer)
-	assert.IsType(t, &git.IncludeFilter{}, renderer)
+	assert.IsType(t, &git.FilterSource{}, renderer)
 	assert.Equal(t, dir, workDir)
-}
-
-func TestIncludeExcludeComposition(t *testing.T) {
-	// functional composition test: IncludeFilter + ExcludeFilter working together
-	files := []git.FileEntry{
-		{Path: "src/app.go"}, {Path: "src/vendor/lib.go"}, {Path: "src/main.go"},
-		{Path: "pkg/util.go"}, {Path: "vendor/dep.go"},
-	}
-	inner := &mocks.DiffSourceMock{
-		ChangedFilesFunc: func(string, bool) ([]git.FileEntry, error) { return files, nil },
-		FileDiffFunc:     func(git.FileDiffRequest) ([]git.DiffLine, error) { return nil, nil },
-	}
-
-	// include narrows to src/, then exclude removes src/vendor/
-	incl := git.NewIncludeFilter(inner, []string{"src"})
-	excl := git.NewExcludeFilter(incl, []string{"src/vendor"})
-
-	files, err := excl.ChangedFiles("", false)
-	require.NoError(t, err)
-	assert.Equal(t, []git.FileEntry{{Path: "src/app.go"}, {Path: "src/main.go"}}, files)
 }
 
 func TestDiscoverRoot_git(t *testing.T) {
@@ -134,8 +113,8 @@ func TestCompactApplicable(t *testing.T) {
 	g := git.NewGit(dir)
 	fr := git.NewFileReader([]string{"file.md"}, dir)
 	fallback := git.NewFallbackSource(g, []string{"file.md"}, dir)
-	incl := git.NewIncludeFilter(g, []string{"src"})
-	excl := git.NewExcludeFilter(g, []string{"vendor"})
+	incl := git.NewFilterSource(g, []string{"src"}, nil)
+	excl := git.NewFilterSource(g, nil, []string{"vendor"})
 
 	tests := []struct {
 		name     string

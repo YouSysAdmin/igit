@@ -1,6 +1,9 @@
 package patch
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
 
 // TransformOpts selects which lines of a patch to keep and how to rewrite its
 // header.
@@ -8,22 +11,13 @@ type TransformOpts struct {
 	// Reverse builds a patch for `git apply --reverse`. It changes how
 	// unselected lines are treated when only part of a hunk is selected:
 	// normally unselected '-' lines become context and unselected '+' lines are
-	// dropped. in reverse, '+' lines become context and '-' lines are dropped.
+	// dropped. In reverse, '+' lines become context and '-' lines are dropped.
 	Reverse bool
 
 	// FileNameOverride replaces the original header with "--- a/<name>" and
-	// "+++ b/<name>". Staging and unstaging want this because the original
-	// header confuses git for added and deleted files.
+	// "+++ b/<name>", a plain modification of that file. Empty keeps the
+	// original header with its mode, creation, deletion and rename lines.
 	FileNameOverride string
-
-	// TurnAddedFilesIntoDiffAgainstEmptyFile rewrites a new-file header into a
-	// diff against an empty file, which applies more reliably in most cases.
-	TurnAddedFilesIntoDiffAgainstEmptyFile bool
-
-	// StripRename removes rename metadata from the header and points the diff
-	// at the new path, so a partial patch of a renamed file changes only the
-	// contents and leaves the rename in place.
-	StripRename bool
 
 	// IncludedLineIndices are the patch line indices (as returned by Lines) of
 	// the changes to keep. Context and no-newline markers are handled
@@ -46,70 +40,38 @@ func transform(p *Patch, opts TransformOpts) *Patch {
 	return &Patch{header: tr.transformHeader(), hunks: tr.transformHunks()}
 }
 
-// ExpandRange returns every index from start to end inclusive.
-func ExpandRange(start, end int) []int {
-	if end < start {
-		return []int{}
-	}
-	out := make([]int, 0, end-start+1)
-	for i := start; i <= end; i++ {
-		out = append(out, i)
-	}
-	return out
-}
-
 func (t *transformer) transformHeader() []string {
-	if t.opts.FileNameOverride != "" {
-		return []string{"--- a/" + t.opts.FileNameOverride, "+++ b/" + t.opts.FileNameOverride}
+	if name := t.opts.FileNameOverride; name != "" {
+		return []string{"--- " + quotePath("a/"+name), "+++ " + quotePath("b/"+name)}
 	}
-	header := t.patch.header
-	if t.opts.StripRename {
-		header = stripRenameFromHeader(header)
-	}
-	if t.opts.TurnAddedFilesIntoDiffAgainstEmptyFile {
-		result := make([]string, 0, len(header))
-		for idx, line := range header {
-			if strings.HasPrefix(line, "new file mode") {
-				continue
-			}
-			if line == "--- /dev/null" && idx+1 < len(header) && strings.HasPrefix(header[idx+1], "+++ b/") {
-				line = "--- a/" + header[idx+1][6:]
-			}
-			result = append(result, line)
-		}
-		return result
-	}
-	return header
+
+	return t.patch.header
 }
 
-// stripRenameFromHeader rewrites a rename header into a plain modification of
-// the new path, keeping the index line so `git apply --3way` can still fall
-// back to a blob merge.
-func stripRenameFromHeader(header []string) []string {
-	newPath := ""
-	for _, line := range header {
-		if path, ok := strings.CutPrefix(line, "+++ b/"); ok {
-			newPath = path
-			break
-		}
+// quotePath writes a header path the way git reads it back. A bare name ends at
+// the first tab, so names with special characters are C-quoted.
+func quotePath(path string) string {
+	special := func(r rune) bool { return r <= ' ' || r == 0x7f || r == '"' || r == '\\' }
+	if !strings.ContainsFunc(path, special) {
+		return path
 	}
-	result := make([]string, 0, len(header))
-	for _, line := range header {
-		switch {
-		case strings.HasPrefix(line, "similarity index "),
-			strings.HasPrefix(line, "dissimilarity index "),
-			strings.HasPrefix(line, "rename from "),
-			strings.HasPrefix(line, "rename to "):
-			// rename metadata is dropped
-		case strings.HasPrefix(line, "diff --git "):
-			result = append(result, "diff --git a/"+newPath+" b/"+newPath)
-		case strings.HasPrefix(line, "--- "):
-			result = append(result, "--- a/"+newPath)
+
+	var b strings.Builder
+	b.WriteByte('"')
+	for i := range len(path) {
+		switch c := path[i]; {
+		case c == '"', c == '\\':
+			b.WriteByte('\\')
+			b.WriteByte(c)
+		case c < ' ', c == 0x7f:
+			fmt.Fprintf(&b, "\\%03o", c)
 		default:
-			result = append(result, line)
+			b.WriteByte(c)
 		}
 	}
-	return result
+	b.WriteByte('"')
+
+	return b.String()
 }
 
 func (t *transformer) transformHunks() []*Hunk {
@@ -136,68 +98,106 @@ func (t *transformer) transformHunk(hunk *Hunk, startOffset, firstLineIdx int) (
 	}
 }
 
+// bodyLine is a changed or context line on its way through a transform. noEOL
+// says it ends its file without a newline.
+type bodyLine struct {
+	kind  LineKind
+	text  string // content without the leading marker
+	noEOL bool
+}
+
 // transformHunkLines keeps the selected changes of one hunk and converts the
 // unselected ones so the result still applies. Unselected old-file lines
 // become context, buffered so they land after the selected additions of the
 // same block, and flushed earlier when a selected addition must follow them.
 func (t *transformer) transformHunkLines(hunk *Hunk, firstLineIdx int) []*Line {
-	skippedNoNewlineIdx := -1
-	newLines := []*Line{}
-	pendingContext := []*Line{}
+	kept := []bodyLine{}
+	pendingContext := []bodyLine{}
 	sawUnselectedNewFileLine := false
 
 	flush := func() {
-		newLines = append(newLines, pendingContext...)
+		kept = append(kept, pendingContext...)
 		pendingContext = pendingContext[:0]
 	}
 
 	for i, line := range hunk.bodyLines {
-		lineIdx := i + firstLineIdx + 1 // +1 for the header line
-		if line.Content == "" {
-			break
+		if line.Kind == KindNoNewline || line.Kind == KindHeader {
+			continue
 		}
-		_, selected := t.included[lineIdx]
 
-		switch line.Kind {
-		case KindContext:
+		next := i + 1
+		current := bodyLine{
+			kind: line.Kind, text: stripMarker(line.Content),
+			noEOL: next < len(hunk.bodyLines) && hunk.bodyLines[next].Kind == KindNoNewline,
+		}
+		if line.Kind == KindContext {
 			flush()
 			sawUnselectedNewFileLine = false
-			newLines = append(newLines, line)
+			kept = append(kept, current)
 			continue
-		case KindNoNewline:
-			if skippedNoNewlineIdx != lineIdx {
-				flush()
-				newLines = append(newLines, line)
-			}
-			continue
-		case KindHeader, KindHunkHeader, KindAddition, KindDeletion:
 		}
 
-		isOldFileLine := (line.Kind == KindDeletion && !t.opts.Reverse) || (line.Kind == KindAddition && t.opts.Reverse)
-
-		if selected {
-			// selected old-file lines flush first to keep old-file ordering. so
+		_, selected := t.included[i+firstLineIdx+1] // +1 for the header line
+		isOldFileLine := (line.Kind == KindDeletion) != t.opts.Reverse
+		switch {
+		case selected:
+			// selected old-file lines flush first to keep old-file ordering. So
 			// does a selected addition that follows skipped new-file lines.
 			if isOldFileLine || sawUnselectedNewFileLine {
 				flush()
 			}
-			newLines = append(newLines, line)
-			continue
-		}
-
-		if isOldFileLine {
-			pendingContext = append(pendingContext, &Line{Kind: KindContext, Content: " " + line.Content[1:]})
-			continue
-		}
-
-		sawUnselectedNewFileLine = true
-		if line.Kind == KindAddition {
-			// the no-newline marker belongs to an addition we are dropping
-			skippedNoNewlineIdx = lineIdx + 1
+			kept = append(kept, current)
+		case isOldFileLine:
+			current.kind = KindContext
+			pendingContext = append(pendingContext, current)
+		default:
+			sawUnselectedNewFileLine = true
 		}
 	}
 	flush()
-	return newLines
+
+	return t.withNoNewlineMarkers(kept)
+}
+
+// withNoNewlineMarkers renders the lines and puts the no-newline markers back.
+// The side the patch is applied to is a fact, its marker stays where it was. On
+// the other side only the last line may lack a newline, so a line that is no
+// longer last gets one: a context line is split into a removal and an addition.
+func (t *transformer) withNoNewlineMarkers(body []bodyLine) []*Line {
+	changedSide := KindAddition
+	if t.opts.Reverse {
+		changedSide = KindDeletion
+	}
+
+	last := -1
+	for i, line := range body {
+		if line.kind == KindContext || line.kind == changedSide {
+			last = i
+		}
+	}
+
+	out := make([]*Line, 0, len(body))
+	emit := func(kind LineKind, text string, noEOL bool) {
+		out = append(out, &Line{Kind: kind, Content: markerOf(kind) + text})
+		if noEOL {
+			out = append(out, &Line{Kind: KindNoNewline, Content: noNewlineMarker})
+		}
+	}
+	for i, line := range body {
+		switch {
+		case !line.noEOL || i == last:
+			emit(line.kind, line.text, line.noEOL)
+		case line.kind == changedSide:
+			emit(line.kind, line.text, false)
+		case line.kind == KindContext:
+			emit(KindDeletion, line.text, !t.opts.Reverse)
+			emit(KindAddition, line.text, t.opts.Reverse)
+		default:
+			emit(line.kind, line.text, true)
+		}
+	}
+
+	return out
 }
 
 // transformHunkHeader recomputes the new-file start of a hunk after its body

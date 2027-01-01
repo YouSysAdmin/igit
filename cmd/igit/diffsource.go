@@ -64,18 +64,16 @@ func gitDiffSource(g *git.Git, opts options, repoRoot string) (tui.DiffSource, s
 
 // wrapFilters applies include/exclude filters to a diff source based on opts.
 func wrapFilters(r tui.DiffSource, opts options) tui.DiffSource {
-	if len(opts.Include) > 0 {
-		r = git.NewIncludeFilter(r, opts.Include)
+	if len(opts.Include) == 0 && len(opts.Exclude) == 0 {
+		return r
 	}
-	if len(opts.Exclude) > 0 {
-		r = git.NewExcludeFilter(r, opts.Exclude)
-	}
-	return r
+
+	return git.NewFilterSource(r, opts.Include, opts.Exclude)
 }
 
 // filterUntracked wraps an untracked-files function so its results honor the
 // --include / --exclude prefixes. The raw UntrackedFiles call bypasses the
-// source's IncludeFilter/ExcludeFilter (those only filter ChangedFiles), so
+// source's FilterSource (it only filters ChangedFiles), so
 // without this wrap untracked files leak into a scoped review. Returns fn
 // unchanged when fn is nil or no prefixes are set.
 func filterUntracked(fn func() ([]string, error), include, exclude []string) func() ([]string, error) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/yousysadmin/igit/internal/git"
@@ -12,9 +13,8 @@ import (
 
 // ApplyOpts tunes `git apply`.
 type ApplyOpts struct {
-	Cached   bool // apply to the index only
-	Reverse  bool // apply the patch backwards
-	ThreeWay bool // fall back to a three-way merge on conflicts
+	Cached  bool // apply to the index only
+	Reverse bool // apply the patch backwards
 }
 
 // ApplyPatch feeds patchText to `git apply` on stdin. Nothing touches the disk
@@ -27,11 +27,8 @@ func (g *Git) ApplyPatch(ctx context.Context, patchText string, o ApplyOpts) err
 	if o.Reverse {
 		args = append(args, "--reverse")
 	}
-	if o.ThreeWay {
-		args = append(args, "--3way")
-	}
 	args = append(args, "-")
-	_, err := g.Run(ctx, git.RunOpts{Stdin: strings.NewReader(patchText)}, args...)
+	_, err := g.Run(ctx, git.RunOpts{RetryLocked: true, Stdin: strings.NewReader(patchText)}, args...)
 	return err
 }
 
@@ -58,6 +55,11 @@ type LineRequest struct {
 // deletion, so there is nothing to apply.
 var ErrNoChangesSelected = errors.New("no changed lines selected")
 
+// ErrTypeChange is returned for a line operation on a path whose type changed,
+// a file that became a symlink for example. Git shows it as a deletion and an
+// addition, and no part of that can be applied on its own.
+var ErrTypeChange = errors.New("the file changed its type, stage or discard it as a whole")
+
 // ApplyLines builds a partial patch from req and applies it: staging applies
 // to the index, unstaging applies the reverse to the index, discarding
 // applies the reverse to the worktree.
@@ -66,29 +68,52 @@ func (g *Git) ApplyLines(ctx context.Context, req LineRequest) error {
 	if err != nil {
 		return fmt.Errorf("parse diff of %s: %w", req.Path, err)
 	}
+
+	if p.IsMultiFile() {
+		return fmt.Errorf("%s: %w", req.Path, ErrTypeChange)
+	}
+
 	reverse := req.Op != StageLines
-	text := p.Transform(patch.TransformOpts{
-		Reverse:             reverse,
-		FileNameOverride:    req.Path,
-		IncludedLineIndices: req.Indices,
-	}).FormatPlain()
+	opts := patch.TransformOpts{Reverse: reverse, FileNameOverride: req.Path, IncludedLineIndices: req.Indices}
+	if keepHeader(p, req.Indices, reverse) {
+		opts.FileNameOverride = ""
+	}
+
+	text := p.Transform(opts).FormatPlain()
 	if text == "" {
 		return ErrNoChangesSelected
 	}
+
 	return g.ApplyPatch(ctx, text, ApplyOpts{Cached: req.Op != DiscardLines, Reverse: reverse})
 }
 
-// HunkIndices returns the patch line indices covering the whole hunk that
-// contains line idx of raw, for hunk-level operations. ok is false when idx is
-// not inside a hunk.
-func HunkIndices(raw string, idx int) (indices []int, ok bool) {
-	p, err := patch.Parse(raw)
-	if err != nil {
-		return nil, false
+// keepHeader reports whether a partial patch keeps the header git wrote, which
+// carries the mode of a created file and the two names of a rename. A patch that
+// creates the file always does. One that removes the file does only when every
+// change is selected, otherwise the file stays with the rest of its lines and
+// the patch has to be a plain modification.
+func keepHeader(p *patch.Patch, indices []int, reverse bool) bool {
+	var created, deleted, renamed bool
+	for _, line := range p.Header() {
+		created = created || strings.HasPrefix(line, "new file mode ")
+		deleted = deleted || strings.HasPrefix(line, "deleted file mode ")
+		renamed = renamed || strings.HasPrefix(line, "rename from ")
 	}
-	h := p.HunkContainingLine(idx)
-	if h < 0 {
-		return nil, false
+
+	switch {
+	case renamed:
+		return !reverse
+	case created && !reverse, deleted && reverse:
+		return true
+	case !created && !deleted:
+		return false
 	}
-	return patch.ExpandRange(p.HunkStartIdx(h), p.HunkEndIdx(h)), true
+
+	for i, line := range p.Lines() {
+		if line.IsChange() && !slices.Contains(indices, i) {
+			return false
+		}
+	}
+
+	return true
 }

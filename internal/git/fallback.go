@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/yousysadmin/igit/internal/fsutil"
 )
 
 // FallbackSource wraps a diff source and knows about --only file paths.
@@ -60,7 +62,7 @@ func (fr *FallbackSource) FileDiff(req FileDiffRequest) ([]DiffLine, error) {
 
 	// skip inner renderer for files outside the repo - git would reject them
 	// with "is outside repository" error
-	if !fr.isInsideWorkDir(resolved) {
+	if _, inside := fsutil.RelInside(fr.workDir, resolved); !inside {
 		if _, statErr := os.Stat(resolved); statErr == nil {
 			return readFileAsContext(resolved)
 		}
@@ -91,7 +93,7 @@ func (fr *FallbackSource) FileDiff(req FileDiffRequest) ([]DiffLine, error) {
 // and resolved-relative match (e.g. absolute "/repo/README.md" matches relative "README.md").
 func (fr *FallbackSource) matchesAnyEntry(entries []FileEntry, pattern string) bool {
 	for _, e := range entries {
-		if fr.pathMatches(e.Path, pattern) {
+		if MatchesOnly(fr.workDir, e.Path, pattern) {
 			return true
 		}
 	}
@@ -101,28 +103,35 @@ func (fr *FallbackSource) matchesAnyEntry(entries []FileEntry, pattern string) b
 // isOnlyFile returns true if the given file path matches any --only pattern.
 func (fr *FallbackSource) isOnlyFile(file string) bool {
 	for _, pattern := range fr.only {
-		if fr.pathMatches(file, pattern) {
+		if MatchesOnly(fr.workDir, file, pattern) {
 			return true
 		}
 	}
 	return false
 }
 
-// pathMatches returns true if a file path matches a pattern by exact match,
-// suffix match (e.g. "plan.md" matches "docs/plans/plan.md"), or resolved-relative
-// match (e.g. absolute "/repo/README.md" matches relative "README.md").
-func (fr *FallbackSource) pathMatches(file, pattern string) bool {
+// MatchesOnly reports whether file matches a --only pattern: the same path, or a
+// path ending in the pattern (plan.md matches docs/plans/plan.md). Both are also
+// compared relative to workDir, so "./a.md", "a.md" and "/repo/a.md" are equal.
+func MatchesOnly(workDir, file, pattern string) bool {
 	if file == pattern || strings.HasSuffix(file, "/"+pattern) {
 		return true
 	}
-	relPattern := fr.relativePath(resolvePath(fr.workDir, pattern))
-	return file == relPattern
-}
 
-// isInsideWorkDir returns true if the resolved absolute path is within workDir.
-func (fr *FallbackSource) isInsideWorkDir(absPath string) bool {
-	rel, err := filepath.Rel(fr.workDir, absPath)
-	return err == nil && !strings.HasPrefix(rel, "..")
+	if workDir == "" {
+		return false
+	}
+
+	normalize := func(path string) string {
+		if rel, ok := fsutil.RelInside(workDir, path); ok {
+			return rel
+		}
+
+		return filepath.Clean(resolvePath(workDir, path))
+	}
+	file, pattern = normalize(file), normalize(pattern)
+
+	return file == pattern || strings.HasSuffix(file, "/"+pattern)
 }
 
 // resolvePath resolves a path against a base directory. absolute paths are returned as-is.
@@ -131,16 +140,6 @@ func resolvePath(base, path string) string {
 		return path
 	}
 	return filepath.Join(base, path)
-}
-
-// relativePath returns a workDir-relative path when possible. if the relative path
-// escapes workDir (starts with ".."), the original absolute path is returned instead.
-func (fr *FallbackSource) relativePath(absPath string) string {
-	rel, err := filepath.Rel(fr.workDir, absPath)
-	if err != nil || strings.HasPrefix(rel, "..") {
-		return absPath
-	}
-	return rel
 }
 
 // FileReader is a standalone DiffSource for use when no git repo is available.
@@ -218,11 +217,16 @@ func readReaderAsContext(r io.Reader) ([]DiffLine, error) {
 	}
 	if err := scanner.Err(); err != nil {
 		if errors.Is(err, bufio.ErrTooLong) {
-			return []DiffLine{{OldNum: 1, NewNum: 1, Content: "(file has lines too long to display)", ChangeType: ChangeContext, IsPlaceholder: true}}, nil
+			return []DiffLine{tooLongPlaceholder()}, nil
 		}
 		return nil, readerContextError{op: "scan", err: err}
 	}
 	return lines, nil
+}
+
+// tooLongPlaceholder stands in for a file with a line over MaxLineLength.
+func tooLongPlaceholder() DiffLine {
+	return DiffLine{OldNum: 1, NewNum: 1, Content: "(file has lines too long to display)", ChangeType: ChangeContext, IsPlaceholder: true}
 }
 
 // readFileAsContext reads a file from disk and returns all lines as context DiffLines.

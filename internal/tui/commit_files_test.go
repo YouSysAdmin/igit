@@ -149,7 +149,7 @@ func TestCommitModel_UnstagingDuringAMergeRestoresTheConflict(t *testing.T) {
 	runCmd(t, c, c.Update(keyRunes(" ")))
 
 	require.Len(t, repo.UnstageDuringMergeCalls(), 1, "the merge-aware path is used")
-	assert.Equal(t, "staged.go", repo.UnstageDuringMergeCalls()[0].Path)
+	assert.Equal(t, "staged.go", repo.UnstageDuringMergeCalls()[0].F.Path)
 	assert.Empty(t, repo.UnstageFilesCalls(), "the plain reset is not used mid-merge")
 }
 
@@ -177,7 +177,7 @@ func TestCommitModel_DiffPaneResolvesOneConflictBlock(t *testing.T) {
 	require.Len(t, repo.ResolveConflictRegionCalls(), 1)
 	call := repo.ResolveConflictRegionCalls()[0]
 	assert.Equal(t, "conflict.go", call.Path)
-	assert.Equal(t, 0, call.Index)
+	assert.Equal(t, []string{"theirs"}, call.Region.Theirs, "the block the menu was opened on")
 	assert.Equal(t, conflict.Theirs, call.Choice)
 }
 
@@ -217,4 +217,20 @@ func TestCommitModel_EnterInEntryDiffBrowsesFiles(t *testing.T) {
 	require.Equal(t, focusDiff, c.focus)
 	press(t, c, "enter")
 	assert.Contains(t, c.hint, "not implemented")
+}
+
+func TestCommitModel_FilteredUnstageAllCoversBothHalvesOfARename(t *testing.T) {
+	st := sampleStatus()
+	st.Files = []gitops.StatusEntry{
+		{Path: "new.go", OrigPath: "old.go", Index: 'R', Worktree: '.'},
+		{Path: "copy.go", OrigPath: "source.go", Index: 'C', Worktree: '.'},
+	}
+	repo := newRepoMock(st)
+	c := newTestCommit(t, repo)
+	c.filter = func(string) bool { return true }
+	loadAll(t, c)
+
+	runCmd(t, c, c.Update(keyRunes("u")))
+	require.Len(t, repo.UnstageFilesCalls(), 1)
+	assert.Equal(t, []string{"copy.go", "new.go", "old.go"}, repo.UnstageFilesCalls()[0].Paths)
 }

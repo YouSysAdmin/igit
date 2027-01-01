@@ -53,7 +53,6 @@ func TestParseStatusV2_headerAndOrdinary(t *testing.T) {
 	assert.True(t, c.HasUnstaged())
 
 	added := st.Files[3]
-	assert.True(t, added.IsNewInIndex())
 	assert.Equal(t, "A ", added.ShortStatus())
 
 	assert.Equal(t, " D", st.Files[4].ShortStatus())
@@ -103,13 +102,11 @@ func TestParseStatusV2_renameAndCopy(t *testing.T) {
 	r := st.Files[0]
 	assert.Equal(t, "new/name.go", r.Path)
 	assert.Equal(t, "old/name.go", r.OrigPath)
-	assert.Equal(t, 100, r.RenameScore)
 	assert.Equal(t, ChangeCode('R'), r.Index)
 	assert.True(t, r.HasStaged())
 	assert.Equal(t, "R ", r.ShortStatus())
 	c := st.Files[1]
 	assert.Equal(t, "orig.go", c.OrigPath)
-	assert.Equal(t, 75, c.RenameScore)
 	assert.Equal(t, "after.go", st.Files[2].Path, "record after a rename is not swallowed")
 }
 

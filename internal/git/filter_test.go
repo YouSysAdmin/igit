@@ -11,7 +11,7 @@ import (
 	"github.com/yousysadmin/igit/internal/git/mocks"
 )
 
-func TestIncludeFilter_ChangedFiles(t *testing.T) {
+func TestFilterSource_include_ChangedFiles(t *testing.T) {
 	inner := &mocks.DiffSourceMock{
 		ChangedFilesFunc: func(string, bool) ([]git.FileEntry, error) {
 			return []git.FileEntry{
@@ -20,14 +20,14 @@ func TestIncludeFilter_ChangedFiles(t *testing.T) {
 			}, nil
 		},
 	}
-	f := git.NewIncludeFilter(inner, []string{"src"})
+	f := git.NewFilterSource(inner, []string{"src"}, nil)
 
 	files, err := f.ChangedFiles("", false)
 	require.NoError(t, err)
 	assert.Equal(t, []git.FileEntry{{Path: "src/app.go"}, {Path: "src/lib/util.go"}}, files)
 }
 
-func TestIncludeFilter_ChangedFiles_multiplePrefixes(t *testing.T) {
+func TestFilterSource_include_ChangedFiles_multiplePrefixes(t *testing.T) {
 	inner := &mocks.DiffSourceMock{
 		ChangedFilesFunc: func(string, bool) ([]git.FileEntry, error) {
 			return []git.FileEntry{
@@ -36,77 +36,77 @@ func TestIncludeFilter_ChangedFiles_multiplePrefixes(t *testing.T) {
 			}, nil
 		},
 	}
-	f := git.NewIncludeFilter(inner, []string{"src", "pkg"})
+	f := git.NewFilterSource(inner, []string{"src", "pkg"}, nil)
 
 	files, err := f.ChangedFiles("", false)
 	require.NoError(t, err)
 	assert.Equal(t, []git.FileEntry{{Path: "src/app.go"}, {Path: "pkg/util.go"}}, files)
 }
 
-func TestIncludeFilter_ChangedFiles_noneMatch(t *testing.T) {
+func TestFilterSource_include_ChangedFiles_noneMatch(t *testing.T) {
 	inner := &mocks.DiffSourceMock{
 		ChangedFilesFunc: func(string, bool) ([]git.FileEntry, error) {
 			return []git.FileEntry{{Path: "vendor/a.go"}, {Path: "vendor/b.go"}}, nil
 		},
 	}
-	f := git.NewIncludeFilter(inner, []string{"src"})
+	f := git.NewFilterSource(inner, []string{"src"}, nil)
 
 	files, err := f.ChangedFiles("", false)
 	require.NoError(t, err)
 	assert.Empty(t, files)
 }
 
-func TestIncludeFilter_ChangedFiles_exactMatch(t *testing.T) {
+func TestFilterSource_include_ChangedFiles_exactMatch(t *testing.T) {
 	inner := &mocks.DiffSourceMock{
 		ChangedFilesFunc: func(string, bool) ([]git.FileEntry, error) {
 			return []git.FileEntry{{Path: "Makefile"}, {Path: "src/app.go"}}, nil
 		},
 	}
-	f := git.NewIncludeFilter(inner, []string{"Makefile"})
+	f := git.NewFilterSource(inner, []string{"Makefile"}, nil)
 
 	files, err := f.ChangedFiles("", false)
 	require.NoError(t, err)
 	assert.Equal(t, []git.FileEntry{{Path: "Makefile"}}, files)
 }
 
-func TestIncludeFilter_ChangedFiles_innerError(t *testing.T) {
+func TestFilterSource_ChangedFiles_innerError(t *testing.T) {
 	inner := &mocks.DiffSourceMock{
 		ChangedFilesFunc: func(string, bool) ([]git.FileEntry, error) { return nil, errors.New("git failed") },
 	}
-	f := git.NewIncludeFilter(inner, []string{"src"})
+	f := git.NewFilterSource(inner, []string{"src"}, nil)
 
 	_, err := f.ChangedFiles("", false)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "include filter, changed files")
+	assert.Contains(t, err.Error(), "path filter, changed files")
 	assert.Contains(t, err.Error(), "git failed")
 }
 
-func TestIncludeFilter_ChangedFiles_prefixNormalization(t *testing.T) {
+func TestFilterSource_include_ChangedFiles_prefixNormalization(t *testing.T) {
 	inner := &mocks.DiffSourceMock{
 		ChangedFilesFunc: func(string, bool) ([]git.FileEntry, error) {
 			return []git.FileEntry{{Path: "src/app.go"}, {Path: "vendor/lib.go"}}, nil
 		},
 	}
-	f := git.NewIncludeFilter(inner, []string{" src/ ", "", "  "})
+	f := git.NewFilterSource(inner, []string{" src/ ", "", "  "}, nil)
 
 	files, err := f.ChangedFiles("", false)
 	require.NoError(t, err)
 	assert.Equal(t, []git.FileEntry{{Path: "src/app.go"}}, files)
 }
 
-func TestIncludeFilter_ChangedFiles_allPrefixesEmpty(t *testing.T) {
+func TestFilterSource_include_ChangedFiles_allPrefixesEmpty(t *testing.T) {
 	expected := []git.FileEntry{{Path: "src/app.go"}, {Path: "vendor/lib.go"}}
 	inner := &mocks.DiffSourceMock{
 		ChangedFilesFunc: func(string, bool) ([]git.FileEntry, error) { return expected, nil },
 	}
-	f := git.NewIncludeFilter(inner, []string{"", " ", "  "})
+	f := git.NewFilterSource(inner, []string{"", " ", "  "}, nil)
 
 	files, err := f.ChangedFiles("", false)
 	require.NoError(t, err)
 	assert.Equal(t, expected, files, "all prefixes normalized to empty should be a no-op")
 }
 
-func TestIncludeFilter_FileDiff_passthrough(t *testing.T) {
+func TestFilterSource_FileDiff_passthrough(t *testing.T) {
 	lines := []git.DiffLine{
 		{OldNum: 1, NewNum: 1, Content: "line1", ChangeType: git.ChangeContext},
 		{OldNum: 2, NewNum: 2, Content: "line2", ChangeType: git.ChangeContext},
@@ -114,7 +114,7 @@ func TestIncludeFilter_FileDiff_passthrough(t *testing.T) {
 	inner := &mocks.DiffSourceMock{
 		FileDiffFunc: func(git.FileDiffRequest) ([]git.DiffLine, error) { return lines, nil },
 	}
-	f := git.NewIncludeFilter(inner, []string{"src"})
+	f := git.NewFilterSource(inner, []string{"src"}, nil)
 
 	// even a file NOT matching include prefix is passed through - filtering is only at file list level
 	result, err := f.FileDiff(git.FileDiffRequest{Path: "vendor/foo.go"})
@@ -122,19 +122,19 @@ func TestIncludeFilter_FileDiff_passthrough(t *testing.T) {
 	assert.Equal(t, lines, result)
 }
 
-func TestIncludeFilter_FileDiff_innerError(t *testing.T) {
+func TestFilterSource_FileDiff_innerError(t *testing.T) {
 	inner := &mocks.DiffSourceMock{
 		FileDiffFunc: func(git.FileDiffRequest) ([]git.DiffLine, error) { return nil, errors.New("read failed") },
 	}
-	f := git.NewIncludeFilter(inner, []string{"src"})
+	f := git.NewFilterSource(inner, []string{"src"}, nil)
 
 	_, err := f.FileDiff(git.FileDiffRequest{Path: "foo.go"})
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "include filter, file diff foo.go")
+	assert.Contains(t, err.Error(), "path filter, file diff foo.go")
 	assert.Contains(t, err.Error(), "read failed")
 }
 
-func TestIncludeFilter_FileDiff_passesContextLinesThrough(t *testing.T) {
+func TestFilterSource_FileDiff_passesContextLinesThrough(t *testing.T) {
 	tests := []struct {
 		name    string
 		context int
@@ -152,10 +152,64 @@ func TestIncludeFilter_FileDiff_passesContextLinesThrough(t *testing.T) {
 					return nil, nil
 				},
 			}
-			f := git.NewIncludeFilter(inner, []string{"src"})
+			f := git.NewFilterSource(inner, []string{"src"}, nil)
 			_, err := f.FileDiff(git.FileDiffRequest{Path: "foo.go", ContextLines: tt.context})
 			require.NoError(t, err)
 			assert.Equal(t, tt.context, gotContext)
 		})
 	}
+}
+
+func TestFilterSource_exclude_ChangedFiles(t *testing.T) {
+	inner := &mocks.DiffSourceMock{
+		ChangedFilesFunc: func(string, bool) ([]git.FileEntry, error) {
+			return []git.FileEntry{
+				{Path: "cmd/main.go"}, {Path: "vendor/lib.go"}, {Path: "diff/diff.go"},
+				{Path: "vendor/pkg/x.go"}, {Path: "ui/mocks/m.go"},
+			}, nil
+		},
+	}
+	f := git.NewFilterSource(inner, nil, []string{"vendor", "ui/mocks"})
+
+	files, err := f.ChangedFiles("", false)
+	require.NoError(t, err)
+	assert.Equal(t, []git.FileEntry{{Path: "cmd/main.go"}, {Path: "diff/diff.go"}}, files)
+}
+
+func TestFilterSource_exclude_ChangedFiles_noExcludes(t *testing.T) {
+	inner := &mocks.DiffSourceMock{
+		ChangedFilesFunc: func(string, bool) ([]git.FileEntry, error) {
+			return []git.FileEntry{{Path: "a.go"}, {Path: "b.go"}}, nil
+		},
+	}
+	f := git.NewFilterSource(inner, nil, nil)
+
+	files, err := f.ChangedFiles("", false)
+	require.NoError(t, err)
+	assert.Equal(t, []git.FileEntry{{Path: "a.go"}, {Path: "b.go"}}, files)
+}
+
+func TestFilterSource_exclude_ChangedFiles_allExcluded(t *testing.T) {
+	inner := &mocks.DiffSourceMock{
+		ChangedFilesFunc: func(string, bool) ([]git.FileEntry, error) {
+			return []git.FileEntry{{Path: "vendor/a.go"}, {Path: "vendor/b.go"}}, nil
+		},
+	}
+	f := git.NewFilterSource(inner, nil, []string{"vendor"})
+
+	files, err := f.ChangedFiles("", false)
+	require.NoError(t, err)
+	assert.Empty(t, files)
+}
+
+func TestFilterSource_includeAndExclude(t *testing.T) {
+	inner := &mocks.DiffSourceMock{
+		ChangedFilesFunc: func(string, bool) ([]git.FileEntry, error) {
+			return []git.FileEntry{{Path: "src/app.go"}, {Path: "src/vendor/lib.go"}, {Path: "pkg/util.go"}}, nil
+		},
+	}
+
+	files, err := git.NewFilterSource(inner, []string{"src"}, []string{"src/vendor"}).ChangedFiles("", false)
+	require.NoError(t, err)
+	assert.Equal(t, []git.FileEntry{{Path: "src/app.go"}}, files)
 }

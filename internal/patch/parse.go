@@ -11,13 +11,16 @@ var hunkHeaderRe = regexp.MustCompile(`^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.
 
 // Parse splits a unified diff into its header lines and hunks. Lines are split
 // on "\n" only, so carriage returns and trailing whitespace survive verbatim.
-// A malformed hunk header is an error. anything before the first hunk is header.
+// A malformed hunk header is an error. Anything before the first hunk is header.
+// The header lines of a second file section stay in the hunk before them, as
+// KindHeader lines, so line indices match the text.
 func Parse(patchStr string) (*Patch, error) {
 	lines := strings.Split(strings.TrimSuffix(patchStr, "\n"), "\n")
 
 	hunks := []*Hunk{}
 	header := []string{}
 	var current *Hunk
+	multiFile, inSectionHeader := false, false
 	for _, line := range lines {
 		switch {
 		case strings.HasPrefix(line, "@@"):
@@ -27,22 +30,17 @@ func Parse(patchStr string) (*Patch, error) {
 			}
 			current = &Hunk{oldStart: oldStart, newStart: newStart, headerContext: ctx, bodyLines: []*Line{}}
 			hunks = append(hunks, current)
+			inSectionHeader = false
+		case current != nil && (inSectionHeader || strings.HasPrefix(line, "diff --git ")):
+			multiFile, inSectionHeader = true, true
+			current.bodyLines = append(current.bodyLines, &Line{Kind: KindHeader, Content: line})
 		case current != nil:
 			current.bodyLines = append(current.bodyLines, newBodyLine(line))
 		default:
 			header = append(header, line)
 		}
 	}
-	return &Patch{hunks: hunks, header: header}, nil
-}
-
-// MustParse is Parse for inputs known to be well-formed. it panics otherwise.
-func MustParse(patchStr string) *Patch {
-	p, err := Parse(patchStr)
-	if err != nil {
-		panic(err)
-	}
-	return p
+	return &Patch{hunks: hunks, header: header, multiFile: multiFile}, nil
 }
 
 func headerInfo(header string) (oldStart, newStart int, ctx string, err error) {

@@ -23,16 +23,3 @@ func formatPlain(p *Patch) string {
 	}
 	return b.String()
 }
-
-// formatRangePlain writes the lines startIdx..endIdx (inclusive) as text.
-func formatRangePlain(p *Patch, startIdx, endIdx int) string {
-	lines := p.Lines()
-	startIdx = max(startIdx, 0)
-	endIdx = min(endIdx, len(lines)-1)
-	var b strings.Builder
-	for i := startIdx; i <= endIdx; i++ {
-		b.WriteString(lines[i].Content)
-		b.WriteByte('\n')
-	}
-	return b.String()
-}

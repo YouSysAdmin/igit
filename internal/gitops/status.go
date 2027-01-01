@@ -21,16 +21,15 @@ const Unmodified ChangeCode = '.'
 
 // StatusEntry is one entry of `git status`.
 type StatusEntry struct {
-	Path        string
-	OrigPath    string     // previous path for renames and copies
-	Index       ChangeCode // X: index vs HEAD
-	Worktree    ChangeCode // Y: worktree vs index
-	Untracked   bool
-	Ignored     bool
-	Conflict    bool   // unmerged entry
-	ConflictXY  string // "UU", "AA", "DD", "AU", "UA", "DU", "UD" for conflicts
-	Submodule   bool
-	RenameScore int // similarity percentage for renames/copies
+	Path       string
+	OrigPath   string     // previous path for renames and copies
+	Index      ChangeCode // X: index vs HEAD
+	Worktree   ChangeCode // Y: worktree vs index
+	Untracked  bool
+	Ignored    bool
+	Conflict   bool   // unmerged entry
+	ConflictXY string // "UU", "AA", "DD", "AU", "UA", "DU", "UD" for conflicts
+	Submodule  bool
 }
 
 // HasStaged reports whether the index differs from HEAD for this entry.
@@ -51,10 +50,15 @@ func (f StatusEntry) HasUnstaged() bool {
 // "." and the zero value mean unmodified.
 func (c ChangeCode) changed() bool { return c != Unmodified && c != 0 }
 
-// IsNewInIndex reports whether the entry was added to the index and has no
-// HEAD version, so unstaging means `git rm --cached` instead of `git reset`.
-func (f StatusEntry) IsNewInIndex() bool {
-	return f.Index == 'A'
+// StagedPaths returns the paths the staged change consists of: the file, and
+// the origin of a staged rename. The source of a copy is a file of its own with
+// changes of its own, so it is not among them.
+func (f StatusEntry) StagedPaths() []string {
+	if f.Index == 'R' && f.OrigPath != "" && f.OrigPath != f.Path {
+		return []string{f.Path, f.OrigPath}
+	}
+
+	return []string{f.Path}
 }
 
 // ShortStatus returns the two-letter XY code as `git status --short` prints it.
@@ -138,7 +142,7 @@ func (g *Git) Status(ctx context.Context) (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
-	st.InProgress = g.readInProgress(ctx)
+	st.InProgress = g.InProgress(ctx)
 	return st, nil
 }
 
@@ -251,9 +255,6 @@ func parseRename(rec, origPath string) (StatusEntry, error) {
 		return StatusEntry{}, err
 	}
 	f.Submodule = strings.HasPrefix(fields[2], "S")
-	if len(fields[8]) > 1 {
-		f.RenameScore, _ = strconv.Atoi(fields[8][1:])
-	}
 	f.Path = fields[9]
 	f.OrigPath = origPath
 	return f, nil

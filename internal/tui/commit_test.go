@@ -45,7 +45,7 @@ func newRepoMock(st gitops.Status) *mocks.RepoMock {
 			return nil
 		},
 		UnstageAllFunc:         func(context.Context, bool) error { return nil },
-		UnstageDuringMergeFunc: func(context.Context, string, bool) error { return nil },
+		UnstageDuringMergeFunc: func(context.Context, gitops.StatusEntry, bool) error { return nil },
 		ResolveConflictFunc:    func(context.Context, string, bool) error { return nil },
 		ConflictRegionsFunc: func(string) ([]conflict.Region, error) {
 			return []conflict.Region{{
@@ -53,12 +53,12 @@ func newRepoMock(st gitops.Status) *mocks.RepoMock {
 				Ours: []string{"ours"}, Theirs: []string{"theirs"},
 			}}, nil
 		},
-		ResolveConflictRegionFunc: func(string, int, conflict.Choice) error { return nil },
+		ResolveConflictRegionFunc: func(string, conflict.Region, conflict.Choice) error { return nil },
 		AbortOperationFunc:        func(context.Context, gitops.RepoState) error { return nil },
 		ContinueCmdFunc: func(gitops.RepoState) (*exec.Cmd, error) {
 			return exec.Command("true", "continue"), nil
 		},
-		CheckoutRemoteFunc: func(context.Context, string, bool) error { return nil },
+		CheckoutRemoteFunc: func(context.Context, string) error { return nil },
 		DiscardFunc:        func(context.Context, gitops.StatusEntry, gitops.DiscardScope, bool) error { return nil },
 		ApplyLinesFunc:     func(context.Context, gitops.LineRequest) error { return nil },
 		CommitEditorCmdFunc: func(o gitops.CommitOpts, seed string) (*exec.Cmd, func(), error) {
@@ -102,7 +102,7 @@ func newRepoMock(st gitops.Status) *mocks.RepoMock {
 		StashPopFunc:             func(context.Context, int) error { return nil },
 		StashApplyFunc:           func(context.Context, int) error { return nil },
 		StashDropFunc:            func(context.Context, int) error { return nil },
-		CheckoutFunc:             func(context.Context, string, bool) error { return nil },
+		CheckoutFunc:             func(context.Context, string) error { return nil },
 		CreateBranchFunc:         func(context.Context, string, string, bool) error { return nil },
 		DeleteBranchFunc:         func(context.Context, string, bool) error { return nil },
 		RenameBranchFunc:         func(context.Context, string, string) error { return nil },
@@ -112,7 +112,7 @@ func newRepoMock(st gitops.Status) *mocks.RepoMock {
 		SetUpstreamFunc:          func(context.Context, string, string, string) error { return nil },
 		RemotesFunc:              func(context.Context) ([]string, error) { return []string{"origin"}, nil },
 		PushCmdFunc:              func(o gitops.PushOpts) *exec.Cmd { return exec.Command("true", "push", o.Remote) }, //nolint:gosec // test stub
-		PullCmdFunc:              func(o gitops.PullOpts) *exec.Cmd { return exec.Command("true", "pull", o.Remote) }, //nolint:gosec // test stub
+		PullCmdFunc:              func() *exec.Cmd { return exec.Command("true", "pull") },
 		FetchCmdFunc:             func(bool, bool) *exec.Cmd { return exec.Command("true", "fetch") },
 	}
 }

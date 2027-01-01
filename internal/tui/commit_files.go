@@ -271,7 +271,7 @@ func (c *CommitModel) stageAll(stage bool) tea.Cmd {
 		}
 	} else {
 		for _, f := range c.scoped(c.status.Staged()) {
-			paths = append(paths, f.Path)
+			paths = append(paths, f.StagedPaths()...)
 		}
 	}
 	if len(paths) == 0 {
@@ -525,21 +525,19 @@ func (c *CommitModel) toggleStageFile() tea.Cmd {
 		c.openResolveMenu(fr.file)
 		return nil
 	}
-	paths := []string{fr.file.Path}
 	if fr.staged {
-		if fr.file.OrigPath != "" && fr.file.OrigPath != fr.file.Path {
-			paths = append(paths, fr.file.OrigPath)
-		}
 		unborn := c.status.Head.Unborn
 		if c.status.InProgress.Active() {
 			// a file staged during a merge may be a resolved conflict, undoing
 			// that should bring the conflict back rather than freeze it
-			path := fr.file.Path
-			return c.runOp("unstage "+path, func(ctx context.Context) error { return c.repo.UnstageDuringMerge(ctx, path, unborn) })
+			return c.runOp("unstage "+fr.file.Path, func(ctx context.Context) error { return c.repo.UnstageDuringMerge(ctx, fr.file, unborn) })
 		}
+
+		paths := fr.file.StagedPaths()
+
 		return c.runOp("unstage "+fr.file.Path, func(ctx context.Context) error { return c.repo.UnstageFiles(ctx, paths, unborn) })
 	}
-	return c.runOp("stage "+fr.file.Path, func(ctx context.Context) error { return c.repo.StageFiles(ctx, paths) })
+	return c.runOp("stage "+fr.file.Path, func(ctx context.Context) error { return c.repo.StageFiles(ctx, []string{fr.file.Path}) })
 }
 
 // toggleStagedView switches the diff pane between the unstaged and staged side

@@ -5,7 +5,8 @@
 package conflict
 
 import (
-	"fmt"
+	"errors"
+	"slices"
 	"strings"
 )
 
@@ -16,6 +17,15 @@ const (
 	splitMarker  = "======="
 	theirsMarker = ">>>>>>>"
 )
+
+// ErrChanged is returned when the region to resolve is no longer in the file as
+// it was read.
+var ErrChanged = errors.New("the conflict changed since it was read, look at it again")
+
+// ErrAmbiguous is returned for a region that holds more than one separator
+// line. A heading underlined with seven "=" looks exactly like the separator
+// git writes, so which lines belong to which side cannot be told.
+var ErrAmbiguous = errors.New("the conflict holds a ======= line of its own, resolve it in an editor")
 
 // Choice is the side a region is resolved to.
 type Choice string
@@ -32,17 +42,23 @@ const (
 
 // Region is one conflict block. Start and End are 1-based line numbers of the
 // opening and closing markers, so a diff cursor on the new side maps straight
-// onto them. Base is filled only under the diff3 and zdiff3 styles.
+// onto them. Index is the block's position among the blocks of the file. The
+// base section of the diff3 and zdiff3 styles belongs to neither side.
 type Region struct {
+	Index       int
 	Start       int
 	End         int
 	OursLabel   string
-	BaseLabel   string
 	TheirsLabel string
 	Ours        []string
-	Base        []string
 	Theirs      []string
-	HasBase     bool
+	Ambiguous   bool // more than one separator line, the sides cannot be told apart
+}
+
+// same reports whether two regions are the same conflict, wherever it moved.
+func (r Region) same(other Region) bool {
+	return r.OursLabel == other.OursLabel && r.TheirsLabel == other.TheirsLabel &&
+		slices.Equal(r.Ours, other.Ours) && slices.Equal(r.Theirs, other.Theirs)
 }
 
 // Lines returns the replacement lines for a choice.
@@ -85,6 +101,7 @@ func Parse(content string) []Region {
 		if !complete {
 			continue
 		}
+		region.Index = len(regions)
 		regions = append(regions, region)
 		i = end
 	}
@@ -93,24 +110,31 @@ func Parse(content string) []Region {
 
 // parseRegion reads one block starting at the opening marker on line start.
 // end is the index of the closing marker, complete is false for a block that
-// does not close before the next one opens or before the file ends.
+// does not close before the next one opens or before the file ends, and for one
+// without a separator.
 func parseRegion(lines []string, start int, oursLabel string) (region Region, end int, complete bool) {
 	region = Region{Start: start + 1, OursLabel: oursLabel}
 	side := &region.Ours
+	splits := 0
+	var base []string
 	for i := start + 1; i < len(lines); i++ {
 		switch {
 		case isMarker(lines[i], oursMarker):
 			return Region{}, 0, false // a second block opened, this one is broken
 		case isMarker(lines[i], baseMarker):
-			label, _ := marker(lines[i], baseMarker)
-			region.BaseLabel, region.HasBase = label, true
-			side = &region.Base
+			side = &base
 		case isMarker(lines[i], splitMarker):
+			splits++
 			side = &region.Theirs
 		case isMarker(lines[i], theirsMarker):
-			label, _ := marker(lines[i], theirsMarker)
-			region.TheirsLabel = label
+			if splits == 0 {
+				return Region{}, 0, false
+			}
+
+			region.TheirsLabel, _ = marker(lines[i], theirsMarker)
 			region.End = i + 1
+			region.Ambiguous = splits > 1
+
 			return region, i, true
 		default:
 			*side = append(*side, lines[i])
@@ -124,30 +148,37 @@ func isMarker(line, m string) bool {
 	return ok
 }
 
-// At returns the region holding the given 1-based file line and its index in
-// regions. A line on any marker of a block counts as inside it.
-func At(regions []Region, line int) (region Region, index int, ok bool) {
-	for i, r := range regions {
-		if line >= r.Start && line <= r.End {
-			return r, i, true
-		}
+// At returns the region holding the given 1-based file line. A line on any
+// marker of a block counts as inside it.
+func At(regions []Region, line int) (Region, bool) {
+	i := slices.IndexFunc(regions, func(r Region) bool { return line >= r.Start && line <= r.End })
+	if i < 0 {
+		return Region{}, false
 	}
-	return Region{}, 0, false
+
+	return regions[i], true
 }
 
-// Resolve returns content with region index replaced by the chosen side, the
+// Resolve returns content with the region replaced by the chosen side, the
 // markers gone. The rest of the file, its other conflicts included, is left
-// byte for byte as it was.
-func Resolve(content string, index int, choice Choice) (string, error) {
+// byte for byte as it was. content may have been edited since the region was
+// read: lines may have moved, but the conflict itself must be unchanged.
+func Resolve(content string, region Region, choice Choice) (string, error) {
 	regions := Parse(content)
-	if index < 0 || index >= len(regions) {
-		return "", fmt.Errorf("conflict %d is not in the file, it has %d", index+1, len(regions))
+	if region.Index < 0 || region.Index >= len(regions) || !regions[region.Index].same(region) {
+		return "", ErrChanged
 	}
-	r := regions[index]
+
+	r := regions[region.Index]
+	if r.Ambiguous {
+		return "", ErrAmbiguous
+	}
+
 	lines := strings.Split(content, "\n")
 	out := make([]string, 0, len(lines))
 	out = append(out, lines[:r.Start-1]...)
 	out = append(out, r.Lines(choice)...)
 	out = append(out, lines[r.End:]...)
+
 	return strings.Join(out, "\n"), nil
 }

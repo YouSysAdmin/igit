@@ -45,7 +45,8 @@ func TestParse_mergeStyle(t *testing.T) {
 	assert.Equal(t, "side", first.TheirsLabel)
 	assert.Equal(t, []string{"OURS-2"}, first.Ours)
 	assert.Equal(t, []string{"THEIRS-2"}, first.Theirs)
-	assert.False(t, first.HasBase, "the merge style carries no base")
+	assert.Equal(t, 0, first.Index)
+	assert.Equal(t, 1, got[1].Index)
 
 	assert.Equal(t, 8, got[1].Start)
 	assert.Equal(t, 12, got[1].End)
@@ -55,9 +56,6 @@ func TestParse_diff3Style(t *testing.T) {
 	got := Parse(diff3Style)
 	require.Len(t, got, 1)
 	r := got[0]
-	assert.True(t, r.HasBase)
-	assert.Equal(t, "e5f9d54", r.BaseLabel)
-	assert.Equal(t, []string{"two"}, r.Base)
 	assert.Equal(t, []string{"OURS-2"}, r.Ours, "the base section does not leak into ours")
 	assert.Equal(t, []string{"THEIRS-2"}, r.Theirs)
 }
@@ -66,6 +64,7 @@ func TestParse_toleratesBrokenBlocks(t *testing.T) {
 	assert.Empty(t, Parse("no conflict here\n"))
 	assert.Empty(t, Parse("<<<<<<< HEAD\nours\n=======\ntheirs\n"), "a block that never closes is not reported")
 	assert.Empty(t, Parse("<<<<<<< HEAD\nours\n<<<<<<< HEAD\n"), "a block reopening inside itself is not reported")
+	assert.Empty(t, Parse("<<<<<<< HEAD\nours\n>>>>>>> side\n"), "a block without a separator is not reported")
 	assert.Empty(t, Parse("<<<<<<<<< not a marker\n=======\n>>>>>>> x\n"), "nine angle brackets are text")
 
 	// a broken block does not hide a good one after it
@@ -91,54 +90,79 @@ func TestRegion_Lines(t *testing.T) {
 func TestAt(t *testing.T) {
 	regions := Parse(mergeStyle)
 	for _, line := range []int{2, 3, 4, 5, 6} {
-		_, idx, ok := At(regions, line)
+		r, ok := At(regions, line)
 		require.True(t, ok, "line %d sits in the first block", line)
-		assert.Equal(t, 0, idx)
+		assert.Equal(t, 0, r.Index)
 	}
-	_, idx, ok := At(regions, 9)
+	r, ok := At(regions, 9)
 	require.True(t, ok)
-	assert.Equal(t, 1, idx, "line 9 sits in the second block")
+	assert.Equal(t, 1, r.Index, "line 9 sits in the second block")
 
-	_, _, ok = At(regions, 1)
+	_, ok = At(regions, 1)
 	assert.False(t, ok, "a line outside every block")
-	_, _, ok = At(regions, 7)
+	_, ok = At(regions, 7)
 	assert.False(t, ok)
 }
 
 func TestResolve(t *testing.T) {
 	// resolving one block leaves the other alone
-	got, err := Resolve(mergeStyle, 0, Ours)
+	got, err := Resolve(mergeStyle, Parse(mergeStyle)[0], Ours)
 	require.NoError(t, err)
 	assert.Equal(t, "one\nOURS-2\nthree\n<<<<<<< HEAD\nOURS-4\n=======\nTHEIRS-4\n>>>>>>> side\nfive\n", got)
 
-	got, err = Resolve(mergeStyle, 1, Theirs)
+	got, err = Resolve(mergeStyle, Parse(mergeStyle)[1], Theirs)
 	require.NoError(t, err)
 	assert.Contains(t, got, "THEIRS-4\nfive\n")
 	assert.Contains(t, got, "<<<<<<< HEAD\nOURS-2", "the first block is untouched")
 
-	got, err = Resolve(mergeStyle, 0, Both)
+	got, err = Resolve(mergeStyle, Parse(mergeStyle)[0], Both)
 	require.NoError(t, err)
 	assert.Equal(t, "one\nOURS-2\nTHEIRS-2\nthree\n", strings.Split(got, "<<<<<<<")[0])
 
 	// the base section is dropped whichever side wins
-	got, err = Resolve(diff3Style, 0, Theirs)
+	got, err = Resolve(diff3Style, Parse(diff3Style)[0], Theirs)
 	require.NoError(t, err)
 	assert.Equal(t, "one\nTHEIRS-2\nthree\n", got)
+}
 
-	_, err = Resolve(mergeStyle, 5, Ours)
-	require.ErrorContains(t, err, "is not in the file")
-	_, err = Resolve(mergeStyle, -1, Ours)
-	require.ErrorContains(t, err, "is not in the file")
+func TestResolve_changedFile(t *testing.T) {
+	second := Parse(mergeStyle)[1]
+
+	got, err := Resolve("inserted\n"+mergeStyle, second, Ours)
+	require.NoError(t, err, "a conflict that only moved is still the same one")
+	assert.Contains(t, got, "three\nOURS-4\nfive\n")
+
+	// the first block was settled meanwhile, so index 1 is gone
+	rest, err := Resolve(mergeStyle, Parse(mergeStyle)[0], Ours)
+	require.NoError(t, err)
+	_, err = Resolve(rest, second, Ours)
+	require.ErrorIs(t, err, ErrChanged)
+
+	// the first index now names another block
+	_, err = Resolve(rest, Parse(mergeStyle)[0], Ours)
+	require.ErrorIs(t, err, ErrChanged)
+	_, err = Resolve(mergeStyle, Region{Index: -1}, Ours)
+	require.ErrorIs(t, err, ErrChanged)
+}
+
+func TestResolve_refusesAmbiguousSeparator(t *testing.T) {
+	const heading = "<<<<<<< HEAD\nours\n=======\nTitle\n=======\nbody\n>>>>>>> side\n"
+	r := Parse(heading)[0]
+	assert.True(t, r.Ambiguous)
+	for _, choice := range []Choice{Ours, Theirs, Both} {
+		_, err := Resolve(heading, r, choice)
+		require.ErrorIs(t, err, ErrAmbiguous, choice)
+	}
 }
 
 func TestResolve_keepsLineEndingsAndTrailer(t *testing.T) {
 	crlf := "one\r\n<<<<<<< HEAD\r\nOURS\r\n=======\r\nTHEIRS\r\n>>>>>>> side\r\nlast\r\n"
-	got, err := Resolve(crlf, 0, Ours)
+	got, err := Resolve(crlf, Parse(crlf)[0], Ours)
 	require.NoError(t, err)
 	assert.Equal(t, "one\r\nOURS\r\nlast\r\n", got, "CRLF survives")
 
 	noTrailer := "<<<<<<< HEAD\nOURS\n=======\nTHEIRS\n>>>>>>> side"
-	got, err = Resolve(noTrailer, 0, Theirs)
+	got, err = Resolve(noTrailer, Parse(noTrailer)[0], Theirs)
 	require.NoError(t, err)
 	assert.Equal(t, "THEIRS", got, "a file without a final newline keeps none")
 }

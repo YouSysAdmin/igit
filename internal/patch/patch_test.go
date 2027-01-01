@@ -23,22 +23,6 @@ index dcd3485..1ba5540 100644
  ...
 `
 
-const renameWithModificationDiff = `diff --git a/oldname b/newname
-similarity index 62%
-rename from oldname
-rename to newname
-index dcd3485..1ba5540 100644
---- a/oldname
-+++ b/newname
-@@ -1,5 +1,5 @@
- apple
--orange
-+grape
- ...
- ...
- ...
-`
-
 const addNewlineToEndOfFile = `diff --git a/filename b/filename
 index 80a73f1..e48a11c 100644
 --- a/filename
@@ -164,6 +148,25 @@ const exampleHunk = `@@ -1,5 +1,5 @@
 ...
 `
 
+// mustParse parses a diff known to be well-formed.
+func mustParse(t *testing.T, diff string) *Patch {
+	t.Helper()
+	p, err := Parse(diff)
+	require.NoError(t, err)
+
+	return p
+}
+
+// expandRange returns every index from start to end inclusive.
+func expandRange(start, end int) []int {
+	out := []int{}
+	for i := start; i <= end; i++ {
+		out = append(out, i)
+	}
+
+	return out
+}
+
 func TestTransform(t *testing.T) {
 	type scenario struct {
 		name           string
@@ -172,7 +175,6 @@ func TestTransform(t *testing.T) {
 		firstLineIndex int
 		lastLineIndex  int
 		reverse        bool
-		stripRename    bool
 		expected       string
 	}
 
@@ -284,7 +286,6 @@ func TestTransform(t *testing.T) {
  ...
 +last line
  last line
-\ No newline at end of file
 `},
 		{name: "remove newline from end of file, addition only, reversed", filename: "filename", firstLineIndex: 9, lastLineIndex: 9, reverse: true, diffText: removeNewlinefromEndOfFile, expected: `--- a/filename
 +++ b/filename
@@ -377,29 +378,6 @@ func TestTransform(t *testing.T) {
  banana
  lemon
 `},
-		{name: "renamed file, whole change selected, strips the rename so only the content change is applied", firstLineIndex: 9, lastLineIndex: 10, stripRename: true, diffText: renameWithModificationDiff, expected: `diff --git a/newname b/newname
-index dcd3485..1ba5540 100644
---- a/newname
-+++ b/newname
-@@ -1,5 +1,5 @@
- apple
--orange
-+grape
- ...
- ...
- ...
-`},
-		{name: "renamed file, only removal selected, strips the rename", firstLineIndex: 9, lastLineIndex: 9, stripRename: true, diffText: renameWithModificationDiff, expected: `diff --git a/newname b/newname
-index dcd3485..1ba5540 100644
---- a/newname
-+++ b/newname
-@@ -1,5 +1,4 @@
- apple
--orange
- ...
- ...
- ...
-`},
 	}
 
 	for _, s := range scenarios {
@@ -409,8 +387,7 @@ index dcd3485..1ba5540 100644
 			result := p.Transform(TransformOpts{
 				Reverse:             s.reverse,
 				FileNameOverride:    s.filename,
-				StripRename:         s.stripRename,
-				IncludedLineIndices: ExpandRange(s.firstLineIndex, s.lastLineIndex),
+				IncludedLineIndices: expandRange(s.firstLineIndex, s.lastLineIndex),
 			}).FormatPlain()
 			assert.Equal(t, s.expected, result)
 		})
@@ -419,7 +396,7 @@ index dcd3485..1ba5540 100644
 
 func TestTransform_nonContiguousSelection(t *testing.T) {
 	// select the first deletion and the last addition of twoChangesInOneHunk (indices 6 and 10)
-	p := MustParse(twoChangesInOneHunk)
+	p := mustParse(t, twoChangesInOneHunk)
 	got := p.Transform(TransformOpts{FileNameOverride: "filename", IncludedLineIndices: []int{6, 10}}).FormatPlain()
 	assert.Equal(t, `--- a/filename
 +++ b/filename
@@ -433,24 +410,10 @@ func TestTransform_nonContiguousSelection(t *testing.T) {
 `, got)
 }
 
-func TestTransform_turnAddedFileIntoDiffAgainstEmptyFile(t *testing.T) {
-	p := MustParse(newFile)
-	got := p.Transform(TransformOpts{TurnAddedFilesIntoDiffAgainstEmptyFile: true, IncludedLineIndices: ExpandRange(0, 100)}).FormatPlain()
-	assert.Equal(t, `diff --git a/newfile b/newfile
-index 0000000..4e680cc
---- a/newfile
-+++ b/newfile
-@@ -0,0 +1,3 @@
-+apple
-+orange
-+grape
-`, got)
-}
-
 func TestTransform_preservesCRLFAndTrailingWhitespace(t *testing.T) {
 	const crlf = "--- a/f\n+++ b/f\n@@ -1,3 +1,3 @@\n a\r\n-b  \r\n+B\t\r\n c\r\n"
-	p := MustParse(crlf)
-	got := p.Transform(TransformOpts{FileNameOverride: "f", IncludedLineIndices: ExpandRange(0, 100)}).FormatPlain()
+	p := mustParse(t, crlf)
+	got := p.Transform(TransformOpts{FileNameOverride: "f", IncludedLineIndices: expandRange(0, 100)}).FormatPlain()
 	assert.Equal(t, crlf, got)
 	partial := p.Transform(TransformOpts{FileNameOverride: "f", IncludedLineIndices: []int{5}}).FormatPlain()
 	assert.Equal(t, "--- a/f\n+++ b/f\n@@ -1,3 +1,4 @@\n a\r\n+B\t\r\n b  \r\n c\r\n", partial)
@@ -490,15 +453,12 @@ func TestParse_headerVariantsAndErrors(t *testing.T) {
 
 	_, err = Parse("--- a/f\n+++ b/f\n@@ garbage @@\n-a\n")
 	require.Error(t, err)
-	assert.Panics(t, func() { MustParse("@@ nope") })
 
 	empty, err := Parse("")
 	require.NoError(t, err)
 	assert.Equal(t, 0, empty.HunkCount())
 	assert.False(t, empty.ContainsChanges())
 	assert.Empty(t, empty.FormatPlain())
-	assert.Equal(t, 0, empty.NextChangeIdx(3))
-	assert.Equal(t, 1, empty.LineNumberOfLine(3))
 
 	header, err := Parse("Binary files a/x and b/x differ\n")
 	require.NoError(t, err)
@@ -507,96 +467,15 @@ func TestParse_headerVariantsAndErrors(t *testing.T) {
 	assert.Empty(t, header.FormatPlain(), "no changes, nothing to apply")
 }
 
-func TestLineNumberOfLine(t *testing.T) {
-	scenarios := []struct {
-		name      string
-		patchStr  string
-		indexes   []int
-		expecteds []int
-	}{
-		{
-			name:      "twoHunks",
-			patchStr:  twoHunks,
-			indexes:   []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 1000},
-			expecteds: []int{1, 1, 1, 1, 1, 1, 2, 2, 3, 4, 5, 8, 8, 9, 10, 11, 12, 13, 14, 15, 15, 15, 15, 15, 15},
-		},
-		{
-			name:      "twoHunksWithMoreAdditionsThanRemovals",
-			patchStr:  twoHunksWithMoreAdditionsThanRemovals,
-			indexes:   []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 1000},
-			expecteds: []int{1, 1, 1, 1, 1, 1, 2, 2, 3, 4, 5, 6, 9, 9, 10, 11, 12, 13, 14, 15, 16, 16, 16, 16, 16, 16},
-		},
-	}
-	for _, s := range scenarios {
-		t.Run(s.name, func(t *testing.T) {
-			p := MustParse(s.patchStr)
-			for i, idx := range s.indexes {
-				assert.Equal(t, s.expecteds[i], p.LineNumberOfLine(idx), "idx %d", idx)
-			}
-		})
-	}
-}
-
-func TestNextChangeIdx(t *testing.T) {
-	p := MustParse(twoHunks)
-	indexes := []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 1000}
-	expecteds := []int{6, 6, 6, 6, 6, 6, 6, 7, 15, 15, 15, 15, 15, 15, 15, 15, 16, 16, 16, 16, 16, 16, 16, 16, 16}
-	for i, idx := range indexes {
-		assert.Equal(t, expecteds[i], p.NextChangeIdx(idx), "idx %d", idx)
-	}
-	assert.Equal(t, 6, p.NextChangeIdx(-5), "negative index clamps to the start")
-}
-
-func TestIsSingleHunkForWholeFile(t *testing.T) {
-	scenarios := []struct {
-		name     string
-		patchStr string
-		expected bool
-	}{
-		{"simpleDiff", simpleDiff, false},
-		{"addNewlineToEndOfFile", addNewlineToEndOfFile, false},
-		{"removeNewlinefromEndOfFile", removeNewlinefromEndOfFile, false},
-		{"twoHunks", twoHunks, false},
-		{"twoChangesInOneHunk", twoChangesInOneHunk, false},
-		{"newFile", newFile, true},
-		{"deletedFile", deletedFile, true},
-		{"addNewlineToPreviouslyEmptyFile", addNewlineToPreviouslyEmptyFile, true},
-		{"exampleHunk", exampleHunk, false},
-	}
-	for _, s := range scenarios {
-		t.Run(s.name, func(t *testing.T) {
-			assert.Equal(t, s.expected, MustParse(s.patchStr).IsSingleHunkForWholeFile())
-		})
-	}
-}
-
 func TestHunkIndexHelpers(t *testing.T) {
-	p := MustParse(twoHunks)
+	p := mustParse(t, twoHunks)
 	assert.Equal(t, 2, p.HunkCount())
 	assert.Equal(t, 20, p.LineCount())
 	assert.Len(t, p.Lines(), 20)
 	assert.Equal(t, 4, p.HunkStartIdx(0))
-	assert.Equal(t, 10, p.HunkEndIdx(0))
 	assert.Equal(t, 11, p.HunkStartIdx(1))
-	assert.Equal(t, 19, p.HunkEndIdx(1))
 	assert.Equal(t, 11, p.HunkStartIdx(99), "index clamps to the last hunk")
 	assert.Equal(t, 4, p.HunkStartIdx(-1))
-	assert.Equal(t, -1, p.HunkContainingLine(2))
-	assert.Equal(t, 0, p.HunkContainingLine(6))
-	assert.Equal(t, 1, p.HunkContainingLine(19))
-	assert.Equal(t, -1, p.HunkContainingLine(20))
-	assert.Equal(t, 8, p.HunkOldStartForLine(15))
-	assert.Equal(t, 0, p.HunkOldStartForLine(1))
-	assert.Equal(t, " apple\n-grape\n+orange\n", p.FormatRangePlain(5, 7))
-	assert.Equal(t, "diff --git a/filename b/filename\n", p.FormatRangePlain(-3, 0))
-	assert.Equal(t, " ...\n", p.FormatRangePlain(19, 99))
-	assert.Empty(t, p.FormatRangePlain(9, 8))
-}
-
-func TestExpandRange(t *testing.T) {
-	assert.Equal(t, []int{2, 3, 4}, ExpandRange(2, 4))
-	assert.Equal(t, []int{7}, ExpandRange(7, 7))
-	assert.Empty(t, ExpandRange(5, 4))
 }
 
 func TestLineKindHelpers(t *testing.T) {
@@ -604,9 +483,51 @@ func TestLineKindHelpers(t *testing.T) {
 	del := &Line{Kind: KindDeletion, Content: "-x"}
 	ctx := &Line{Kind: KindContext, Content: " x"}
 	assert.True(t, add.IsChange())
-	assert.True(t, add.IsAddition())
-	assert.False(t, add.IsDeletion())
-	assert.True(t, del.IsDeletion())
 	assert.False(t, ctx.IsChange())
 	assert.Equal(t, 2, countKinds([]*Line{add, del, ctx}, KindAddition, KindDeletion))
+}
+
+func TestTransform_noNewlineMarkers(t *testing.T) {
+	const appended = "--- a/f\n+++ b/f\n@@ -1 +1,2 @@\n-a\n\\ No newline at end of file\n+a\n+b\n\\ No newline at end of file\n"
+	const replaced = "--- a/f\n+++ b/f\n@@ -1,2 +1 @@\n-a\n-b\n+X\n\\ No newline at end of file\n"
+	tests := []struct {
+		name     string
+		diff     string
+		selected []int
+		reverse  bool
+		want     string
+	}{
+		{name: "line after an old last line", diff: appended, selected: []int{6}, want: "@@ -1,1 +1,2 @@\n-a\n\\ No newline at end of file\n+a\n+b\n\\ No newline at end of file\n"},
+		{name: "addition before an old last line", diff: appended, selected: []int{5}, want: "@@ -1,1 +1,2 @@\n+a\n a\n\\ No newline at end of file\n"},
+		{name: "addition is no longer last", diff: replaced, selected: []int{5}, want: "@@ -1,2 +1,3 @@\n+X\n a\n b\n"},
+		{name: "reverse, removed line comes back before the last line", diff: appended, selected: []int{3}, reverse: true, want: "@@ -1,3 +1,2 @@\n-a\n a\n b\n\\ No newline at end of file\n"},
+		{name: "reverse, last line dropped", diff: appended, selected: []int{6}, reverse: true, want: "@@ -1,1 +1,2 @@\n a\n+b\n\\ No newline at end of file\n"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := mustParse(t, tc.diff).Transform(TransformOpts{FileNameOverride: "f", Reverse: tc.reverse, IncludedLineIndices: tc.selected}).FormatPlain()
+			assert.Equal(t, "--- a/f\n+++ b/f\n"+tc.want, got)
+		})
+	}
+}
+
+func TestTransform_blankContextLineWithoutMarker(t *testing.T) {
+	// diff.suppressBlankEmpty prints a blank context line with no leading space
+	p := mustParse(t, "--- a/f\n+++ b/f\n@@ -1,3 +1,3 @@\n-a\n+A\n\n-b\n+B\n")
+	got := p.Transform(TransformOpts{FileNameOverride: "f", IncludedLineIndices: expandRange(0, 100)}).FormatPlain()
+	assert.Equal(t, "--- a/f\n+++ b/f\n@@ -1,3 +1,3 @@\n-a\n+A\n \n-b\n+B\n", got)
+}
+
+func TestTransform_headerQuotesSpecialNames(t *testing.T) {
+	p := mustParse(t, simpleDiff)
+	got := p.Transform(TransformOpts{FileNameOverride: "a\tb\"c\\d é", IncludedLineIndices: expandRange(0, 100)}).FormatPlain()
+	assert.Contains(t, got, "--- \"a/a\\011b\\\"c\\\\d é\"\n+++ \"b/a\\011b\\\"c\\\\d é\"\n")
+}
+
+func TestParse_multiFile(t *testing.T) {
+	p := mustParse(t, deletedFile+newFile)
+	assert.True(t, p.IsMultiFile())
+	assert.Equal(t, 2, p.HunkCount())
+	assert.Equal(t, KindHeader, p.Lines()[9].Kind, "the second header is not context")
+	assert.False(t, mustParse(t, twoHunks).IsMultiFile())
 }

@@ -277,11 +277,13 @@ items as the window narrows, and never truncates one in half.
   such a file, git refuses to apply a patch to an unmerged path
 - the block menu names the branches git wrote next to the markers, so it reads
   `keep ours (HEAD)` and `keep theirs (feature)`. Resolving a block rewrites only
-  that block, the rest of the file is left byte for byte
+  that block, the rest of the file is left byte for byte. A block that changed on
+  disk since the menu opened is left alone, and so is one that holds a `=======`
+  line of its own, such a block needs `$EDITOR`
 - `e` opens the file in `$EDITOR` when a block needs more than one side, for
   instance to combine the two and add a comment. The file stays unmerged until
   it is staged, so nothing is decided behind your back
-- `M` acts on a merge, rebase, cherry-pick or revert left half-finished. The
+- `M` acts on a merge, rebase, cherry-pick, revert or `git am` left half-finished. The
   status bar names it next to the branch, as in `master · merging`
 - a session started in a tree with one of those unfinished opens in commit mode,
   where the conflicts are settled and the result committed, and says so in the
@@ -291,6 +293,11 @@ items as the window narrows, and never truncates one in half.
   neither resolved nor aborted. Undo one file at a time, or abort with `M`
 - `space` on a file staged during a merge brings its conflict back when it was
   one, rather than freezing whatever the resolution left on disk
+- `d` deletes an untracked file, but never a directory that is a git repository
+  of its own, delete that one by hand
+- lines of a file that changed its type, a file turned into a symlink for
+  instance, cannot be staged one by one. Stage the whole file
+- discarding every line of an untracked file deletes the file
 - `e` opens the file as it is on disk, from either pane in both modes. Review
   mode offers it only while the diff describes the working tree, so it is off
   for a two-ref compare and for a pull or merge request, where the status bar

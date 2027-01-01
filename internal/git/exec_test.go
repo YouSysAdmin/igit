@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -120,4 +121,91 @@ func TestCommand_isInteractive(t *testing.T) {
 	assert.Contains(t, cmd.Env, "GIT_SEQUENCE_EDITOR=:")
 	assert.NotContains(t, cmd.Env, "GIT_TERMINAL_PROMPT=0")
 	assert.NotContains(t, cmd.Env, "GIT_LITERAL_PATHSPECS=1", "hooks and the editor inherit the environment")
+}
+
+func TestEnglishMessages(t *testing.T) {
+	tests := []struct {
+		name      string
+		env, want []string
+	}{
+		{name: "nothing set", env: []string{"A=1"}, want: []string{"A=1", "LC_MESSAGES=C"}},
+		{name: "only LANG", env: []string{"LANG=uk_UA.UTF-8"}, want: []string{"LANG=uk_UA.UTF-8", "LC_MESSAGES=C"}},
+		{
+			name: "LC_ALL keeps deciding the character set",
+			env:  []string{"LC_ALL=uk_UA.UTF-8", "LC_CTYPE=C", "LC_MESSAGES=de_DE.UTF-8", "LANGUAGE=uk"},
+			want: []string{"LC_CTYPE=C", "LC_CTYPE=uk_UA.UTF-8", "LC_MESSAGES=C"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, englishMessages(tt.env))
+		})
+	}
+
+	t.Setenv("LC_ALL", "uk_UA.UTF-8")
+	r := NewRunner(t.TempDir())
+	assert.Contains(t, r.env(false, nil, true), "LC_MESSAGES=C")
+	assert.Contains(t, r.Command(nil, "commit").Env, "LC_ALL=uk_UA.UTF-8", "the user's own terminal keeps its language")
+}
+
+// slowHook makes every checkout leave a process behind that holds git's output.
+func slowHook(t *testing.T, r *Runner) {
+	t.Helper()
+	hook := filepath.Join(r.WorkDir(), ".git", "hooks", "post-checkout")
+	require.NoError(t, os.MkdirAll(filepath.Dir(hook), 0o700))
+	require.NoError(t, os.WriteFile(hook, []byte("#!/bin/sh\nsleep 5 &\n"), 0o700)) //nolint:gosec // hook must be executable
+}
+
+func TestRun_doesNotWaitForABackgroundProcess(t *testing.T) {
+	r := setupRunnerRepo(t)
+	slowHook(t, r)
+	start := time.Now()
+	_, err := r.Run(t.Context(), RunOpts{}, "checkout", "-q", "-b", "one")
+	require.NoError(t, err)
+	assert.Less(t, time.Since(start), 4*time.Second)
+}
+
+func TestCommand_doesNotWaitForABackgroundProcess(t *testing.T) {
+	r := setupRunnerRepo(t)
+	slowHook(t, r)
+	start := time.Now()
+	cmd := r.Command(nil, "checkout", "-q", "-b", "one")
+	cmd.Stderr = &strings.Builder{}
+	err := cmd.Run()
+	require.ErrorIs(t, err, exec.ErrWaitDelay)
+	require.NoError(t, IgnoreWaitDelay(err))
+	assert.Less(t, time.Since(start), 4*time.Second)
+}
+
+func TestRun_retriesALockedIndex(t *testing.T) {
+	r := setupRunnerRepo(t)
+	lock := filepath.Join(r.WorkDir(), ".git", "index.lock")
+	require.NoError(t, os.WriteFile(lock, nil, 0o600))
+	_, err := r.Run(t.Context(), RunOpts{}, "add", "a.txt")
+	require.ErrorContains(t, err, "index.lock", "only a marked command is repeated")
+
+	timer := time.AfterFunc(80*time.Millisecond, func() { _ = os.Remove(lock) })
+	defer timer.Stop()
+	const diff = "--- a/a.txt\n+++ b/a.txt\n@@ -1,3 +1,3 @@\n one\n-two\n+TWO\n three\n"
+	_, err = r.Run(t.Context(), RunOpts{RetryLocked: true, Stdin: strings.NewReader(diff)}, "apply", "--cached", "-")
+	require.NoError(t, err, "the patch is read again from its start")
+	out, err := r.Run(t.Context(), RunOpts{}, "show", ":a.txt")
+	require.NoError(t, err)
+	assert.Equal(t, "one\nTWO\nthree\n", out)
+}
+
+func TestError_reason(t *testing.T) {
+	tests := []struct {
+		name, stdout, stderr, want string
+	}{
+		{name: "the fatal line wins over a hint", stderr: "hint: try this\nfatal: no way\n", want: "git merge x: fatal: no way"},
+		{name: "first line without one", stderr: "\nwarning: a\nb\n", want: "git merge x: warning: a"},
+		{name: "stdout when stderr is silent", stdout: "Auto-merging f\nAutomatic merge failed\n", want: "git merge x: Automatic merge failed"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := &Error{Args: []string{"-c", "a=b", "merge", "x"}, Stdout: tt.stdout, Stderr: tt.stderr, ExitCode: 1}
+			assert.Equal(t, tt.want, err.Error())
+		})
+	}
 }

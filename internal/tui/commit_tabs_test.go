@@ -173,7 +173,6 @@ func TestCommitModel_BranchActions(t *testing.T) {
 	press(t, c, "y")
 	require.Len(t, repo.CheckoutCalls(), 1)
 	assert.Equal(t, "feature", repo.CheckoutCalls()[0].Name)
-	assert.False(t, repo.CheckoutCalls()[0].Force)
 
 	// new branch from the selected one
 	press(t, c, "b")
@@ -217,7 +216,6 @@ func TestCommitModel_BranchActions(t *testing.T) {
 	require.Equal(t, overlay.KindMenu, c.overlay.Kind())
 	press(t, c, "D")
 	require.Len(t, repo.DeleteBranchCalls(), 1)
-	assert.True(t, repo.DeleteBranchCalls()[0].Force)
 
 	// HEAD and remote branches refuse deletion
 	press(t, c, "k")
@@ -322,7 +320,7 @@ func TestCommitModel_SyncActions(t *testing.T) {
 	assert.NotNil(t, launched.Stderr, "stderr is mirrored for the summary")
 
 	press(t, c, "F")
-	assert.Equal(t, []string{"true", "pull", ""}, launched.Args)
+	assert.Equal(t, []string{"true", "pull"}, launched.Args)
 	assert.Contains(t, c.statusBarText(), "pull done")
 
 	// push with an upstream: menu offers plain and force push
