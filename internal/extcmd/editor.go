@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/yousysadmin/igit/internal/fsutil"
 )
 
 // Editor bundles external-editor operations.
@@ -44,9 +46,9 @@ var (
 // the content (trailing newlines trimmed) plus any error. A non-nil runErr is
 // preserved on the returned err even if the file reads successfully.
 func (e Editor) Command(content string) (*exec.Cmd, func(error) (string, error), error) {
-	tempPath, err := e.writeTempFile(content)
+	tempPath, err := fsutil.WriteTemp("igit-annot-*.md", []byte(content))
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, fmt.Errorf("hand text to the editor: %w", err)
 	}
 
 	argv := e.resolve()
@@ -236,30 +238,11 @@ func (Editor) tokenizeStep(runes []rune, i int, r rune, cur *strings.Builder, ha
 	return 0, state
 }
 
-// writeTempFile creates a new temp file with a .md suffix and writes content
-// into it. The returned path is paired with readResult which removes the file.
-func (Editor) writeTempFile(content string) (string, error) {
-	f, err := os.CreateTemp("", "igit-annot-*.md")
-	if err != nil {
-		return "", fmt.Errorf("create temp file: %w", err)
-	}
-	if _, err := f.WriteString(content); err != nil {
-		_ = f.Close()
-		_ = os.Remove(f.Name())
-		return "", fmt.Errorf("write temp file: %w", err)
-	}
-	if err := f.Close(); err != nil {
-		_ = os.Remove(f.Name())
-		return "", fmt.Errorf("close temp file: %w", err)
-	}
-	return f.Name(), nil
-}
-
 // readResult reads the temp file and returns its content (trailing newlines
 // trimmed) plus any error, removing the file regardless of outcome. A non-nil
 // runErr takes precedence - read errors only surface when runErr is nil.
 func (Editor) readResult(tempPath string, runErr error) (string, error) {
-	data, readErr := os.ReadFile(tempPath) //nolint:gosec // tempPath produced by writeTempFile
+	data, readErr := os.ReadFile(tempPath) //nolint:gosec // tempPath produced by fsutil.WriteTemp
 	_ = os.Remove(tempPath)
 	if runErr != nil {
 		return strings.TrimRight(string(data), "\n"), runErr

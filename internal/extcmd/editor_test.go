@@ -9,6 +9,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/yousysadmin/igit/internal/fsutil"
 )
 
 func TestEditor_resolve_EditorSet(t *testing.T) {
@@ -106,68 +108,39 @@ func TestEditor_tokenize_PreservesBackslashBeforeNonShellMeta(t *testing.T) {
 	}
 }
 
-func TestEditor_writeTempFile_WritesContent(t *testing.T) {
-	path, err := Editor{}.writeTempFile("hello world")
+// writeTemp creates the file Command would hand to the editor.
+func writeTemp(t *testing.T, content string) string {
+	t.Helper()
+	path, err := fsutil.WriteTemp("igit-annot-*.md", []byte(content))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = os.Remove(path) })
 
-	assert.True(t, strings.HasSuffix(path, ".md"), "expected .md suffix, got %q", path)
-	assert.Equal(t, "igit-annot-", filepath.Base(path)[:len("igit-annot-")])
-
-	data, err := os.ReadFile(path) //nolint:gosec // test uses known temp path
-	require.NoError(t, err)
-	assert.Equal(t, "hello world", string(data))
+	return path
 }
 
-func TestEditor_writeTempFile_EmptyContent(t *testing.T) {
-	path, err := Editor{}.writeTempFile("")
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = os.Remove(path) })
+func TestEditor_Command_TempFile(t *testing.T) {
+	t.Setenv("EDITOR", "/bin/true")
+	for _, content := range []string{"", "line1\nline2\nline3"} {
+		cmd, _, err := Editor{}.Command(content)
+		require.NoError(t, err)
+		path := cmd.Args[len(cmd.Args)-1]
+		t.Cleanup(func() { _ = os.Remove(path) })
 
-	data, err := os.ReadFile(path) //nolint:gosec // test uses known temp path
-	require.NoError(t, err)
-	assert.Empty(t, string(data))
-}
+		assert.True(t, strings.HasPrefix(filepath.Base(path), "igit-annot-"), path)
+		assert.True(t, strings.HasSuffix(path, ".md"), "editors pick the syntax by suffix, got %q", path)
 
-func TestEditor_writeTempFile_MultilineContent(t *testing.T) {
-	path, err := Editor{}.writeTempFile("line1\nline2\nline3")
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = os.Remove(path) })
-
-	data, err := os.ReadFile(path) //nolint:gosec // test uses known temp path
-	require.NoError(t, err)
-	assert.Equal(t, "line1\nline2\nline3", string(data))
-}
-
-func TestEditor_writeTempFile_UniquePaths(t *testing.T) {
-	path1, err := Editor{}.writeTempFile("one")
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = os.Remove(path1) })
-
-	path2, err := Editor{}.writeTempFile("two")
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = os.Remove(path2) })
-
-	assert.NotEqual(t, path1, path2)
-}
-
-func TestEditor_writeTempFile_CreateFailure(t *testing.T) {
-	// point TMPDIR at a path that cannot exist so CreateTemp fails.
-	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "nonexistent", "subdir"))
-
-	path, err := Editor{}.writeTempFile("content")
-	require.Error(t, err, "CreateTemp must fail when TMPDIR points to a missing parent")
-	assert.Empty(t, path, "no path should be returned on create failure")
-	assert.Contains(t, err.Error(), "create temp file", "error should be wrapped with context")
+		data, err := os.ReadFile(path) //nolint:gosec // test uses known temp path
+		require.NoError(t, err)
+		assert.Equal(t, content, string(data))
+	}
 }
 
 func TestEditor_Command_TempFileCreateFailurePropagates(t *testing.T) {
-	// Command delegates to writeTempFile. verify the error path is surfaced rather than swallowed.
 	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "nonexistent", "subdir"))
 	t.Setenv("EDITOR", "/bin/true")
 
 	cmd, complete, err := Editor{}.Command("seed")
-	require.Error(t, err)
+	require.ErrorContains(t, err, "create temp file")
 	assert.Nil(t, cmd, "no cmd returned when temp file creation fails")
 	assert.Nil(t, complete, "no complete fn returned when temp file creation fails")
 }
@@ -245,8 +218,7 @@ func TestEditor_SourceCommand_NonRegularSource(t *testing.T) {
 }
 
 func TestEditor_readResult_Success(t *testing.T) {
-	path, err := Editor{}.writeTempFile("line1\nline2\n")
-	require.NoError(t, err)
+	path := writeTemp(t, "line1\nline2\n")
 
 	content, resultErr := Editor{}.readResult(path, nil)
 
@@ -258,8 +230,7 @@ func TestEditor_readResult_Success(t *testing.T) {
 }
 
 func TestEditor_readResult_EmptyFile(t *testing.T) {
-	path, err := Editor{}.writeTempFile("")
-	require.NoError(t, err)
+	path := writeTemp(t, "")
 
 	content, resultErr := Editor{}.readResult(path, nil)
 
@@ -275,8 +246,7 @@ func TestEditor_readResult_PreservesRunErr(t *testing.T) {
 	// the returned error AND returns any content read from the temp file so
 	// callers can preserve user work in the editorFinishedMsg payload. Losing
 	// content on a soft editor error would surprise users.
-	path, err := Editor{}.writeTempFile("unused content")
-	require.NoError(t, err)
+	path := writeTemp(t, "unused content")
 
 	runErr := errors.New("editor crashed")
 	content, resultErr := Editor{}.readResult(path, runErr)
@@ -308,8 +278,7 @@ func TestEditor_readResult_MissingTempFilePreservesRunErr(t *testing.T) {
 }
 
 func TestEditor_readResult_TrimsTrailingNewlinesOnly(t *testing.T) {
-	path, err := Editor{}.writeTempFile("line1\n\nline2\n\n\n")
-	require.NoError(t, err)
+	path := writeTemp(t, "line1\n\nline2\n\n\n")
 
 	content, resultErr := Editor{}.readResult(path, nil)
 	require.NoError(t, resultErr)

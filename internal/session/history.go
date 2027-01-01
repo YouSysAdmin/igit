@@ -3,11 +3,12 @@ package session
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -39,27 +40,27 @@ type Service struct {
 }
 
 // New creates a history service with the given base directory.
-// if baseDir is empty, defaults to ~/.config/igit/history/.
+// if baseDir is empty, defaults to ~/.config/igit/history/. A leading "~" is
+// expanded, the value can come from a config file no shell has read.
 func New(baseDir string) *Service {
-	return &Service{baseDir: baseDir}
+	return &Service{baseDir: fsutil.ExpandHome(baseDir)}
 }
 
 // Save stores the review of p's scope: the file is rewritten when the
 // annotations changed, left alone when they did not, and removed when the
 // session ended with no annotations. Older entries beyond MaxEntries are
-// pruned. Errors are logged, never returned: this is a safety net that must
-// not fail the process.
+// pruned. An entry an earlier version left at its own location is superseded,
+// and removed only together with the review it holds. Errors are logged, never
+// returned: this is a safety net that must not fail the process.
 func (s *Service) Save(p Params) {
 	dir := s.historyDir(p)
 	if dir == "" {
 		log.Printf("[WARN] history: cannot determine history directory")
 		return
 	}
-	fname := filepath.Join(dir, ScopeName(p)+".md")
+	fname := filepath.Join(dir, ScopeName(p)+entryExt)
 	if p.Annotations == "" {
-		if err := os.Remove(fname); err != nil && !errors.Is(err, os.ErrNotExist) {
-			log.Printf("[WARN] history: remove %s: %v", fname, err)
-		}
+		s.clear(p, fname)
 		return
 	}
 	if prev, err := ReadEntry(fname); err == nil && prev.annotations == p.Annotations {
@@ -80,14 +81,14 @@ func (s *Service) Save(p Params) {
 	if p.PR > 0 {
 		fmt.Fprintf(&buf, "pr: %d\n", p.PR)
 	}
-	if hash := s.reviewCommit(p); hash != "" {
+	if hash := reviewCommit(p); hash != "" {
 		fmt.Fprintf(&buf, "commit: %s\n", hash)
 	}
 
 	buf.WriteString("\n" + annotationsMarker + "\n")
 	buf.WriteString(p.Annotations)
 
-	if diffOut := s.gitDiff(p); diffOut != "" {
+	if diffOut := gitDiff(p); diffOut != "" {
 		buf.WriteString(diffMarker + "\n")
 		buf.WriteString(diffOut)
 		if !strings.HasSuffix(diffOut, "\n") {
@@ -102,11 +103,68 @@ func (s *Service) Save(p Params) {
 	s.prune(dir, fname)
 }
 
+// clear removes the entry of p's scope, the one an earlier version saved
+// included: left behind it would come back with the next --resume.
+func (s *Service) clear(p Params, fname string) {
+	files := []string{fname}
+	for _, e := range s.legacyEntries(p) {
+		if e.Scope == ScopeName(p) {
+			files = append(files, e.File)
+		}
+	}
+
+	for _, file := range files {
+		if err := os.Remove(file); err != nil && !errors.Is(err, os.ErrNotExist) {
+			log.Printf("[WARN] history: remove %s: %v", file, err)
+		}
+	}
+}
+
+// reviewedExt marks the files that remember which commit a posted review of a
+// request was on.
+const reviewedExt = ".reviewed"
+
+// MarkReviewed records the commit a review of p's request was posted on. It is
+// kept apart from the entry, which goes away once its annotations are posted.
+func (s *Service) MarkReviewed(p Params, commit string) {
+	dir := s.historyDir(p)
+	if dir == "" || commit == "" {
+		return
+	}
+
+	fname := filepath.Join(dir, ScopeName(p)+reviewedExt)
+	if err := fsutil.SaveFile(fname, []byte(commit+"\n")); err != nil {
+		log.Printf("[WARN] history: write %s: %v", fname, err)
+		return
+	}
+
+	s.prune(dir, fname)
+}
+
+// LastReviewed is the commit MarkReviewed recorded for p's request, empty when
+// there is none.
+func (s *Service) LastReviewed(p Params) string {
+	dir := s.historyDir(p)
+	if dir == "" {
+		return ""
+	}
+
+	data, err := os.ReadFile(filepath.Join(dir, ScopeName(p)+reviewedExt)) //nolint:gosec // history files live under the user's own directory
+	if err != nil {
+		return ""
+	}
+
+	return strings.TrimSpace(string(data))
+}
+
+// maxScopeLen bounds the readable part of a ref scope, file systems limit names.
+const maxScopeLen = 80
+
 // ScopeName is the file name (without extension) of a scope's history entry:
 // "pr-N" for a pull request, "mr-N" for a merge request, "worktree" or
-// "worktree-staged" for the working
-// tree, otherwise the ref range with path separators and other unsafe
-// characters replaced.
+// "worktree-staged" for the working tree, otherwise the ref range. Characters
+// unsafe in a file name are replaced and a long range is cut. Either way a hash
+// of the full range follows, so two ranges never share an entry.
 func ScopeName(p Params) string {
 	switch {
 	case p.PR > 0:
@@ -116,29 +174,42 @@ func ScopeName(p Params) string {
 	case p.Ref == "":
 		return "worktree"
 	}
+
 	name := strings.Map(func(r rune) rune {
 		switch {
 		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '.', r == '-', r == '_', r == '~', r == '^':
 			return r
 		}
+
 		return '_'
 	}, p.Ref)
-	if len(name) > 80 {
-		name = name[:80]
+	name = name[:min(len(name), maxScopeLen)]
+	if name != p.Ref {
+		name += "-" + shortHash(p.Ref)
 	}
+
 	return "ref-" + name
 }
 
-// prune removes the oldest entries of dir beyond MaxEntries, never the one
-// just written.
+// shortHash tells apart names that read the same.
+func shortHash(s string) string {
+	sum := sha256.Sum256([]byte(s))
+
+	return hex.EncodeToString(sum[:4])
+}
+
+// prune removes the oldest files of keep's kind in dir beyond MaxEntries, never
+// keep itself, the one just written.
 func (s *Service) prune(dir, keep string) {
 	if s.MaxEntries <= 0 {
 		return
 	}
-	names, err := filepath.Glob(filepath.Join(dir, "*.md"))
+
+	names, err := filesWithExt(dir, filepath.Ext(keep))
 	if err != nil || len(names) <= s.MaxEntries {
 		return
 	}
+
 	type aged struct {
 		name string
 		mod  time.Time
@@ -148,12 +219,15 @@ func (s *Service) prune(dir, keep string) {
 		if n == keep {
 			continue
 		}
+
 		info, statErr := os.Stat(n)
 		if statErr != nil {
 			continue
 		}
+
 		files = append(files, aged{n, info.ModTime()})
 	}
+
 	slices.SortFunc(files, func(a, b aged) int { return a.mod.Compare(b.mod) })
 	excess := len(names) - s.MaxEntries
 	for i := range min(excess, len(files)) {
@@ -163,108 +237,144 @@ func (s *Service) prune(dir, keep string) {
 	}
 }
 
-// historyDir returns the directory for saving history files.
-// uses s.baseDir if set, otherwise ~/.config/igit/history/, with repo basename appended.
-func (s *Service) historyDir(p Params) string {
-	base := s.baseDir
-	if base == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return ""
-		}
-		base = filepath.Join(home, ".config", "igit", "history")
+// filesWithExt lists the files of dir with the extension. The directory name
+// comes from a repository and can hold glob characters, so it is read, not
+// matched. A missing directory has no files.
+func filesWithExt(dir, ext string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
 	}
 
-	subdir := "unknown"
-	switch {
-	case p.SubDir != "":
-		subdir = p.SubDir
-	case p.Path != "":
-		subdir = filepath.Base(p.Path)
+	if err != nil {
+		return nil, fmt.Errorf("read directory: %w", err)
 	}
-	return filepath.Join(base, subdir)
+
+	var names []string
+	for _, e := range entries {
+		if !e.IsDir() && filepath.Ext(e.Name()) == ext {
+			names = append(names, filepath.Join(dir, e.Name()))
+		}
+	}
+
+	return names, nil
 }
 
-// gitDiff runs git diff for annotated files and returns the raw output.
-// returns empty string if git is unavailable or on error.
-// files outside the git repo are filtered out to prevent git from failing
-// with "is outside repository" error, which would lose the diff for all files.
-func (s *Service) gitDiff(p Params) string {
-	if p.GitRoot == "" || len(p.AnnotatedFiles) == 0 {
+// historyDir returns the directory of p's repository. Repositories are told
+// apart by path, not by name alone: two clones called "api" have nothing in
+// common, and a draft of one must not be offered, or posted, in the other.
+func (s *Service) historyDir(p Params) string {
+	dir := s.legacyDir(p)
+	if dir == "" || p.Path == "" {
+		return dir
+	}
+
+	return dir + "-" + shortHash(p.Path)
+}
+
+// legacyDir is where earlier versions kept the history of p's repository, in a
+// directory shared by every repository of that name.
+func (s *Service) legacyDir(p Params) string {
+	base := cmp.Or(s.baseDir, fsutil.ConfigPath("history"))
+	if base == "" {
 		return ""
 	}
 
-	repoFiles := s.filterRepoFiles(p.GitRoot, p.AnnotatedFiles)
-	if len(repoFiles) == 0 {
+	name := "unknown"
+	switch {
+	case p.SubDir != "":
+		name = p.SubDir
+	case p.Path != "":
+		name = filepath.Base(p.Path)
+	}
+
+	return filepath.Join(base, name)
+}
+
+// legacyEntries reads the entries an earlier version saved for p's repository.
+// The directory is shared, so only the ones that recorded the same path count.
+func (s *Service) legacyEntries(p Params) []Entry {
+	dir := s.legacyDir(p)
+	if dir == "" || p.Path == "" {
+		return nil
+	}
+
+	names, err := filesWithExt(dir, entryExt)
+	if err != nil {
+		return nil
+	}
+
+	var entries []Entry
+	for _, name := range names {
+		e, rerr := ReadEntry(name)
+		if rerr != nil || e.Path != p.Path {
+			continue
+		}
+
+		// the name is the old, ambiguous one, the header says what it stands for
+		kind, _, _ := strings.Cut(e.Scope, "-")
+		e.Scope = ScopeName(Params{Ref: e.Ref, Staged: e.Scope == "worktree-staged", PR: e.PR, PRKind: kind})
+		entries = append(entries, e)
+	}
+
+	return entries
+}
+
+// gitDiff returns the diff of the annotated files, empty when git is
+// unavailable or fails. Files outside the repository are left out: git would
+// refuse the whole command over one of them.
+func gitDiff(p Params) string {
+	if p.GitRoot == "" {
 		return ""
 	}
 
-	args := []string{"diff", "--no-color", "--no-ext-diff"}
+	var files []string
+	for _, f := range p.AnnotatedFiles {
+		if rel, ok := fsutil.RelInside(p.GitRoot, f); ok {
+			files = append(files, rel)
+		}
+	}
+
+	if len(files) == 0 {
+		return ""
+	}
+
+	var args []string
 	if p.Staged {
 		args = append(args, "--cached")
 	}
+
 	if p.Ref != "" {
 		args = append(args, p.Ref)
 	}
-	args = append(args, "--")
-	args = append(args, repoFiles...)
 
-	cmd := exec.CommandContext(context.Background(), "git", args...)
-	cmd.Dir = p.GitRoot
-	// annotated file names come from the working tree, so a file actually named
-	// ":(top)x" must select itself instead of being parsed as a pathspec expression
-	cmd.Env = git.GitEnv()
-	out, err := cmd.Output()
+	args = append(append(args, "--"), files...)
+
+	out, err := git.NewRunner(p.GitRoot).Run(context.Background(), git.RunOpts{}, git.DiffArgs(args...)...)
 	if err != nil {
-		if exitErr, ok := errors.AsType[*exec.ExitError](err); ok && len(exitErr.Stderr) > 0 {
-			log.Printf("[WARN] history: git diff: %s", strings.TrimSpace(string(exitErr.Stderr)))
-		} else {
-			log.Printf("[WARN] history: git diff: %v", err)
-		}
+		log.Printf("[WARN] history: %v", err)
 		return ""
 	}
-	return string(out)
+
+	return out
 }
 
 // reviewCommit returns the commit the review is against: the one the caller
 // named, otherwise the repository HEAD.
-func (s *Service) reviewCommit(p Params) string {
-	if p.Commit != "" {
-		return p.Commit
-	}
-	return s.gitCommitHash(p.GitRoot)
+func reviewCommit(p Params) string {
+	return cmp.Or(p.Commit, HeadCommit(p.GitRoot))
 }
 
-// gitCommitHash returns the short commit hash from the git root.
-// returns empty string if git is unavailable or on error.
-func (s *Service) gitCommitHash(gitRoot string) string {
+// HeadCommit returns the short hash of HEAD in gitRoot, "" when unavailable.
+func HeadCommit(gitRoot string) string {
 	if gitRoot == "" {
 		return ""
 	}
-	cmd := exec.CommandContext(context.Background(), "git", "rev-parse", "--short", "HEAD")
-	cmd.Dir = gitRoot
-	out, err := cmd.Output()
+
+	out, err := git.NewRunner(gitRoot).Run(context.Background(), git.RunOpts{}, "rev-parse", "--short", "HEAD")
 	if err != nil {
 		return ""
 	}
-	return strings.TrimSpace(string(out))
-}
 
-// filterRepoFiles returns only files that are inside the git repo root,
-// canonicalized to repo-relative paths. This ensures git receives clean pathspecs
-// regardless of original path format (absolute, relative with .., etc).
-func (s *Service) filterRepoFiles(gitRoot string, files []string) []string {
-	result := make([]string, 0, len(files))
-	for _, f := range files {
-		absPath := f
-		if !filepath.IsAbs(f) {
-			absPath = filepath.Join(gitRoot, f)
-		}
-		rel, err := filepath.Rel(gitRoot, absPath)
-		if err != nil || !filepath.IsLocal(rel) {
-			continue // outside repo
-		}
-		result = append(result, rel)
-	}
-	return result
+	return strings.TrimSpace(out)
 }

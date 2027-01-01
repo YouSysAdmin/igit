@@ -626,7 +626,7 @@ func TestThemeCatalog_PersistEmptyPath(t *testing.T) {
 	require.NoError(t, tc.Persist("dracula"), "empty config path should be a no-op")
 }
 
-func TestColorsFromTheme(t *testing.T) {
+func TestStyleColors(t *testing.T) {
 	th := theme.Theme{
 		ChromaStyle: "dracula",
 		Colors: map[string]string{
@@ -640,7 +640,7 @@ func TestColorsFromTheme(t *testing.T) {
 			"color-search-fg": "#282a36", "color-search-bg": "#f1fa8c",
 		},
 	}
-	colors := colorsFromTheme(th)
+	colors := styleColors(th.Colors)
 	assert.Equal(t, "#bd93f9", colors.Accent)
 	assert.Equal(t, "#6272a4", colors.Border)
 	assert.Equal(t, "#f8f8f2", colors.Normal)

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"io"
 	"os"
@@ -17,26 +18,35 @@ import (
 // flag was pointed at the wrong file.
 const maxAnnotationsFileSize = 1 << 20
 
-// preloader bundles the inputs and warning sink for --annotations preload.
-// All helpers are methods so call-sites stay free of the wide parameter
-// lists earlier shapes accumulated.
+// preloader places annotation records onto the diff under review and feeds them
+// to the store.
 type preloader struct {
 	store              *annot.Store
 	source             tui.DiffSource
-	ref                string
+	ref                string // the range annotations are anchored against
+	viewRef            string // the displayed range of a request review, which an incremental one narrows
 	staged             bool
 	untrackedFn        func() ([]string, error)
 	untrackedRenamesFn func([]string) ([]git.FileEntry, error)
 	workDir            string
 	warnOut            io.Writer
 
-	// lineCache memoises the (line, change-type) set per file so
-	// repeated annotations on the same file do not re-fetch its diff.
-	lineCache map[string]map[lineKey]struct{}
+	origin string // where the records come from, for warnings, empty means --annotations
+	fate   string // what becomes of a record that cannot be placed, empty means it is dropped
+}
+
+// diffRange is one range records are looked up in.
+type diffRange struct {
+	ref   string
+	known map[string]git.ChangeStatus
 
 	// renames maps a file's current path to its rename origin so the
 	// per-file diff is rename-aware (matches the displayed minimal diff).
 	renames map[string]string
+
+	// lineCache memoises the (line, change-type) set per file so
+	// repeated annotations on the same file do not re-fetch its diff.
+	lineCache map[string]map[lineKey]struct{}
 }
 
 type lineKey struct {
@@ -44,46 +54,17 @@ type lineKey struct {
 	kind string
 }
 
-// preloadAnnotations parses the markdown file at path (same format as
-// Store.FormatOutput) and feeds each record through store.Add after dropping
-// orphans against the resolved diff. file-level records (Line == 0) require
-// only that the file be present in ChangedFiles. Line-scoped records require
-// both the file and a matching DiffLine (same line number for the record's
-// change type) to be present. Untracked files (surfaced in the UI via the
-// show-untracked toggle) are folded in via untrackedFn so annotations saved
-// against them round-trip. their line-set is read from disk as all-added
-// lines, mirroring ui.resolveEmptyDiff. Dropped records are warned to warnOut.
-func preloadAnnotations(path string, store *annot.Store, source tui.DiffSource, ref string, staged bool,
-	untrackedFn func() ([]string, error), untrackedRenamesFn func([]string) ([]git.FileEntry, error),
-	workDir string, warnOut io.Writer,
-) error {
+// loadFile parses the markdown file at path (same format as Store.FormatOutput)
+// and loads its records.
+func (p *preloader) loadFile(path string) error {
 	records, err := readAnnotationsFile(path)
 	if err != nil {
 		return err
 	}
-	return preloadRecords(records, store, source, ref, staged, untrackedFn, untrackedRenamesFn, workDir, warnOut)
-}
 
-// preloadRecords loads already parsed annotation records (from --annotations
-// or a history entry) into the store, dropping the ones the current diff
-// cannot place.
-func preloadRecords(records []annot.Annotation, store *annot.Store, source tui.DiffSource, ref string, staged bool,
-	untrackedFn func() ([]string, error), untrackedRenamesFn func([]string) ([]git.FileEntry, error),
-	workDir string, warnOut io.Writer,
-) error {
-	p := &preloader{
-		store:              store,
-		source:             source,
-		ref:                ref,
-		staged:             staged,
-		untrackedFn:        untrackedFn,
-		untrackedRenamesFn: untrackedRenamesFn,
-		workDir:            workDir,
-		warnOut:            warnOut,
-		lineCache:          make(map[string]map[lineKey]struct{}),
-		renames:            make(map[string]string),
-	}
-	return p.load(records)
+	_, err = p.load(records)
+
+	return err
 }
 
 // readAnnotationsFile rejects non-regular files (FIFO, device, anything that
@@ -115,10 +96,26 @@ func readAnnotationsFile(path string) ([]annot.Annotation, error) {
 	return records, nil
 }
 
-func (p *preloader) load(records []annot.Annotation) error {
-	known, err := p.resolveKnownFiles()
-	if err != nil {
-		return err
+// load feeds each record the diff can place through store.Add and returns the
+// others, with a warning for each. File-level records (Line == 0) require only
+// that the file be present in ChangedFiles. Line-scoped records require both the
+// file and a matching DiffLine (same line number for the record's change type).
+// Untracked files (surfaced in the UI via the show-untracked toggle) are folded
+// in via untrackedFn so annotations saved against them round-trip.
+func (p *preloader) load(records []annot.Annotation) (unplaced []annot.Annotation, err error) {
+	refs := []string{p.ref}
+	if p.viewRef != "" && p.viewRef != p.ref {
+		refs = []string{p.viewRef, p.ref} // what is on screen decides first
+	}
+
+	ranges := make([]*diffRange, 0, len(refs))
+	for _, ref := range refs {
+		r, rerr := p.resolveRange(ref)
+		if rerr != nil {
+			return nil, rerr
+		}
+
+		ranges = append(ranges, r)
 	}
 
 	for _, a := range records {
@@ -128,62 +125,108 @@ func (p *preloader) load(records []annot.Annotation) error {
 		// wraps into the TUI verbatim. Mirrors git.SanitizeCommitText
 		// usage on commit Author/Subject/Body.
 		a.Comment = git.SanitizeCommitText(a.Comment)
+		if placed, ok := p.place(ranges, a); ok {
+			p.store.Add(placed)
+			continue
+		}
 
-		status, ok := known[a.File]
-		if !ok {
-			p.warnf("warning: --annotations: file %q not in diff, dropping annotation\n", a.File)
-			continue
-		}
-		if a.Line == 0 {
-			p.store.Add(a)
-			continue
-		}
-		lines := p.lookupLineSet(a.File, status)
-		if _, ok := lines[lineKey{line: a.Line, kind: a.Type}]; !ok {
-			p.warnf("warning: --annotations: %s:%d (%s) not in diff, dropping\n", a.File, a.Line, a.Type)
-			continue
-		}
-		p.store.Add(a)
+		unplaced = append(unplaced, a)
 	}
-	return nil
+
+	return unplaced, nil
 }
 
-// resolveKnownFiles returns the paths the preload accepts: the visible file
+// place finds the line a record belongs to, warning when there is none.
+func (p *preloader) place(ranges []*diffRange, a annot.Annotation) (annot.Annotation, bool) {
+	known := false
+	for _, r := range ranges {
+		status, ok := r.known[a.File]
+		if !ok {
+			continue
+		}
+
+		known = true
+		if a.Line == 0 {
+			return a, true
+		}
+
+		lines := p.lookupLineSet(r, a.File, status)
+		for _, kind := range p.lineKinds(a.Type) {
+			if _, ok := lines[lineKey{line: a.Line, kind: kind}]; ok {
+				a.Type = kind
+				return a, true
+			}
+		}
+	}
+
+	fate := cmp.Or(p.fate, "dropping annotation")
+	if !known {
+		p.warnf("file %q not in diff, %s\n", a.File, fate)
+	} else {
+		p.warnf("%s:%d (%s) not in diff, %s\n", a.File, a.Line, a.Type, fate)
+	}
+
+	return annot.Annotation{}, false
+}
+
+// lineKinds are the change types a record of the given type may match. A line of
+// a pull request can be context in an incremental review and added in the full
+// one: same file, same new line number, so the record follows it.
+func (p *preloader) lineKinds(kind string) []string {
+	const (
+		added     = string(git.ChangeAdd)
+		unchanged = string(git.ChangeContext)
+	)
+	switch {
+	case p.viewRef == "":
+	case kind == added:
+		return []string{added, unchanged}
+	case kind == unchanged:
+		return []string{unchanged, added}
+	}
+
+	return []string{kind}
+}
+
+// resolveRange lists the files the preload accepts for a range: the visible file
 // set of the session, plus untracked files regardless of the show-untracked
 // toggle, plus the staged-only additions the UI falls back to when the
 // unstaged set is empty. A file renamed since the annotations were written is
-// keyed under its old path and drops out as an orphan.
-func (p *preloader) resolveKnownFiles() (map[string]git.ChangeStatus, error) {
-	files, err := p.source.ChangedFiles(p.ref, p.staged)
+// keyed under its old path and is not found.
+func (p *preloader) resolveRange(ref string) (*diffRange, error) {
+	files, err := p.source.ChangedFiles(ref, p.staged)
 	if err != nil {
 		return nil, fmt.Errorf("resolve diff for annotation preload: %w", err)
 	}
+
 	known := make(map[string]git.ChangeStatus, len(files))
+	r := &diffRange{ref: ref, known: known, renames: make(map[string]string), lineCache: make(map[string]map[lineKey]struct{})}
 	for _, fe := range files {
 		known[fe.Path] = fe.Status
 		if fe.OldPath != "" {
-			p.renames[fe.Path] = fe.OldPath
+			r.renames[fe.Path] = fe.OldPath
 		}
 	}
+
 	if p.untrackedFn != nil {
 		if ut, utErr := p.untrackedFn(); utErr != nil {
-			p.warnf("warning: --annotations: list untracked files: %v\n", utErr)
+			p.warnf("list untracked files: %v\n", utErr)
 		} else {
 			for _, path := range ut {
 				if _, ok := known[path]; !ok {
 					known[path] = git.FileUntracked
 				}
 			}
-			p.foldUntrackedRenames(ut, known)
+			p.foldUntrackedRenames(ut, r)
 		}
 	}
-	if p.ref != "" || p.staged || len(files) > 0 {
-		return known, nil
+	if ref != "" || p.staged || len(files) > 0 {
+		return r, nil
 	}
 	stagedFiles, sErr := p.source.ChangedFiles("", true)
 	if sErr != nil {
-		p.warnf("warning: --annotations: resolve staged files: %v\n", sErr)
-		return known, nil
+		p.warnf("resolve staged files: %v\n", sErr)
+		return r, nil
 	}
 	for _, fe := range stagedFiles {
 		if _, ok := known[fe.Path]; ok {
@@ -193,29 +236,29 @@ func (p *preloader) resolveKnownFiles() (map[string]git.ChangeStatus, error) {
 			known[fe.Path] = fe.Status
 		}
 	}
-	return known, nil
+	return r, nil
 }
 
 // foldUntrackedRenames upgrades untracked files that are actually working-tree
 // renames (plain `mv old new`, new still untracked) to FileRenamed, records the
-// rename origin in p.renames, and drops the standalone deletion of the origin.
+// rename origin in r.renames, and drops the standalone deletion of the origin.
 // This mirrors ui.detectUntrackedRenames + mergeUntrackedEntries so the preload's
 // per-file diff matches the displayed rename-aware diff and annotations on removed
 // or context lines round-trip. No-op unless a git detector is wired and the review
 // is in unstaged working-tree mode (the only mode where new stays untracked).
-func (p *preloader) foldUntrackedRenames(untracked []string, known map[string]git.ChangeStatus) {
-	if p.untrackedRenamesFn == nil || p.ref != "" || p.staged {
+func (p *preloader) foldUntrackedRenames(untracked []string, r *diffRange) {
+	if p.untrackedRenamesFn == nil || r.ref != "" || p.staged {
 		return
 	}
 	renames, err := p.untrackedRenamesFn(untracked)
 	if err != nil {
-		p.warnf("warning: --annotations: detect untracked renames: %v\n", err)
+		p.warnf("detect untracked renames: %v\n", err)
 		return
 	}
-	for _, r := range renames {
-		known[r.Path] = git.FileRenamed
-		p.renames[r.Path] = r.OldPath
-		delete(known, r.OldPath)
+	for _, fe := range renames {
+		r.known[fe.Path] = git.FileRenamed
+		r.renames[fe.Path] = fe.OldPath
+		delete(r.known, fe.OldPath)
 	}
 }
 
@@ -224,8 +267,8 @@ func (p *preloader) foldUntrackedRenames(untracked []string, known map[string]gi
 // --cached when the request was unstaged, and FileUntracked entries are read
 // from disk as all-added lines. Renamed files carry OldPath so the diff is
 // rename-aware and its line keys match the displayed minimal diff.
-func (p *preloader) lookupLineSet(file string, status git.ChangeStatus) map[lineKey]struct{} {
-	if lines, ok := p.lineCache[file]; ok {
+func (p *preloader) lookupLineSet(r *diffRange, file string, status git.ChangeStatus) map[lineKey]struct{} {
+	if lines, ok := r.lineCache[file]; ok {
 		return lines
 	}
 	var (
@@ -240,24 +283,24 @@ func (p *preloader) lookupLineSet(file string, status git.ChangeStatus) map[line
 	default:
 		used = "diff"
 		fileStaged := p.staged
-		if !p.staged && p.ref == "" && status == git.FileAdded {
+		if !p.staged && r.ref == "" && status == git.FileAdded {
 			fileStaged = true
 		}
-		dl, err = p.source.FileDiff(git.FileDiffRequest{Ref: p.ref, Path: file, OldPath: p.renames[file], Staged: fileStaged})
+		dl, err = p.source.FileDiff(git.FileDiffRequest{Ref: r.ref, Path: file, OldPath: r.renames[file], Staged: fileStaged})
 	}
 	var lines map[lineKey]struct{}
 	if err != nil {
-		p.warnf("warning: --annotations: %s diff for %q: %v\n", used, file, err)
+		p.warnf("%s diff for %q: %v\n", used, file, err)
 		lines = map[lineKey]struct{}{}
 	} else {
 		lines = buildLineSet(dl)
 	}
-	p.lineCache[file] = lines
+	r.lineCache[file] = lines
 	return lines
 }
 
 func (p *preloader) warnf(format string, args ...any) {
-	_, _ = fmt.Fprintf(p.warnOut, format, args...)
+	_, _ = fmt.Fprintf(p.warnOut, "warning: "+cmp.Or(p.origin, "--annotations")+": "+format, args...)
 }
 
 // buildLineSet maps each renderable diff line to its (line-number, change-type)

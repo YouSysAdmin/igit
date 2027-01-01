@@ -1,18 +1,19 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
-	"slices"
 	"strconv"
 
 	"github.com/yousysadmin/igit/internal/annot"
 	"github.com/yousysadmin/igit/internal/forge"
 	"github.com/yousysadmin/igit/internal/git"
 	"github.com/yousysadmin/igit/internal/session"
+	"github.com/yousysadmin/igit/internal/textutil"
 	"github.com/yousysadmin/igit/internal/tui"
 )
 
@@ -23,21 +24,6 @@ const (
 	prSubcommandName = "pr"
 	mrSubcommandName = "mr"
 )
-
-// detectPRSubcommand turns "igit pr [ref]" into a pull-request session. As
-// with commit, the word is a subcommand only when it is the first positional
-// and was not forced positional with "--". the optional second positional is
-// what gh should resolve (number, URL or branch), empty meaning the request of
-// the checked-out branch.
-func detectPRSubcommand(opts options, args []string) options {
-	if (opts.Refs.Base != prSubcommandName && opts.Refs.Base != mrSubcommandName) || slices.Contains(args, "--") {
-		return opts
-	}
-	opts.prSubcommand = true
-	opts.prRef = opts.Refs.Against
-	opts.Refs.Base, opts.Refs.Against = "", ""
-	return opts
-}
 
 // validatePRFlags rejects review sources that make no sense for a pull
 // request, and request-only flags outside one.
@@ -62,11 +48,52 @@ const sinceReview = "review"
 // prSession is a resolved request, the client that posts the review and the
 // comments the request already carries.
 type prSession struct {
-	pr       forge.PullRequest
-	hub      forge.Client
-	notes    []tui.RemoteNote
-	root     string // the clone the request was resolved in
-	baseline string // what an incremental review starts from, empty for the full diff
+	pr    forge.PullRequest // ReviewBase is set for an incremental review
+	hub   forge.Client      // nil outside a pull-request session
+	notes []tui.RemoteNote
+}
+
+// reviewer posts the review, nil outside a pull-request session.
+func (s prSession) reviewer() tui.PRReviewer {
+	if s.hub == nil {
+		return nil
+	}
+
+	return prReviewer{pr: s.pr, hub: s.hub}
+}
+
+// baseline is what an incremental review starts from, abbreviated for display.
+func (s prSession) baseline() string { return textutil.ShortSHA(s.pr.ReviewBase) }
+
+// label is the header of the review, empty outside a pull-request session.
+func (s prSession) label() string {
+	switch {
+	case s.hub == nil:
+		return ""
+	case s.pr.ReviewBase != "":
+		return s.pr.Label() + " since " + s.baseline()
+	}
+
+	return s.pr.Label()
+}
+
+// startNote explains a range narrower than the request.
+func (s prSession) startNote() string {
+	if s.pr.ReviewBase == "" {
+		return ""
+	}
+
+	return fmt.Sprintf("showing %s since %s, the full request is igit pr %d", s.pr.Name(), s.baseline(), s.pr.Number)
+}
+
+// scope points the options at the request's range. The displayed range may be
+// narrower than the request's own diff, but annotations are anchored and saved
+// against the request either way.
+func (s prSession) scope(opts options) options {
+	opts.Refs.Base, opts.Refs.Against = cmp.Or(s.pr.ReviewBase, s.pr.MergeBase), s.pr.HeadSHA
+	opts.prFullRef = s.pr.Ref()
+
+	return opts
 }
 
 // pickFunc lets the user choose one of the open pull requests. it returns the
@@ -130,11 +157,11 @@ func prepareWithHub(ctx context.Context, hub forge.Client, root string, r prRequ
 	if perr := hub.Prepare(ctx, &pr); perr != nil {
 		return prSession{}, fmt.Errorf("%s: %w", noun, perr)
 	}
-	sess := prSession{pr: pr, hub: hub, root: root}
+	sess := prSession{pr: pr, hub: hub}
 	if r.since != "" {
 		// resolved before the program starts: a range git cannot read would
 		// otherwise surface as a load error painted into the diff pane
-		if sess.baseline, err = resolveBaseline(ctx, hub, pr, r, root); err != nil {
+		if sess.pr.ReviewBase, err = resolveBaseline(ctx, hub, pr, r, root); err != nil {
 			return prSession{}, err
 		}
 	}
@@ -165,8 +192,8 @@ func resolveBaseline(ctx context.Context, hub forge.Client, pr forge.PullRequest
 	}
 	if b.Commit == "" {
 		if hist := historyCommitFor(r.opts, root, pr); hist != "" {
-			// best effort: the history keeps a short hash, which cannot be
-			// fetched by object name and can be ambiguous in a large repo
+			// best effort: a draft keeps a short hash, which cannot be fetched
+			// by object name and can be ambiguous in a large repo
 			if hb, herr := hub.Since(ctx, pr, hist); herr == nil {
 				b = hb
 			}
@@ -186,33 +213,40 @@ func describeBaseline(b forge.Baseline, pr forge.PullRequest, warn io.Writer) st
 	case b.Commit == "":
 		return ""
 	case b.Commit == pr.HeadSHA:
-		warnf(warn, "the %s has not changed since %s", pr.Noun(), shortSHA(b.Commit))
+		warnf(warn, "the %s has not changed since %s", pr.Noun(), textutil.ShortSHA(b.Commit))
 	case b.Rewritten:
-		warnf(warn, "the branch was rewritten since %s, the range also carries what the rewrite brought in", shortSHA(b.Commit))
+		warnf(warn, "the branch was rewritten since %s, the range also carries what the rewrite brought in", textutil.ShortSHA(b.Commit))
 	case b.Merged:
-		warnf(warn, "the base branch was merged in since %s, the range also carries that", shortSHA(b.Commit))
+		warnf(warn, "the base branch was merged in since %s, the range also carries that", textutil.ShortSHA(b.Commit))
 	}
 	return b.Commit
 }
 
-// historyCommitFor is the head igit recorded for its last review of the
-// request, empty when the history has no entry for it.
+// historyCommitFor is the head igit last posted a review of the request on, or
+// the one its unposted draft was written against. Empty when it knows neither.
 func historyCommitFor(opts options, gitRoot string, pr forge.PullRequest) string {
 	svc := historyService(opts)
 	if svc == nil || gitRoot == "" {
 		return ""
 	}
+
 	params := session.Params{Path: gitRoot, GitRoot: gitRoot, PR: pr.Number, PRKind: pr.ScopeKind()}
+	if commit := svc.LastReviewed(params); commit != "" {
+		return commit
+	}
+
 	entries, err := svc.List(params)
 	if err != nil {
 		return ""
 	}
+
 	scope := session.ScopeName(params)
 	for _, e := range entries {
 		if e.Scope == scope {
 			return e.Commit
 		}
 	}
+
 	return ""
 }
 
@@ -302,10 +336,20 @@ func (r prReviewer) Plan(ctx context.Context, annots []annot.Annotation) (tui.PR
 
 func (r prReviewer) Submit(ctx context.Context, event tui.PREvent, annots []annot.Annotation) (tui.PRSubmission, error) {
 	sub, err := r.hub.Submit(ctx, r.pr, forge.Event(event), annots)
+	if partial, ok := errors.AsType[*forge.PartialError](err); ok {
+		landed := submission(partial.Submission, tui.PREvent(partial.Submission.Event))
+		err = &tui.PRPartialError{Submission: landed, Err: err}
+	}
+
 	if err != nil {
 		return tui.PRSubmission{}, fmt.Errorf("submit review: %w", err)
 	}
-	return tui.PRSubmission{URL: sub.URL, Event: event, Comments: sub.Comments, InBody: sub.InBody}, nil
+
+	return submission(sub, event), nil
+}
+
+func submission(sub forge.Submission, event tui.PREvent) tui.PRSubmission {
+	return tui.PRSubmission{URL: sub.URL, Event: event, Comments: sub.Comments, InBody: sub.InBody}
 }
 
 // prSubmissionNote is the line printed on stderr after a review was posted.
@@ -320,25 +364,10 @@ func prSubmissionNote(sub *tui.PRSubmission, noun string) string {
 	}
 	note := fmt.Sprintf("%s the %s", verb, noun)
 	if sub.Comments > 0 {
-		note += fmt.Sprintf(" with %d %s", sub.Comments, pluralComments(sub.Comments))
+		note += fmt.Sprintf(" with %d %s", sub.Comments, textutil.Plural(sub.Comments, "comment", "comments"))
 	}
 	if sub.InBody > 0 {
 		note += fmt.Sprintf(" (%d in the review body)", sub.InBody)
 	}
 	return note + ": " + sub.URL
-}
-
-func pluralComments(n int) string {
-	if n == 1 {
-		return "comment"
-	}
-	return "comments"
-}
-
-// shortSHA abbreviates a commit hash to the length git uses by default.
-func shortSHA(sha string) string {
-	if len(sha) <= 7 {
-		return sha
-	}
-	return sha[:7]
 }

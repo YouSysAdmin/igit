@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/yousysadmin/igit/internal/extcmd"
+	"github.com/yousysadmin/igit/internal/fsutil"
 	"github.com/yousysadmin/igit/internal/git"
 	"github.com/yousysadmin/igit/internal/gitops"
 	"github.com/yousysadmin/igit/internal/keymap"
@@ -16,19 +17,31 @@ import (
 // commitSubcommandName is the positional word that starts the TUI in commit mode.
 const commitSubcommandName = "commit"
 
-// detectCommitSubcommand turns "igit commit [OPTIONS]" into commit mode. go-flags
-// fills positional args before it considers subcommands, so the word arrives in
-// Refs.Base. it is treated as the subcommand only when it stands alone and was
-// not forced positional with "--" (which lets a ref named commit be reviewed).
-func detectCommitSubcommand(opts options, args []string) options {
-	if opts.Refs.Base != commitSubcommandName || opts.Refs.Against != "" {
-		return opts
-	}
+// detectSubcommand recognizes "igit commit", "igit update" and "igit pr [ref]".
+// go-flags fills positional args before it considers subcommands, so the word
+// arrives in Refs.Base. "--" forces it positional, which lets a ref of that name
+// be reviewed. commit and update count only when they stand alone, the second
+// positional of pr is the request to open: a number, URL or branch, empty for
+// the request of the checked-out branch.
+func detectSubcommand(opts options, args []string) options {
 	if slices.Contains(args, "--") {
 		return opts
 	}
-	opts.commitSubcommand = true
-	opts.Refs.Base = ""
+
+	word, rest := opts.Refs.Base, opts.Refs.Against
+	switch {
+	case word == prSubcommandName || word == mrSubcommandName:
+		opts.prSubcommand, opts.prRef = true, rest
+	case word == commitSubcommandName && rest == "":
+		opts.commitSubcommand = true
+	case word == updateSubcommandName && rest == "":
+		opts.updateSubcommand = true
+	default:
+		return opts
+	}
+
+	opts.Refs.Base, opts.Refs.Against = "", ""
+
 	return opts
 }
 
@@ -61,12 +74,12 @@ func commitUnavailableReason(opts options, isGit bool) string {
 // modeInputs carries what resolveModes needs to decide the start mode and
 // build the commit-mode configuration.
 type modeInputs struct {
-	opts    options
-	keymap  *keymap.Keymap
-	review  tui.ModelConfig // the review configuration, the commit diff pane reuses its dependencies
-	gitRoot string
-	workDir string // where igit was started, --only patterns are relative to it
-	isGit   bool
+	opts     options
+	keymap   *keymap.Keymap
+	review   tui.ModelConfig // the review configuration, the commit diff pane reuses its dependencies
+	gitRoot  string
+	startDir string // where igit was started, --only patterns are relative to it
+	isGit    bool
 	// inProgress is the unfinished merge, rebase or cherry-pick, read once by
 	// the composition root.
 	inProgress gitops.InProgress
@@ -105,7 +118,7 @@ func resolveModes(in modeInputs) modeSetup {
 			Keymap:         in.keymap,
 			Overlay:        overlay.NewManager(),
 			Editor:         extcmd.Editor{Dir: in.gitRoot},
-			FileFilter:     fileScope(in.opts, in.gitRoot, in.workDir),
+			FileFilter:     fileScope(in.opts, in.gitRoot, in.startDir),
 			RepoRoot:       in.gitRoot,
 			SideWidthRatio: in.opts.Display.TreeWidth,
 			NoSidePane:     in.opts.Display.NoTree,
@@ -147,12 +160,12 @@ func startModeFor(start tui.Mode, op gitops.InProgress) (tui.Mode, string) {
 // match a path exactly or as a "/"-delimited suffix, and are also tried after
 // resolving them against the start directory (so "./x.go" or an absolute path
 // works from a subdirectory). nil means no filtering.
-func fileScope(opts options, gitRoot, workDir string) func(string) bool {
+func fileScope(opts options, gitRoot, startDir string) func(string) bool {
 	if len(opts.Include) == 0 && len(opts.Exclude) == 0 && len(opts.Review.Only) == 0 {
 		return nil
 	}
 	prefixes := git.PathFilter(opts.Include, opts.Exclude)
-	only := onlyPatterns(opts.Review.Only, gitRoot, workDir)
+	only := onlyPatterns(opts.Review.Only, gitRoot, startDir)
 	return func(path string) bool {
 		if !prefixes(path) {
 			return false
@@ -171,28 +184,29 @@ func fileScope(opts options, gitRoot, workDir string) func(string) bool {
 
 // onlyPatterns normalizes --only values for repository-relative matching: each
 // pattern is kept as typed (minus a leading "./") and, when it can be resolved
-// against workDir inside gitRoot, also as that root-relative path.
-func onlyPatterns(only []string, gitRoot, workDir string) []string {
+// against startDir inside gitRoot, also as that root-relative path.
+func onlyPatterns(only []string, gitRoot, startDir string) []string {
 	out := make([]string, 0, 2*len(only))
 	for _, p := range only {
 		p = strings.TrimPrefix(filepath.ToSlash(p), "./")
 		if p == "" {
 			continue
 		}
+
 		out = append(out, p)
-		if gitRoot == "" {
+		if gitRoot == "" || (startDir == "" && !filepath.IsAbs(p)) {
 			continue
 		}
+
 		abs := p
 		if !filepath.IsAbs(abs) {
-			if workDir == "" {
-				continue
-			}
-			abs = filepath.Join(workDir, p)
+			abs = filepath.Join(startDir, p)
 		}
-		if rel, err := filepath.Rel(gitRoot, abs); err == nil && rel != p && !strings.HasPrefix(rel, "..") {
+
+		if rel, ok := fsutil.RelInside(gitRoot, abs); ok && rel != p {
 			out = append(out, filepath.ToSlash(rel))
 		}
 	}
+
 	return out
 }

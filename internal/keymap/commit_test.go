@@ -41,11 +41,11 @@ func TestDefaultCommit_everyBoundActionHasHelpEntry(t *testing.T) {
 }
 
 func TestIsValidAction_commitActions(t *testing.T) {
-	assert.True(t, IsValidAction(ActionStageToggle))
-	assert.True(t, IsValidAction(ActionPush))
-	assert.True(t, IsValidAction(ActionSaveAs))
-	assert.True(t, IsValidAction(ActionToggleMode))
-	assert.False(t, IsValidAction("stage_everything"))
+	assert.True(t, knownAction(ActionStageToggle))
+	assert.True(t, knownAction(ActionPush))
+	assert.True(t, knownAction(ActionSaveAs))
+	assert.True(t, knownAction(ActionToggleMode))
+	assert.False(t, knownAction("stage_everything"))
 }
 
 func TestDefaultCommit_sharesViewToggles(t *testing.T) {

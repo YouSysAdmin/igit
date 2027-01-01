@@ -9,6 +9,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/yousysadmin/igit/internal/annot"
+	"github.com/yousysadmin/igit/internal/forge"
 	"github.com/yousysadmin/igit/internal/git"
 	"github.com/yousysadmin/igit/internal/session"
 	"github.com/yousysadmin/igit/internal/tui"
@@ -20,7 +21,7 @@ import (
 // offered through pick and an empty history is an error. without it (a
 // pull-request session picking up its own draft) nothing happens. found
 // reports whether an entry was chosen. A saved commit that differs from HEAD
-// only warns: the preloader drops annotations the current diff cannot place.
+// only warns: annotations the current diff cannot place are not shown.
 func resumeReview(hist *session.Service, p session.Params, explicit bool, pick pickFunc, warn io.Writer) (session.Entry, bool, error) {
 	if hist == nil {
 		if explicit {
@@ -56,7 +57,7 @@ func resumeReview(hist *session.Service, p session.Params, explicit bool, pick p
 	if warn != nil {
 		_, _ = fmt.Fprintf(warn, "continuing the saved review of %s (%s)\n", entry.Scope, entry.Label())
 		if now := currentCommit(p); now != "" && entry.Commit != "" && now != entry.Commit {
-			_, _ = fmt.Fprintf(warn, "warning: it was saved at %s and the review is now at %s, annotations on changed lines are dropped\n", entry.Commit, now)
+			_, _ = fmt.Fprintf(warn, "warning: it was saved at %s and the review is now at %s, annotations on lines that are gone are not shown but stay saved\n", entry.Commit, now)
 		}
 	}
 	return entry, true, nil
@@ -98,32 +99,57 @@ type savedAnnotationsReq struct {
 	source             tui.DiffSource
 	gitRoot            string
 	workDir            string
-	pr                 int
-	prHead             string
-	prKind             string
+	request            forge.PullRequest
 	untrackedFn        func() ([]string, error)
 	untrackedRenamesFn func([]string) ([]git.FileEntry, error)
 	pick               pickFunc
 }
 
+// savedReview is what a session carries over from the history.
+type savedReview struct {
+	// restored means the session continues the saved entry of its own scope, so
+	// deleting every annotation clears that entry on exit.
+	restored bool
+
+	// unplaced are the annotations of that entry the current diff has no line
+	// for. They go back into the entry on exit, or one resume on a changed tree
+	// would lose them.
+	unplaced []annot.Annotation
+}
+
 // loadSavedAnnotations seeds the store before the TUI starts: from the file
 // --annotations names, or from the history when --resume was given or a
-// pull-request session has a saved draft. restored reports that the session
-// continues the saved entry of its scope, so deleting every annotation clears
-// that entry on exit.
-func loadSavedAnnotations(opts options, r savedAnnotationsReq) (restored bool, err error) {
+// pull-request session has a saved draft.
+func loadSavedAnnotations(opts options, r savedAnnotationsReq) (savedReview, error) {
+	p := &preloader{
+		store: r.store, source: r.source, ref: opts.scopeRef(), staged: opts.Review.Staged,
+		untrackedFn: r.untrackedFn, untrackedRenamesFn: r.untrackedRenamesFn, workDir: r.workDir, warnOut: os.Stderr,
+	}
+	if opts.prFullRef != "" {
+		p.viewRef = opts.ref()
+	}
+
 	if opts.Review.Annotations != "" {
-		return false, preloadAnnotations(opts.Review.Annotations, r.store, r.source, opts.scopeRef(), opts.Review.Staged, r.untrackedFn, r.untrackedRenamesFn, r.workDir, os.Stderr)
+		return savedReview{}, p.loadFile(opts.Review.Annotations)
 	}
-	if !opts.Review.Resume && r.pr == 0 {
-		return false, nil
+
+	if !opts.Review.Resume && r.request.Number == 0 {
+		return savedReview{}, nil
 	}
-	params := historyParams(histReq{opts: opts, gitRoot: r.gitRoot, workDir: r.workDir, pr: r.pr, prHead: r.prHead, prKind: r.prKind})
+
+	params := historyParams(histReq{opts: opts, gitRoot: r.gitRoot, workDir: r.workDir, request: r.request})
 	entry, found, err := resumeReview(historyService(opts), params, opts.Review.Resume, r.pick, os.Stderr)
 	if err != nil || !found {
-		return false, err
+		return savedReview{}, err
 	}
-	return true, preloadRecords(entry.Records, r.store, r.source, opts.scopeRef(), opts.Review.Staged, r.untrackedFn, r.untrackedRenamesFn, r.workDir, os.Stderr)
+
+	p.origin, p.fate = entry.File, "not shown but kept in the saved review"
+	unplaced, err := p.load(entry.Records)
+	if err != nil || entry.Scope != session.ScopeName(params) {
+		return savedReview{}, err // the entry of another scope is only read, it keeps what it has
+	}
+
+	return savedReview{restored: true, unplaced: unplaced}, nil
 }
 
 // terminalPicker returns a pickFunc factory: each call runs tui.PickList as

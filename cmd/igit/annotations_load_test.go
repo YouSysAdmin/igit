@@ -40,7 +40,7 @@ func TestParseArgs_AnnotationsDefaultEmpty(t *testing.T) {
 func TestPreloadAnnotations_FileNotFound(t *testing.T) {
 	store := annot.NewStore()
 	r := &mocks.DiffSourceMock{}
-	err := preloadAnnotations(filepath.Join(t.TempDir(), "missing.md"), store, r, "", false, nil, nil, "", &bytes.Buffer{})
+	err := (&preloader{store: store, source: r, warnOut: &bytes.Buffer{}}).loadFile(filepath.Join(t.TempDir(), "missing.md"))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "open annotations file")
 	assert.Equal(t, 0, store.Count())
@@ -52,7 +52,7 @@ func TestPreloadAnnotations_ParseError(t *testing.T) {
 	r := &mocks.DiffSourceMock{
 		ChangedFilesFunc: func(string, bool) ([]git.FileEntry, error) { return nil, nil },
 	}
-	err := preloadAnnotations(path, store, r, "", false, nil, nil, "", &bytes.Buffer{})
+	err := (&preloader{store: store, source: r, warnOut: &bytes.Buffer{}}).loadFile(path)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "parse annotations")
 }
@@ -63,7 +63,7 @@ func TestPreloadAnnotations_ChangedFilesError(t *testing.T) {
 	r := &mocks.DiffSourceMock{
 		ChangedFilesFunc: func(string, bool) ([]git.FileEntry, error) { return nil, errors.New("boom") },
 	}
-	err := preloadAnnotations(path, store, r, "", false, nil, nil, "", &bytes.Buffer{})
+	err := (&preloader{store: store, source: r, warnOut: &bytes.Buffer{}}).loadFile(path)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "resolve diff")
 }
@@ -91,7 +91,7 @@ func TestPreloadAnnotations_DropsOrphans(t *testing.T) {
 		},
 	}
 	warn := &bytes.Buffer{}
-	require.NoError(t, preloadAnnotations(path, store, r, "", false, nil, nil, "", warn))
+	require.NoError(t, (&preloader{store: store, source: r, warnOut: warn}).loadFile(path))
 
 	assert.Equal(t, 2, store.Count())
 	all := store.All()
@@ -117,7 +117,7 @@ func TestPreloadAnnotations_RemovedLineMatchesOldNum(t *testing.T) {
 			}, nil
 		},
 	}
-	require.NoError(t, preloadAnnotations(path, store, r, "", false, nil, nil, "", &bytes.Buffer{}))
+	require.NoError(t, (&preloader{store: store, source: r, warnOut: &bytes.Buffer{}}).loadFile(path))
 	assert.Equal(t, 1, store.Count())
 	assert.True(t, store.Has("a.go", 4, "-"))
 }
@@ -135,7 +135,7 @@ func TestPreloadAnnotations_ContextMatchesNewNum(t *testing.T) {
 			}, nil
 		},
 	}
-	require.NoError(t, preloadAnnotations(path, store, r, "", false, nil, nil, "", &bytes.Buffer{}))
+	require.NoError(t, (&preloader{store: store, source: r, warnOut: &bytes.Buffer{}}).loadFile(path))
 	assert.True(t, store.Has("a.go", 7, " "))
 }
 
@@ -150,7 +150,7 @@ func TestPreloadAnnotations_DuplicateLastWriteWins(t *testing.T) {
 			return []git.DiffLine{{NewNum: 5, ChangeType: git.ChangeAdd}}, nil
 		},
 	}
-	require.NoError(t, preloadAnnotations(path, store, r, "", false, nil, nil, "", &bytes.Buffer{}))
+	require.NoError(t, (&preloader{store: store, source: r, warnOut: &bytes.Buffer{}}).loadFile(path))
 	assert.Equal(t, 1, store.Count())
 	got := store.Get("a.go")
 	require.Len(t, got, 1)
@@ -181,7 +181,7 @@ func TestPreloadAnnotations_StagedOnlyAddedFile(t *testing.T) {
 		},
 	}
 	warn := &bytes.Buffer{}
-	require.NoError(t, preloadAnnotations(path, store, r, "", false, nil, nil, "", warn))
+	require.NoError(t, (&preloader{store: store, source: r, warnOut: warn}).loadFile(path))
 	assert.Equal(t, 2, store.Count(), "warnings: %s", warn.String())
 	assert.True(t, store.Has("new.go", 2, "+"))
 }
@@ -207,7 +207,7 @@ func TestPreloadAnnotations_UntrackedFile(t *testing.T) {
 	untracked := func() ([]string, error) { return []string{"new.go"}, nil }
 
 	warn := &bytes.Buffer{}
-	require.NoError(t, preloadAnnotations(path, store, r, "", false, untracked, nil, dir, warn))
+	require.NoError(t, (&preloader{store: store, source: r, untrackedFn: untracked, workDir: dir, warnOut: warn}).loadFile(path))
 
 	assert.Equal(t, 2, store.Count(), "warnings: %s", warn.String())
 	assert.True(t, store.Has("new.go", 0, ""), "file-level annotation must round-trip")
@@ -237,7 +237,7 @@ func TestPreloadAnnotations_RenamedFileUsesRenameAwareDiff(t *testing.T) {
 		},
 	}
 	warn := &bytes.Buffer{}
-	require.NoError(t, preloadAnnotations(path, store, r, "", false, nil, nil, "", warn))
+	require.NoError(t, (&preloader{store: store, source: r, warnOut: warn}).loadFile(path))
 
 	assert.Equal(t, "old.go", gotReq.OldPath, "FileDiff must receive the rename origin")
 	assert.Equal(t, "new.go", gotReq.Path)
@@ -273,7 +273,7 @@ func TestPreloadAnnotations_UntrackedRenameUsesRenameAwareDiff(t *testing.T) {
 		return []git.FileEntry{{Path: "new.go", OldPath: "old.go", Status: git.FileRenamed}}, nil
 	}
 	warn := &bytes.Buffer{}
-	require.NoError(t, preloadAnnotations(path, store, r, "", false, untracked, untrackedRenames, "", warn))
+	require.NoError(t, (&preloader{store: store, source: r, untrackedFn: untracked, untrackedRenamesFn: untrackedRenames, warnOut: warn}).loadFile(path))
 
 	assert.Equal(t, "old.go", gotReq.OldPath, "FileDiff must receive the rename origin")
 	assert.Equal(t, "new.go", gotReq.Path)
@@ -295,7 +295,7 @@ func TestPreloadAnnotations_NonRenameHasEmptyOldPath(t *testing.T) {
 			return []git.DiffLine{{NewNum: 5, ChangeType: git.ChangeAdd}}, nil
 		},
 	}
-	require.NoError(t, preloadAnnotations(path, store, r, "", false, nil, nil, "", &bytes.Buffer{}))
+	require.NoError(t, (&preloader{store: store, source: r, warnOut: &bytes.Buffer{}}).loadFile(path))
 	assert.Empty(t, gotReq.OldPath, "non-rename entries carry no rename origin")
 	assert.True(t, store.Has("a.go", 5, "+"))
 }
@@ -311,7 +311,7 @@ func TestPreloadAnnotations_UntrackedListError(t *testing.T) {
 	untracked := func() ([]string, error) { return nil, errors.New("git boom") }
 
 	warn := &bytes.Buffer{}
-	require.NoError(t, preloadAnnotations(path, store, r, "", false, untracked, nil, "", warn))
+	require.NoError(t, (&preloader{store: store, source: r, untrackedFn: untracked, warnOut: warn}).loadFile(path))
 	assert.Equal(t, 1, store.Count(), "tracked annotations survive when untracked listing fails")
 	assert.Contains(t, warn.String(), "list untracked files")
 }
@@ -326,7 +326,7 @@ func TestPreloadAnnotations_RejectsNonRegularFile(t *testing.T) {
 
 	store := annot.NewStore()
 	r := &mocks.DiffSourceMock{}
-	err := preloadAnnotations(fifo, store, r, "", false, nil, nil, "", &bytes.Buffer{})
+	err := (&preloader{store: store, source: r, warnOut: &bytes.Buffer{}}).loadFile(fifo)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "not a regular file")
 }
@@ -339,7 +339,7 @@ func TestPreloadAnnotations_RejectsOversizeFile(t *testing.T) {
 
 	store := annot.NewStore()
 	r := &mocks.DiffSourceMock{}
-	err := preloadAnnotations(path, store, r, "", false, nil, nil, "", &bytes.Buffer{})
+	err := (&preloader{store: store, source: r, warnOut: &bytes.Buffer{}}).loadFile(path)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "exceeds")
 }
@@ -359,7 +359,7 @@ func TestPreloadAnnotations_SanitizesCommentText(t *testing.T) {
 			return []git.DiffLine{{NewNum: 5, ChangeType: git.ChangeAdd}}, nil
 		},
 	}
-	require.NoError(t, preloadAnnotations(path, store, r, "", false, nil, nil, "", &bytes.Buffer{}))
+	require.NoError(t, (&preloader{store: store, source: r, warnOut: &bytes.Buffer{}}).loadFile(path))
 	got := store.Get("a.go")
 	require.Len(t, got, 1)
 	assert.NotContains(t, got[0].Comment, "\x1b")
@@ -374,6 +374,79 @@ func TestPreloadAnnotations_EmptyFile(t *testing.T) {
 	r := &mocks.DiffSourceMock{
 		ChangedFilesFunc: func(string, bool) ([]git.FileEntry, error) { return nil, nil },
 	}
-	require.NoError(t, preloadAnnotations(path, store, r, "", false, nil, nil, "", &bytes.Buffer{}))
+	require.NoError(t, (&preloader{store: store, source: r, warnOut: &bytes.Buffer{}}).loadFile(path))
 	assert.Equal(t, 0, store.Count())
+}
+
+func TestPreloader_returnsWhatItCannotPlace(t *testing.T) {
+	store := annot.NewStore()
+	source := &mocks.DiffSourceMock{
+		ChangedFilesFunc: func(string, bool) ([]git.FileEntry, error) {
+			return []git.FileEntry{{Path: "a.go"}, {Path: "broken.go"}}, nil
+		},
+		FileDiffFunc: func(req git.FileDiffRequest) ([]git.DiffLine, error) {
+			if req.Path == "broken.go" {
+				return nil, errors.New("boom")
+			}
+
+			return []git.DiffLine{{NewNum: 5, ChangeType: git.ChangeAdd}}, nil
+		},
+	}
+	gone := annot.Annotation{File: "gone.go", Line: 1, Type: "+", Comment: "a"}
+	moved := annot.Annotation{File: "a.go", Line: 9, Type: "+", Comment: "b"}
+	unread := annot.Annotation{File: "broken.go", Line: 1, Type: "+", Comment: "c"}
+	here := annot.Annotation{File: "a.go", Line: 5, Type: "+", Comment: "d"}
+
+	var warn bytes.Buffer
+	p := &preloader{store: store, source: source, warnOut: &warn, origin: "/h/worktree.md", fate: "kept"}
+	unplaced, err := p.load([]annot.Annotation{gone, moved, unread, here})
+	require.NoError(t, err)
+	assert.Equal(t, []annot.Annotation{gone, moved, unread}, unplaced)
+	assert.Equal(t, []annot.Annotation{here}, store.Get("a.go"))
+	assert.Contains(t, warn.String(), `warning: /h/worktree.md: file "gone.go" not in diff, kept`)
+}
+
+func TestPreloader_incrementalRequestRange(t *testing.T) {
+	// line 2 was added before the last review: context since then, added in the
+	// whole request. Line 3 is new either way.
+	source := &mocks.DiffSourceMock{
+		ChangedFilesFunc: func(string, bool) ([]git.FileEntry, error) { return []git.FileEntry{{Path: "a.go"}}, nil },
+		FileDiffFunc: func(req git.FileDiffRequest) ([]git.DiffLine, error) {
+			if req.Ref == "since..head" {
+				return []git.DiffLine{
+					{OldNum: 2, NewNum: 2, ChangeType: git.ChangeContext}, {NewNum: 3, ChangeType: git.ChangeAdd},
+					{OldNum: 7, ChangeType: git.ChangeRemove},
+				}, nil
+			}
+
+			return []git.DiffLine{{NewNum: 2, ChangeType: git.ChangeAdd}, {NewNum: 3, ChangeType: git.ChangeAdd}, {NewNum: 40, ChangeType: git.ChangeAdd}}, nil
+		},
+	}
+	tests := []struct {
+		name, view string
+		line       int
+		kind, want string // want empty means not placed
+	}{
+		{name: "incremental note in the full view", view: "base..head", line: 2, kind: " ", want: "+"},
+		{name: "full note in the incremental view", view: "since..head", line: 2, kind: "+", want: " "},
+		{name: "incremental note stays incremental", view: "since..head", line: 2, kind: " ", want: " "},
+		{name: "removed since the last review", view: "since..head", line: 7, kind: "-", want: "-"},
+		{name: "outside the incremental view", view: "since..head", line: 40, kind: "+", want: "+"},
+		{name: "nowhere", view: "since..head", line: 99, kind: "+"},
+		{name: "not a request", line: 2, kind: " "},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			store := annot.NewStore()
+			p := &preloader{store: store, source: source, ref: "base..head", viewRef: tt.view, warnOut: &bytes.Buffer{}}
+			unplaced, err := p.load([]annot.Annotation{{File: "a.go", Line: tt.line, Type: tt.kind, Comment: "x"}})
+			require.NoError(t, err)
+			if tt.want == "" {
+				assert.Len(t, unplaced, 1)
+				return
+			}
+
+			assert.True(t, store.Has("a.go", tt.line, tt.want))
+		})
+	}
 }

@@ -18,6 +18,28 @@ tools do. A value written in `~/.config/igit/config` therefore wins over an
 exported `IGIT_*` variable, and only a flag on the command line overrides it.
 Comment the key out in the config file when you want the environment to decide.
 
+A variable that is set but empty counts as unset for numbers, switches, lists
+and options with a fixed set of values. For a plain text option empty is a
+value: `IGIT_COLOR_CURSOR_BG=` turns that color off.
+
+`staged = true` in the config file, or `IGIT_STAGED`, applies to reviews of the
+working tree. A pull request and a comparison of two refs ignore it. Only
+`--staged` on the command line is an error there.
+
+## Mistakes in the config file
+
+A line igit cannot use (an unknown key or section, a value of the wrong kind)
+is skipped with a warning that names the file, the line and the key. Everything
+else in the file still applies:
+
+```
+warning: config /home/me/.config/igit/config:7: "tab-width" ignored: ...
+```
+
+The default file is optional. A file named with `--config` or `IGIT_CONFIG` that
+cannot be read is reported, and the session starts with the defaults. When a
+flag that takes a path is given twice, the last one counts.
+
 ## Files
 
 | path                         | holds                                               | override with                       |

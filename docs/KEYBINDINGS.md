@@ -324,19 +324,26 @@ map commit:<key> <action>
 unmap commit:<key>
 ```
 
-Blank lines and `#` comments are ignored, an unknown action name is reported as
-a warning and skipped, and the last mapping of a key wins. Defaults stay in
+Blank lines and `#` comments are ignored. An unknown action, or one the mode
+does not have, is reported as a warning and skipped. The last mapping of a key
+wins. Defaults stay in
 place for everything the file does not mention, so `unmap` is how you free a
 key without rebinding it.
 
-Chords are written `leader>second`, for example `map g>g home`. A key that
-leads a chord cannot also be bound on its own.
+Chords are written `leader>second`, for example `map ctrl+x>g home`. The leader
+has to be a `ctrl+` or `alt+` combination, and a key that leads a chord cannot
+also be bound on its own.
 
 Key names follow what the terminal reports: `ctrl+e`, `alt+g`, `pgdown`, `esc`,
 `space`, `enter`, `left`. A few friendlier spellings are accepted and rewritten
 to the canonical name: `return`, `escape`, `pageup`, `page_up`, `pagedown`,
-`page_down`, `ctrl+enter` and `meta+enter`. Case matters for single characters,
-`j` and `J` are different keys.
+`page_down`, and `meta+` for `alt+`. Key names ignore case, `PgDown` is
+`pgdown`, but single characters do not: `j` and `J` are different keys.
+Terminals send `ctrl+enter` as plain `enter`, so igit cannot bind it and warns
+when the file tries.
+
+Letters are matched by their position on a Latin layout, alone or with `alt`,
+so the bindings work while a Cyrillic layout is active.
 
 `igit --dump-keys` writes the current set in exactly this format, so it is the
 quickest way to start a custom file:

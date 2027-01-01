@@ -184,13 +184,18 @@ func TestParse_UnescapedHashInBodyToleratedAfterHeader(t *testing.T) {
 	assert.Equal(t, "body before\n## not actually a header\nbody after", got[0].Comment)
 }
 
-func TestStore_Load_RoundTrip(t *testing.T) {
+func TestParse_RoundTripsFormatOutput(t *testing.T) {
 	src := NewStore()
 	src.Add(Annotation{File: "a.go", Line: 0, Type: "", Comment: "file note"})
 	src.Add(Annotation{File: "a.go", Line: 5, Type: "+", Comment: "line note"})
 
 	dst := NewStore()
-	require.NoError(t, dst.Load(strings.NewReader(src.FormatOutput())))
+	records, err := Parse(strings.NewReader(src.FormatOutput()))
+	require.NoError(t, err)
+	for _, a := range records {
+		dst.Add(a)
+	}
+
 	assert.Equal(t, src.FormatOutput(), dst.FormatOutput())
 }
 

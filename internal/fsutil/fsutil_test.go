@@ -99,6 +99,7 @@ func TestAtomicWriteFile(t *testing.T) {
 		require.NoError(t, os.WriteFile(tmp, nil, 0o600))
 		f := &tempFileMock{
 			WriteFunc: func(p []byte) (int, error) { return len(p), nil },
+			SyncFunc:  func() error { return nil },
 			CloseFunc: func() error { return errors.New("io error") },
 		}
 		err := commitTemp(f, tmp, filepath.Join(dir, "target.txt"), []byte("data"))
@@ -106,6 +107,56 @@ func TestAtomicWriteFile(t *testing.T) {
 		assert.Contains(t, err.Error(), "closing temp file")
 		assert.NoFileExists(t, tmp)
 		assert.NoFileExists(t, filepath.Join(dir, "target.txt"))
+	})
+
+	t.Run("removes temp file when flush fails", func(t *testing.T) {
+		dir := t.TempDir()
+		tmp := filepath.Join(dir, "target.txt.tmp-1")
+		require.NoError(t, os.WriteFile(tmp, nil, 0o600))
+		f := &tempFileMock{
+			WriteFunc: func(p []byte) (int, error) { return len(p), nil },
+			SyncFunc:  func() error { return errors.New("io error") },
+			CloseFunc: func() error { return nil },
+		}
+		err := commitTemp(f, tmp, filepath.Join(dir, "target.txt"), []byte("data"))
+		require.ErrorContains(t, err, "flushing temp file")
+		assert.Len(t, f.CloseCalls(), 1)
+		assert.NoFileExists(t, tmp)
+		assert.NoFileExists(t, filepath.Join(dir, "target.txt"))
+	})
+
+	t.Run("keeps the mode of an existing file", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "config")
+		require.NoError(t, os.WriteFile(path, []byte("old"), 0o600))
+		require.NoError(t, os.Chmod(path, 0o644)) //nolint:gosec // the mode under test
+		require.NoError(t, AtomicWriteFile(path, []byte("new")))
+		info, err := os.Stat(path)
+		require.NoError(t, err)
+		assert.Equal(t, os.FileMode(0o644), info.Mode().Perm())
+	})
+
+	t.Run("writes through symlinks", func(t *testing.T) {
+		dir := t.TempDir()
+		require.NoError(t, os.Mkdir(filepath.Join(dir, "dotfiles"), 0o750))
+		for _, name := range []string{"existing", "missing"} {
+			target := filepath.Join(dir, "dotfiles", name)
+			if name == "existing" {
+				require.NoError(t, os.WriteFile(target, []byte("old"), 0o600))
+			}
+
+			link := filepath.Join(dir, name)
+			require.NoError(t, os.Symlink(filepath.Join("dotfiles", name), link))
+			require.NoError(t, AtomicWriteFile(link, []byte("new")))
+			assert.Equal(t, "new", readFile(t, target), name)
+
+			info, err := os.Lstat(link)
+			require.NoError(t, err)
+			assert.Equal(t, os.ModeSymlink, info.Mode().Type(), name)
+		}
+	})
+
+	t.Run("writes to a device", func(t *testing.T) {
+		require.NoError(t, AtomicWriteFile(os.DevNull, []byte("data")))
 	})
 
 	t.Run("fails when directory becomes read-only before write", func(t *testing.T) {
@@ -168,4 +219,28 @@ func TestRelInside(t *testing.T) {
 func TestConfigPath(t *testing.T) {
 	t.Setenv("HOME", "/home/someone")
 	assert.Equal(t, "/home/someone/.config/igit/themes", ConfigPath("themes"))
+}
+
+func TestSaveFile(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	require.NoError(t, SaveFile("~/new/dir/a.md", []byte("x")))
+	assert.FileExists(t, filepath.Join(home, "new", "dir", "a.md"))
+
+	require.NoError(t, os.WriteFile(filepath.Join(home, "file"), nil, 0o600))
+	require.ErrorContains(t, SaveFile("~/file/a.md", nil), "create directory")
+}
+
+func TestIsStream(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "log")
+	require.NoError(t, os.WriteFile(path, []byte("earlier\n"), 0o600))
+	info, err := os.Stat(path)
+	require.NoError(t, err)
+	assert.False(t, isStream(path, info))
+	assert.True(t, isStream("/dev/stdout", info), "stdout appended to a file is not replaced")
+
+	require.NoError(t, writeStream(path, []byte("new\n")))
+	data, err := os.ReadFile(path) //nolint:gosec // test file in a temp dir
+	require.NoError(t, err)
+	assert.Equal(t, "earlier\nnew\n", string(data))
 }

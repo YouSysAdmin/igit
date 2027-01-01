@@ -43,11 +43,29 @@ func LoadSet(path string) (*Set, error) {
 		set.forMode(u.mode).Unbind(u.key)
 	}
 	for _, m := range maps {
-		set.forMode(m.mode).Bind(m.key, m.action)
+		km := set.forMode(m.mode)
+		if !km.offers(m.action) {
+			warnWrongMode(m)
+			continue
+		}
+
+		km.Bind(m.key, m.action)
 	}
+
 	set.Review.resolveConflicts()
 	set.Commit.resolveConflicts()
 	return set, nil
+}
+
+// warnWrongMode reports a binding to an action its mode does not have. Bound
+// anyway it would take the key away from a working default and do nothing.
+func warnWrongMode(m mapEntry) {
+	mode, hint := "review mode", "write the key as "+modeCommit+":"+DisplayKey(m.key)
+	if m.mode == modeCommit {
+		mode, hint = "commit mode", "drop the "+modeCommit+": prefix"
+	}
+
+	log.Printf("[WARN] keybindings: %s has no action %q, %s, skipping", mode, m.action, hint)
 }
 
 // LoadSetOrDefault loads both keymaps from path if the file exists, otherwise

@@ -75,7 +75,7 @@ func TestSave_StdinMode(t *testing.T) {
 	entries, err := os.ReadDir(histDir)
 	require.NoError(t, err)
 	require.Len(t, entries, 1)
-	assert.Equal(t, "stdin", entries[0].Name())
+	assert.Equal(t, "stdin-"+shortHash("stdin"), entries[0].Name())
 }
 
 func TestSave_EmptyAnnotations(t *testing.T) {
@@ -124,51 +124,27 @@ func TestSave_StagedFlag(t *testing.T) {
 	assert.Contains(t, entries[0], "diff --git")
 }
 
-func TestHistoryDir_Default(t *testing.T) {
-	home, err := os.UserHomeDir()
-	require.NoError(t, err)
-
-	svc := New("")
-	p := Params{Path: "/Users/joe/myrepo"}
-	got := svc.historyDir(p)
-	assert.Equal(t, filepath.Join(home, ".config", "igit", "history", "myrepo"), got)
-}
-
-func TestHistoryDir_CustomDir(t *testing.T) {
-	svc := New("/tmp/hist")
-	p := Params{Path: "/Users/joe/myrepo"}
-	got := svc.historyDir(p)
-	assert.Equal(t, "/tmp/hist/myrepo", got)
-}
-
-func TestHistoryDir_StdinPath(t *testing.T) {
-	svc := New("/tmp/hist")
-	p := Params{Path: "stdin"}
-	got := svc.historyDir(p)
-	assert.Equal(t, "/tmp/hist/stdin", got)
-}
-
-func TestHistoryDir_SubDirOverride(t *testing.T) {
-	// non-git single-file mode: Path is the full file path, SubDir overrides the directory name
-	svc := New("/tmp/hist")
-	p := Params{Path: "/tmp/note.md", SubDir: "tmp"}
-	got := svc.historyDir(p)
-	assert.Equal(t, "/tmp/hist/tmp", got)
-}
-
-func TestHistoryDir_SubDirTakesPrecedence(t *testing.T) {
-	// SubDir should take precedence over deriving from Path
-	svc := New("/tmp/hist")
-	p := Params{Path: "/home/user/docs/readme.md", SubDir: "docs"}
-	got := svc.historyDir(p)
-	assert.Equal(t, "/tmp/hist/docs", got)
-}
-
-func TestHistoryDir_EmptyPath(t *testing.T) {
-	svc := New("/tmp/hist")
-	p := Params{Path: ""}
-	got := svc.historyDir(p)
-	assert.Equal(t, "/tmp/hist/unknown", got)
+func TestHistoryDir(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	tests := []struct {
+		name string
+		base string
+		p    Params
+		want string
+	}{
+		{name: "default base", p: Params{Path: "/u/joe/myrepo"}, want: home + "/.config/igit/history/myrepo-" + shortHash("/u/joe/myrepo")},
+		{name: "custom base", base: "/tmp/hist", p: Params{Path: "/u/joe/myrepo"}, want: "/tmp/hist/myrepo-" + shortHash("/u/joe/myrepo")},
+		{name: "same name elsewhere", base: "/tmp/hist", p: Params{Path: "/work/myrepo"}, want: "/tmp/hist/myrepo-" + shortHash("/work/myrepo")},
+		{name: "home in the base", base: "~/hist", p: Params{Path: "/r"}, want: home + "/hist/r-" + shortHash("/r")},
+		{name: "single file outside a repository", base: "/tmp/hist", p: Params{Path: "/d/docs/readme.md", SubDir: "docs"}, want: "/tmp/hist/docs-" + shortHash("/d/docs/readme.md")},
+		{name: "no path", base: "/tmp/hist", want: "/tmp/hist/unknown"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, New(tt.base).historyDir(tt.p))
+		})
+	}
 }
 
 func TestSave_NonGitSingleFile(t *testing.T) {
@@ -192,7 +168,7 @@ func TestSave_NonGitSingleFile(t *testing.T) {
 	subdirs, err := os.ReadDir(histDir)
 	require.NoError(t, err)
 	require.Len(t, subdirs, 1)
-	assert.Equal(t, "tmp", subdirs[0].Name(), "subdir should be parent directory name")
+	assert.Equal(t, "tmp-"+shortHash(p.Path), subdirs[0].Name(), "subdir should carry the parent directory name")
 }
 
 func TestSave_DiffOnlyAnnotatedFiles(t *testing.T) {
@@ -235,14 +211,14 @@ func TestSave_FileLocationAndFormat(t *testing.T) {
 	}
 	New(histDir).Save(p)
 
-	// verify subdir is repo basename
+	// verify subdir is the repo basename and the hash of its path
 	subdirs, err := os.ReadDir(histDir)
 	require.NoError(t, err)
 	require.Len(t, subdirs, 1)
-	assert.Equal(t, "myproject", subdirs[0].Name())
+	assert.Equal(t, "myproject-"+shortHash(p.Path), subdirs[0].Name())
 
 	// one file per review scope: a working-tree review is "worktree.md"
-	files, err := os.ReadDir(filepath.Join(histDir, "myproject"))
+	files, err := os.ReadDir(filepath.Join(histDir, subdirs[0].Name()))
 	require.NoError(t, err)
 	require.Len(t, files, 1)
 	assert.Equal(t, "worktree.md", files[0].Name())
@@ -298,66 +274,20 @@ func TestSave_NoHistoryOnEmptyAnnotations(t *testing.T) {
 	assert.Empty(t, entries, "no history files should be created for empty annotations")
 }
 
-func TestGitDiff_NoGitRoot(t *testing.T) {
-	svc := New("")
-	p := Params{AnnotatedFiles: []string{"file.go"}}
-	assert.Empty(t, svc.gitDiff(p))
+func TestGitDiff_nothingToDiff(t *testing.T) {
+	assert.Empty(t, gitDiff(Params{AnnotatedFiles: []string{"file.go"}}), "no repository")
+	assert.Empty(t, gitDiff(Params{GitRoot: "/tmp"}), "no files")
+	assert.Empty(t, gitDiff(Params{GitRoot: "/tmp", AnnotatedFiles: []string{"../x"}}), "no files inside")
 }
 
-func TestGitDiff_NoFiles(t *testing.T) {
-	svc := New("")
-	p := Params{GitRoot: "/tmp"}
-	assert.Empty(t, svc.gitDiff(p))
-}
+func TestHeadCommit(t *testing.T) {
+	assert.Empty(t, HeadCommit(""))
+	assert.Empty(t, HeadCommit("/nonexistent"))
+	assert.Empty(t, HeadCommit(t.TempDir()), "not a repository")
 
-func TestGitCommitHash_NoGitRoot(t *testing.T) {
-	svc := New("")
-	assert.Empty(t, svc.gitCommitHash(""))
-}
-
-func TestGitCommitHash_InvalidDir(t *testing.T) {
-	svc := New("")
-	assert.Empty(t, svc.gitCommitHash("/nonexistent"))
-}
-
-func TestGitCommitHash_ValidRepo(t *testing.T) {
-	svc := New("")
 	gitRoot := t.TempDir()
 	setupGitRepo(t, gitRoot)
-	hash := svc.gitCommitHash(gitRoot)
-	assert.NotEmpty(t, hash)
-	assert.Regexp(t, `^[0-9a-f]+$`, hash) // valid hex short hash
-	assert.LessOrEqual(t, len(hash), 40)  // at most full SHA
-}
-
-func TestFilterRepoFiles(t *testing.T) {
-	svc := New("")
-	tests := []struct {
-		name     string
-		gitRoot  string
-		files    []string
-		expected []string
-	}{
-		{name: "relative files inside repo", gitRoot: "/repo", files: []string{"main.go", "pkg/util.go"}, expected: []string{"main.go", "pkg/util.go"}},
-		{name: "absolute path outside repo", gitRoot: "/repo", files: []string{"main.go", "/tmp/note.md"}, expected: []string{"main.go"}},
-		{name: "all outside repo", gitRoot: "/repo", files: []string{"/tmp/a.md", "/other/b.md"}, expected: []string{}},
-		{name: "absolute path inside repo", gitRoot: "/repo", files: []string{"/repo/main.go"}, expected: []string{"main.go"}},
-		{name: "absolute path nested", gitRoot: "/repo", files: []string{"/repo/pkg/util.go"}, expected: []string{"pkg/util.go"}},
-		{name: "dotdot resolves inside repo", gitRoot: "/repo", files: []string{"sub/../main.go"}, expected: []string{"main.go"}},
-		{name: "empty list", gitRoot: "/repo", files: []string{}, expected: []string{}},
-		{name: "dotdot path outside", gitRoot: "/repo", files: []string{"../outside.go"}, expected: []string{}},
-		{name: "dotdot-prefixed filename inside repo", gitRoot: "/repo", files: []string{"/repo/..foo"}, expected: []string{"..foo"}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := svc.filterRepoFiles(tt.gitRoot, tt.files)
-			if len(tt.expected) == 0 {
-				assert.Empty(t, got)
-			} else {
-				assert.Equal(t, tt.expected, got)
-			}
-		})
-	}
+	assert.Regexp(t, `^[0-9a-f]{4,40}$`, HeadCommit(gitRoot))
 }
 
 func TestSave_ExternalFilesFilteredFromDiff(t *testing.T) {
@@ -410,10 +340,10 @@ func TestSave_FilenameIsTheScope(t *testing.T) {
 	histDir := t.TempDir()
 	New(histDir).Save(Params{Annotations: "## file.go:1 (+)\nnote\n", Path: "/myrepo", Ref: "origin/main..topic"})
 
-	files, err := os.ReadDir(filepath.Join(histDir, "myrepo"))
+	files, err := os.ReadDir(New(histDir).historyDir(Params{Path: "/myrepo"}))
 	require.NoError(t, err)
 	require.Len(t, files, 1)
-	assert.Equal(t, "ref-origin_main..topic.md", files[0].Name())
+	assert.Equal(t, "ref-origin_main..topic-"+shortHash("origin/main..topic")+".md", files[0].Name())
 }
 
 func TestSave_FileModeAndCompleteContent(t *testing.T) {
@@ -422,11 +352,12 @@ func TestSave_FileModeAndCompleteContent(t *testing.T) {
 	p := Params{Annotations: annotations, Path: "/some/project"}
 	New(histDir).Save(p)
 
-	files, err := os.ReadDir(filepath.Join(histDir, "project"))
+	dir := New(histDir).historyDir(p)
+	files, err := os.ReadDir(dir)
 	require.NoError(t, err)
 	require.Len(t, files, 1)
 
-	fpath := filepath.Join(histDir, "project", files[0].Name())
+	fpath := filepath.Join(dir, files[0].Name())
 
 	// atomic write must land a file with mode 0o600
 	info, err := os.Stat(fpath)
@@ -443,7 +374,7 @@ func TestSave_FileModeAndCompleteContent(t *testing.T) {
 	assert.Equal(t, expectedRest, lines[1])
 
 	// no leftover temp files from the atomic write
-	entries, err := os.ReadDir(filepath.Join(histDir, "project"))
+	entries, err := os.ReadDir(dir)
 	require.NoError(t, err)
 	assert.Len(t, entries, 1, "atomic write should leave no temp files behind")
 }
@@ -556,4 +487,94 @@ func TestScopeName_requestKinds(t *testing.T) {
 	assert.Equal(t, "pr-7", ScopeName(Params{PR: 7}), "empty kind keeps the pull request prefix")
 	assert.Equal(t, "pr-7", ScopeName(Params{PR: 7, PRKind: "pr"}))
 	assert.Equal(t, "mr-7", ScopeName(Params{PR: 7, PRKind: "mr"}))
+}
+
+func TestHistory_sameNamedRepositoriesAreApart(t *testing.T) {
+	svc := New(t.TempDir())
+	one, two := Params{Path: "/work/api"}, Params{Path: "/home/api"}
+
+	saved := one
+	saved.Annotations = "## a.go:1 (+)\nonly in work\n"
+	svc.Save(saved)
+
+	entries, err := svc.List(two)
+	require.NoError(t, err)
+	assert.Empty(t, entries)
+
+	svc.Save(two) // clearing one must not clear the other
+	entries, err = svc.List(one)
+	require.NoError(t, err)
+	assert.Len(t, entries, 1)
+}
+
+// writeLegacyEntry puts an entry where versions without the path hash kept it.
+func writeLegacyEntry(t *testing.T, base, dir, name, header, comment string) string {
+	t.Helper()
+	file := filepath.Join(base, dir, name)
+	require.NoError(t, os.MkdirAll(filepath.Dir(file), 0o700))
+	body := "# Review: 2026-09-19 11:46:05\n" + header + "\n\n## Annotations\n\n## a.go:1 (+)\n" + comment + "\n"
+	require.NoError(t, os.WriteFile(file, []byte(body), 0o600))
+
+	return file
+}
+
+func TestHistory_legacyLocation(t *testing.T) {
+	base := t.TempDir()
+	svc := New(base)
+	p := Params{Path: "/work/api", Ref: "origin/main"}
+	mine := writeLegacyEntry(t, base, "api", "ref-origin_main.md", "path: /work/api\nrefs: origin/main", "mine")
+	other := writeLegacyEntry(t, base, "api", "worktree.md", "path: /home/api", "other")
+
+	entries, err := svc.List(p)
+	require.NoError(t, err)
+	require.Len(t, entries, 1, "only the entry of this path is offered")
+	assert.Equal(t, ScopeName(p), entries[0].Scope, "the scope follows the recorded ref, not the old file name")
+	assert.Equal(t, "mine", entries[0].Records[0].Comment)
+
+	saved := p
+	saved.Annotations = "## a.go:1 (+)\nnewer\n"
+	svc.Save(saved)
+	assert.FileExists(t, mine, "an old file is not deleted by a save")
+	entries, err = svc.List(p)
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+	assert.Equal(t, "newer", entries[0].Records[0].Comment)
+
+	svc.Save(p) // the review ended without annotations
+	assert.NoFileExists(t, mine, "or it would come back with the next --resume")
+	assert.FileExists(t, other)
+}
+
+func TestHistory_globCharactersInTheDirectory(t *testing.T) {
+	svc := New(filepath.Join(t.TempDir(), "h[1"))
+	svc.MaxEntries = 1
+	p := Params{Path: "/work/app[x]"}
+	for _, ref := range []string{"a", "b"} {
+		saved := p
+		saved.Ref = ref
+		saved.Annotations = "## a.go:1 (+)\nx\n"
+		svc.Save(saved)
+	}
+
+	entries, err := svc.List(p)
+	require.NoError(t, err)
+	require.Len(t, entries, 1, "listed and pruned")
+	assert.Equal(t, "b", entries[0].Ref)
+}
+
+func TestHistory_lastReviewed(t *testing.T) {
+	svc := New(t.TempDir())
+	p := Params{Path: "/work/api", PR: 7, PRKind: "pr"}
+	assert.Empty(t, svc.LastReviewed(p))
+
+	svc.MarkReviewed(p, "abc123")
+	svc.Save(p) // the posted annotations are cleared, the mark stays
+	assert.Equal(t, "abc123", svc.LastReviewed(p))
+
+	p.PR = 8
+	assert.Empty(t, svc.LastReviewed(p))
+
+	entries, err := svc.List(p)
+	require.NoError(t, err)
+	assert.Empty(t, entries, "a mark is not a saved review")
 }

@@ -22,16 +22,27 @@ func OutputFileName(repo string, now time.Time) string {
 	return label + "-" + now.Format(outputTimeLayout) + ".md"
 }
 
+// StandaloneFile returns the absolute path of the one file a session outside any
+// repository reviews. ok is false for every other kind of session.
+func StandaloneFile(gitRoot string, only []string) (path string, ok bool) {
+	if gitRoot != "" || len(only) != 1 {
+		return "", false
+	}
+
+	path, err := filepath.Abs(only[0])
+
+	return path, err == nil
+}
+
 // RepoLabel derives the short label identifying a review session, used for
 // history subdirectories and output file names. A single --only file outside
 // any repository uses its parent directory name, otherwise the base name of
 // the working directory (or repository root) wins.
 func RepoLabel(gitRoot, workDir string, only []string) string {
-	if gitRoot == "" && len(only) == 1 {
-		if abs, err := filepath.Abs(only[0]); err == nil {
-			return filepath.Base(filepath.Dir(abs))
-		}
+	if file, ok := StandaloneFile(gitRoot, only); ok {
+		return filepath.Base(filepath.Dir(file))
 	}
+
 	path := workDir
 	if path == "" {
 		path = gitRoot

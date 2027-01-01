@@ -2,13 +2,21 @@ package main
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/yousysadmin/igit/internal/annot"
+	"github.com/yousysadmin/igit/internal/forge"
+	"github.com/yousysadmin/igit/internal/session"
+	"github.com/yousysadmin/igit/internal/tui"
 )
 
 func fixedNow() time.Time { return time.Date(2026, 9, 18, 14, 5, 9, 0, time.UTC) }
@@ -117,8 +125,7 @@ func TestFinalize_SessionOutputPath(t *testing.T) {
 	var stdout bytes.Buffer
 	err := finalize(finalizeReq{
 		opts:          options{Review: reviewOptions{HistoryMax: 20, HistoryDir: t.TempDir()}},
-		annotations:   "## a.go:1 (+)\nx\n",
-		files:         []string{"a.go"},
+		annotations:   parseRecords(t, "## a.go:1 (+)\nx\n"),
 		workDir:       "repo",
 		sessionOutput: sessionPath,
 		stdout:        &stdout,
@@ -152,12 +159,11 @@ func TestFinalize_RestoredSessionClearsTheEntry(t *testing.T) {
 	histDir := t.TempDir()
 	workDir := t.TempDir()
 	opts := options{Review: reviewOptions{HistoryMax: 20, HistoryDir: histDir}}
-	entry := filepath.Join(histDir, filepath.Base(workDir), "worktree.md")
+	entry := historyEntry(t, opts, workDir, "")
 
 	var stdout bytes.Buffer
 	require.NoError(t, finalize(finalizeReq{
-		opts: opts, annotations: "## a.go:1 (+)\nx\n", files: []string{"a.go"},
-		workDir: workDir, stdout: &stdout,
+		opts: opts, annotations: parseRecords(t, "## a.go:1 (+)\nx\n"), workDir: workDir, stdout: &stdout,
 	}))
 	require.FileExists(t, entry)
 
@@ -172,28 +178,125 @@ func TestFinalize_RestoredSessionClearsTheEntry(t *testing.T) {
 }
 
 func TestFinalize_PostedReviewClearsTheEntry(t *testing.T) {
-	histDir := t.TempDir()
 	workDir := t.TempDir()
-	opts := options{Review: reviewOptions{HistoryMax: 20, HistoryDir: histDir}}
-	entry := filepath.Join(histDir, filepath.Base(workDir), "mr-7.md")
-	annotations := "## a.go:1 (+)\nx\n"
+	opts := options{Review: reviewOptions{HistoryMax: 20, HistoryDir: t.TempDir()}}
+	request := forge.PullRequest{Number: 7, Forge: forge.KindGitLab, HeadSHA: "0123456789abcdef"}
+	entry := filepath.Join(filepath.Dir(historyEntry(t, opts, workDir, "")), "mr-7.md")
+	annotations := parseRecords(t, "## a.go:1 (+)\nx\n")
 
 	// a session that quits without posting keeps its draft
 	var stdout, stderr bytes.Buffer
-	require.NoError(t, finalize(finalizeReq{
-		opts: opts, annotations: annotations, files: []string{"a.go"},
-		workDir: workDir, prNumber: 7, prKind: "mr", stdout: &stdout, stderr: &stderr,
-	}))
+	req := finalizeReq{
+		opts: opts, annotations: annotations, workDir: workDir, request: request, stdout: &stdout, stderr: &stderr,
+	}
+	require.NoError(t, finalize(req))
 	require.FileExists(t, entry)
 
 	// posting the review hands the annotations to the request, so the draft goes
 	stdout.Reset()
-	require.NoError(t, finalize(finalizeReq{
-		opts: opts, annotations: annotations, files: []string{"a.go"},
-		workDir: workDir, prNumber: 7, prKind: "mr", prPosted: true,
-		prNote: "commented on the merge request", stdout: &stdout, stderr: &stderr,
-	}))
+	req.submission, req.posted = &tui.PRSubmission{Event: tui.PRComment, Comments: 1, URL: "u"}, annotations
+	require.NoError(t, finalize(req))
 	assert.NoFileExists(t, entry, "a posted review is not restored next session")
-	assert.Equal(t, annotations, stdout.String(), "the local output is still written")
+	assert.Equal(t, "## a.go:1 (+)\nx\n", stdout.String(), "the local output is still written")
 	assert.Contains(t, stderr.String(), "commented on the merge request")
+	assert.Equal(t, request.HeadSHA, historyCommitFor(opts, workDir, request), "--since=review still knows the commit")
+}
+
+func TestFinalize_PartlyPostedReviewKeepsTheRest(t *testing.T) {
+	for _, discarded := range []bool{false, true} {
+		t.Run(fmt.Sprintf("discarded %t", discarded), func(t *testing.T) { partlyPosted(t, discarded) })
+	}
+}
+
+func partlyPosted(t *testing.T, discarded bool) {
+	t.Helper()
+	workDir := t.TempDir()
+	opts := options{Review: reviewOptions{HistoryMax: 20, HistoryDir: t.TempDir()}}
+	all := parseRecords(t, "## a.go:1 (+)\nposted\n\n## a.go:2 (+)\nadded later\n")
+	require.NoError(t, finalize(finalizeReq{
+		opts: opts, annotations: all, posted: all[:1], submission: &tui.PRSubmission{Event: tui.PRComment}, discarded: discarded,
+		workDir: workDir, request: forge.PullRequest{Number: 7}, stdout: &bytes.Buffer{},
+	}))
+
+	entry, err := session.ReadEntry(filepath.Join(filepath.Dir(historyEntry(t, opts, workDir, "")), "pr-7.md"))
+	require.NoError(t, err)
+	assert.Equal(t, all[1:], entry.Records)
+}
+
+func TestFinalize_UnplacedAnnotationsStaySaved(t *testing.T) {
+	workDir := t.TempDir()
+	opts := options{Review: reviewOptions{HistoryMax: 20, HistoryDir: t.TempDir()}}
+	unplaced := parseRecords(t, "## gone.go:4 (+)\nold\n")
+	var stdout bytes.Buffer
+	req := finalizeReq{
+		opts: opts, annotations: parseRecords(t, "## a.go:1 (+)\nnew\n"), unplaced: unplaced,
+		restored: true, workDir: workDir, stdout: &stdout,
+	}
+	require.NoError(t, finalize(req))
+	assert.Equal(t, "## a.go:1 (+)\nnew\n", stdout.String(), "the output holds what the session showed")
+
+	entry, err := session.ReadEntry(historyEntry(t, opts, workDir, ""))
+	require.NoError(t, err)
+	require.Len(t, entry.Records, 2)
+
+	// deleting the visible ones does not take the others along
+	req.annotations = nil
+	require.NoError(t, finalize(req))
+	entry, err = session.ReadEntry(historyEntry(t, opts, workDir, ""))
+	require.NoError(t, err)
+	assert.Equal(t, unplaced, entry.Records)
+}
+
+func TestFinalize_CrashedTUISavesTheHistory(t *testing.T) {
+	workDir := t.TempDir()
+	opts := options{Review: reviewOptions{HistoryMax: 20, HistoryDir: t.TempDir()}}
+	var stdout bytes.Buffer
+	req := finalizeReq{
+		opts: opts, annotations: parseRecords(t, "## a.go:1 (+)\nx\n"), workDir: workDir,
+		runErr: errors.New("program was killed"), stdout: &stdout,
+	}
+	require.ErrorContains(t, finalize(req), "TUI error: program was killed")
+	assert.FileExists(t, historyEntry(t, opts, workDir, ""))
+	assert.Empty(t, stdout.String())
+
+	req.signaled = true
+	require.NoError(t, finalize(req), "a hangup explains the error")
+}
+
+func TestFinalize_VerdictWithoutAnnotations(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	opts := options{Review: reviewOptions{HistoryMax: 20, HistoryDir: t.TempDir()}}
+	request := forge.PullRequest{Number: 7, HeadSHA: "abc"}
+	require.NoError(t, finalize(finalizeReq{
+		opts: opts, workDir: "/r", request: request, submission: &tui.PRSubmission{Event: tui.PRApprove, URL: "u"},
+		stdout: &stdout, stderr: &stderr,
+	}))
+	assert.Equal(t, "approved the pull request: u\n", stderr.String())
+	assert.Empty(t, stdout.String())
+	assert.Equal(t, "abc", historyCommitFor(opts, "/r", request))
+}
+
+// parseRecords reads annotations in the output format.
+func parseRecords(t *testing.T, text string) []annot.Annotation {
+	t.Helper()
+	records, err := annot.Parse(strings.NewReader(text))
+	require.NoError(t, err)
+
+	return records
+}
+
+// historyEntry is the file the review of ref is saved in.
+func historyEntry(t *testing.T, opts options, workDir, ref string) string {
+	t.Helper()
+	// the file is found by saving a review into an empty history and moving the
+	// path over, the directory name depends on the repository path only
+	probe := session.New(t.TempDir())
+	params := session.Params{Path: workDir, Ref: ref, Annotations: "## probe:1 (+)\nx\n"}
+	probe.Save(params)
+	entries, err := probe.List(params)
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+	dir, name := filepath.Split(entries[0].File)
+
+	return filepath.Join(opts.Review.HistoryDir, filepath.Base(dir), name)
 }

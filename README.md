@@ -225,6 +225,10 @@ notification: through the reviews endpoint on GitHub, as draft notes published
 together on GitLab. A failed post shows the error and keeps the session open,
 and the review URL is printed on stderr after exit.
 
+Sometimes the comments land and the verdict does not, for example when GitLab
+refuses the approval. igit says so and does not post them twice: the next `q`
+sends the verdict and only the annotations added since.
+
 `hunk` annotations become multi-line comments on GitHub. GitLab anchors them on
 the first line of the range and names the range in the text. Requesting changes
 needs GitLab 17.0 or newer, older instances get a menu without that entry, and
@@ -245,10 +249,15 @@ Beyond that, every session with annotations is saved to the history on its own,
 one file per review scope:
 
 ```
-~/.config/igit/history/<repo>/worktree.md
-~/.config/igit/history/<repo>/ref-main..feature.md
-~/.config/igit/history/<repo>/pr-123.md
+~/.config/igit/history/<repo>-<hash>/worktree.md
+~/.config/igit/history/<repo>-<hash>/ref-main..feature.md
+~/.config/igit/history/<repo>-<hash>/pr-123.md
 ```
+
+The hash comes from the path of the repository, so two clones with the same name
+do not share reviews. A ref range with characters a file name cannot hold, or a
+very long one, gets a hash of its own. Reviews saved by earlier versions in
+`history/<repo>/` are still found.
 
 Each file holds a header (path, ref, commit, request), the annotations, and the
 diff as it was. It is rewritten only when the annotations changed and removed
@@ -258,8 +267,13 @@ by default, 0 turns the history off) prunes the oldest.
 `igit pr 123` picks its own draft up automatically. Everywhere else
 `igit --resume` continues the entry for the current scope, or offers the
 repository's other entries in a picker. A saved commit that no longer matches
-HEAD only warns, and annotations whose lines are gone are dropped, the same way
-`--annotations` handles them.
+HEAD only warns. Annotations whose lines are gone are not shown, each with a
+warning, but they stay in the saved review and come back when their lines do.
+`--annotations` only reads its file, so there they are left out.
+
+Posting a review clears its draft, because the request carries the annotations
+now. igit remembers the commit, so `igit pr 123 --since=review` can show what
+changed after it.
 
 ## Options
 

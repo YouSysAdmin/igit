@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -93,8 +94,7 @@ func TestFinalize(t *testing.T) {
 			var buf bytes.Buffer
 			err := finalize(finalizeReq{
 				opts:        opts,
-				annotations: tt.output,
-				files:       []string{"file.go"},
+				annotations: parseRecords(t, tt.output),
 				discarded:   tt.discarded,
 				gitRoot:     "",
 				workDir:     "repo",
@@ -519,4 +519,18 @@ func TestSourceEditorPolicy_worktreeReviewsOnly(t *testing.T) {
 	assert.False(t, sourceEditorPolicy(twoRef("main", "feature"), "/repo").Available, "two-ref compare")
 	assert.False(t, sourceEditorPolicy(twoRef("mergebase", "headsha"), "/repo").Available, "a pull or merge request is a two-ref compare")
 	assert.False(t, sourceEditorPolicy(options{}, "").Available, "no working tree at all")
+}
+
+func TestHoldLog(t *testing.T) {
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	var terminal bytes.Buffer
+	flush := holdLog(&terminal)
+	log.Print("during")
+	assert.Empty(t, terminal.String(), "nothing lands on the alt screen")
+
+	flush()
+	log.Print("after")
+	flush()
+	assert.Equal(t, 1, strings.Count(terminal.String(), "during"))
+	assert.Less(t, strings.Index(terminal.String(), "during"), strings.Index(terminal.String(), "after"))
 }

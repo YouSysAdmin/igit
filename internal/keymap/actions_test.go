@@ -8,12 +8,12 @@ import (
 )
 
 func TestIsValidAction(t *testing.T) {
-	assert.True(t, IsValidAction(ActionQuit))
-	assert.True(t, IsValidAction(ActionDown))
-	assert.True(t, IsValidAction(ActionInfo))
-	assert.True(t, IsValidAction(Action("commit_info")), "deprecated alias must validate")
-	assert.False(t, IsValidAction(Action("nonexistent")))
-	assert.False(t, IsValidAction(Action("")))
+	assert.True(t, knownAction(ActionQuit))
+	assert.True(t, knownAction(ActionDown))
+	assert.True(t, knownAction(ActionInfo))
+	assert.True(t, knownAction(Action("commit_info")), "deprecated alias must validate")
+	assert.False(t, knownAction(Action("nonexistent")))
+	assert.False(t, knownAction(Action("")))
 }
 
 func TestResolveAction_deprecatedCommitInfoAlias(t *testing.T) {
@@ -37,36 +37,36 @@ func TestResolveAction_deprecatedCommitInfoAlias(t *testing.T) {
 }
 
 func TestActionReload_IsValid(t *testing.T) {
-	assert.True(t, IsValidAction(ActionReload))
+	assert.True(t, knownAction(ActionReload))
 }
 
 func TestActionScrollDiff_IsValid(t *testing.T) {
-	assert.True(t, IsValidAction(ActionScrollDiffDown))
-	assert.True(t, IsValidAction(ActionScrollDiffUp))
+	assert.True(t, knownAction(ActionScrollDiffDown))
+	assert.True(t, knownAction(ActionScrollDiffUp))
 }
 
 func TestActionToggleCompact_IsValid(t *testing.T) {
-	assert.True(t, IsValidAction(ActionToggleCompact))
+	assert.True(t, knownAction(ActionToggleCompact))
 }
 
 func TestActionOpenEditor_IsValid(t *testing.T) {
-	assert.True(t, IsValidAction(ActionOpenEditor))
+	assert.True(t, knownAction(ActionOpenEditor))
 }
 
 func TestActionOpenFileInEditor_IsValid(t *testing.T) {
-	assert.True(t, IsValidAction(ActionOpenFileInEditor))
+	assert.True(t, knownAction(ActionOpenFileInEditor))
 }
 
 func TestActionFlushOutput_IsValid(t *testing.T) {
-	assert.True(t, IsValidAction(ActionFlushOutput))
+	assert.True(t, knownAction(ActionFlushOutput))
 }
 
 func TestActionScrollConstants_InNavigationActions(t *testing.T) {
 	// the three scroll-align actions must be recognized as valid so keybindings
 	// files can map custom keys to them (e.g. "map z scroll_center").
-	assert.True(t, IsValidAction(ActionScrollCenter))
-	assert.True(t, IsValidAction(ActionScrollTop))
-	assert.True(t, IsValidAction(ActionScrollBottom))
+	assert.True(t, knownAction(ActionScrollCenter))
+	assert.True(t, knownAction(ActionScrollTop))
+	assert.True(t, knownAction(ActionScrollBottom))
 }
 
 func TestScrollDiffPageActions_AreValid(t *testing.T) {
@@ -74,6 +74,13 @@ func TestScrollDiffPageActions_AreValid(t *testing.T) {
 		ActionScrollDiffPageDown, ActionScrollDiffPageUp,
 		ActionScrollDiffHalfPageDown, ActionScrollDiffHalfPageUp,
 	} {
-		assert.True(t, IsValidAction(a), "action %q must validate", a)
+		assert.True(t, knownAction(a), "action %q must validate", a)
 	}
+}
+
+// knownAction reports whether a keybindings file may name the action.
+func knownAction(a Action) bool {
+	_, _, ok := resolveAction(a)
+
+	return ok
 }

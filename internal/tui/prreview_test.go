@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -15,9 +16,12 @@ import (
 
 // prReviewerStub records Submit calls and answers from its fields.
 type prReviewerStub struct {
-	plan      PRPlan
-	sub       PRSubmission
-	err       error
+	plan PRPlan
+	sub  PRSubmission
+	err  error
+
+	verdictErr error // the annotations land, the verdict does not
+
 	verdicts  []PREvent // nil offers all three
 	submitted []PREvent
 	annots    []annot.Annotation
@@ -38,6 +42,10 @@ func (s *prReviewerStub) Submit(_ context.Context, event PREvent, annots []annot
 	s.annots = annots
 	if s.err != nil {
 		return PRSubmission{}, s.err
+	}
+	if s.verdictErr != nil && event != PRComment {
+		sub := PRSubmission{URL: "u", Event: PRComment, Comments: len(annots)}
+		return PRSubmission{}, fmt.Errorf("submit: %w", &PRPartialError{Submission: sub, Err: s.verdictErr})
 	}
 	s.sub.Event = event
 	return s.sub, nil
@@ -187,6 +195,43 @@ func TestModel_PRSubmitFailureKeepsSession(t *testing.T) {
 	next, _ = m.Update(keyRunes("q"))
 	m = next.(Model)
 	assert.Equal(t, overlay.KindMenu, m.overlay.Kind())
+}
+
+func TestModel_PRPartialSubmitRetriesTheVerdictAlone(t *testing.T) {
+	first := annot.Annotation{File: "a.go", Line: 1, Type: "+", Comment: "x"}
+	second := annot.Annotation{File: "a.go", Line: 2, Type: "+", Comment: "y"}
+	stub := &prReviewerStub{verdictErr: errors.New("HTTP 401")}
+	m := newPRModel(t, stub, first)
+	press := func(msg tea.Msg) tea.Cmd {
+		next, cmd := m.Update(msg)
+		m = next.(Model)
+
+		return cmd
+	}
+	approve := func() tea.Cmd {
+		press(keyRunes("q"))
+
+		return press(press(keyRunes("a"))())
+	}
+
+	assert.False(t, quitRequested(approve()), "the session stays open")
+	assert.Contains(t, m.View(), "verdict not posted")
+	require.NotNil(t, m.PRSubmission(), "the composition root learns what landed")
+	assert.Equal(t, PRComment, m.PRSubmission().Event)
+	assert.Equal(t, []annot.Annotation{first}, m.PRPosted())
+
+	press(tea.KeyMsg{Type: tea.KeyEsc})
+	press(keyRunes("q"))
+	assert.Contains(t, m.View(), "notes posted, no verdict")
+	press(tea.KeyMsg{Type: tea.KeyEsc})
+
+	stub.verdictErr = nil
+	stub.sub = PRSubmission{Comments: 1}
+	m.store.Add(second)
+	assert.True(t, quitRequested(approve()))
+	assert.Equal(t, []annot.Annotation{second}, stub.annots, "only the new annotation is posted")
+	assert.Equal(t, PRSubmission{URL: "u", Event: PRApprove, Comments: 2}, *m.PRSubmission())
+	assert.Equal(t, []annot.Annotation{first, second}, m.PRPosted())
 }
 
 func TestModel_PRQuitWithoutAnnotationsStillOffersAVerdict(t *testing.T) {

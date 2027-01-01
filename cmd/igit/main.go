@@ -1,12 +1,16 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"log"
 	"os"
 	"runtime/debug"
+	"sync"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -54,7 +58,8 @@ func main() {
 	}
 
 	if opts.updateSubcommand {
-		if err := runUpdate(opts, revision, os.Stdout, update.Updater{}); err != nil {
+		info, _ := debug.ReadBuildInfo()
+		if err := runUpdate(opts, installedVersion(revision, info), os.Stdout, update.Updater{}); err != nil {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
 			os.Exit(1)
 		}
@@ -138,36 +143,17 @@ func run(opts options) error {
 	// a pull-request session resolves the request first and then reviews
 	// merge base..head like any two-ref diff
 	pick := terminalPicker(programOptions)
-	var prReview tui.PRReviewer
-	var prNotes []tui.RemoteNote
-	var reviewLabel string
-	var prNumber int
-	var prHead, prKind, prNoun string
-	var prBaseline, startNote string
+	var request prSession
 	if opts.prSubcommand {
-		sess, perr := preparePullRequest(context.Background(), prRequest{
+		request, err = preparePullRequest(context.Background(), prRequest{
 			ref: opts.prRef, forge: forge.Kind(opts.Forge), since: opts.Review.Since,
 			opts: opts, pickFor: pick, warn: os.Stderr,
 		})
-		if perr != nil {
-			return perr
+		if err != nil {
+			return err
 		}
-		// the displayed range may be narrower than the request's own diff, but
-		// annotations are anchored and saved against the request either way
-		opts.Refs.Base, opts.Refs.Against = cmp.Or(sess.baseline, sess.pr.MergeBase), sess.pr.HeadSHA
-		opts.prFullRef = sess.pr.Ref()
-		prReview = prReviewer{pr: sess.pr, hub: sess.hub}
-		prNotes = sess.notes
-		reviewLabel = sess.pr.Label()
-		prNumber = sess.pr.Number
-		prHead = shortSHA(sess.pr.HeadSHA)
-		prKind = sess.pr.ScopeKind()
-		prNoun = sess.pr.Noun()
-		if sess.baseline != "" {
-			prBaseline = shortSHA(sess.baseline)
-			reviewLabel += " since " + prBaseline
-			startNote = fmt.Sprintf("showing %s since %s, the full request is igit pr %d", sess.pr.Name(), prBaseline, sess.pr.Number)
-		}
+
+		opts = request.scope(opts)
 	}
 
 	setup, err := setupDiffSource(opts)
@@ -185,21 +171,20 @@ func run(opts options) error {
 	untrackedFn := filterUntracked(setup.untrackedFn, opts.Include, opts.Exclude)
 	isGit := setup.isGit
 
-	restored, perr := loadSavedAnnotations(opts, savedAnnotationsReq{
-		store: store, source: source, gitRoot: gitRoot, workDir: workDir, pr: prNumber, prHead: prHead, prKind: prKind,
+	saved, err := loadSavedAnnotations(opts, savedAnnotationsReq{
+		store: store, source: source, gitRoot: gitRoot, workDir: workDir, request: request.pr,
 		untrackedFn: untrackedFn, untrackedRenamesFn: setup.untrackedRenamesFn, pick: pick("Saved reviews"),
 	})
-	if perr != nil {
-		return perr
+	if err != nil {
+		return err
 	}
 
 	// construct the three style types Resolver first, Renderer from Resolver, SGR is zero-value
-	styleColors := optsToStyleColors(opts)
 	var res style.Resolver
 	if opts.Display.NoColors {
 		res = style.PlainResolver()
 	} else {
-		res = style.NewResolver(styleColors)
+		res = style.NewResolver(styleColors(collectColors(opts)))
 	}
 
 	themesDir := defaultThemesDir()
@@ -254,8 +239,8 @@ func run(opts options) error {
 		ReviewInfo: reviewInfoFromOptions(opts, reviewInfoInputs{
 			workDir:  workDir,
 			isGit:    isGit,
-			label:    reviewLabel,
-			baseline: prBaseline,
+			label:    request.label(),
+			baseline: request.baseline(),
 		}),
 		TabWidth:          opts.Display.TabWidth,
 		Ref:               opts.ref(),
@@ -270,16 +255,16 @@ func run(opts options) error {
 		DefaultOutputPath: defaultOutputFn,
 		SaveAsPath:        saveAsFn,
 		MergeInProgress:   inProgress.Active(),
-		PRReview:          prReview,
-		RemoteNotes:       prNotes,
+		PRReview:          request.reviewer(),
+		RemoteNotes:       request.notes,
 		NewFileTree: func(entries []git.FileEntry) tui.FileTreeComponent {
 			return sidepane.NewFileTree(entries)
 		},
 	}
-	modes := resolveModes(modeInputs{opts: opts, keymap: kms.Commit, review: reviewCfg, gitRoot: gitRoot, workDir: workDir, isGit: isGit, inProgress: inProgress})
+	modes := resolveModes(modeInputs{opts: opts, keymap: kms.Commit, review: reviewCfg, gitRoot: gitRoot, startDir: setup.startDir, isGit: isGit, inProgress: inProgress})
 	app, err := tui.NewApp(tui.AppConfig{
 		Review: reviewCfg, Commit: modes.commit, PlanApplier: modes.planner,
-		Unavailable: modes.unavailable, StartMode: modes.start, StartNote: cmp.Or(modes.startNote, startNote),
+		Unavailable: modes.unavailable, StartMode: modes.start, StartNote: cmp.Or(modes.startNote, request.startNote()),
 	})
 	if err != nil {
 		return fmt.Errorf("create model: %w", err)
@@ -289,47 +274,62 @@ func run(opts options) error {
 	guard := &shutdownGuard{}
 	stop := guard.watch(p)
 	defer stop()
+	flushLog := holdLog(os.Stderr)
+	defer flushLog()
 	finalModel, runErr := p.Run()
+	flushLog()
 	// capture the signal flag once: a signal can land between reads, so a graceful
 	// runErr==nil exit must not observe wasSignaled flipping to true mid-tail.
 	signaled := guard.wasSignaled()
-	// restore default signal disposition before finalize. saveHistory shells out
+	// restore default signal disposition before finalize. the history shells out
 	// to git and writes files, so a slow or hung finalize must stay interruptible
 	// by a second signal (default disposition terminates) rather than being caught
 	// and swallowed by the guard. defer stop() above stays as a panic safety net -
 	// stop is idempotent.
 	stop()
 
-	// persist annotations: history safety net + optional -o handoff. a
-	// signal-driven exit can still surface a TUI error - a PTY hangup returns
-	// EIO that races the guard's QuitMsg - so the history safety net must run
-	// whenever the model is available and the exit was graceful or signaled.
-	if a, ok := finalModel.(tui.App); ok && (runErr == nil || signaled) {
-		m := a.Review()
-		return finalize(finalizeReq{
-			opts:          opts,
-			annotations:   m.Store().FormatOutput(),
-			files:         m.Store().Files(),
-			discarded:     m.Discarded(),
-			gitRoot:       gitRoot,
-			workDir:       workDir,
-			signaled:      signaled,
-			sessionOutput: m.OutputPath(),
-			repoLabel:     repoLabel,
-			prNumber:      prNumber,
-			prHead:        prHead,
-			prKind:        prKind,
-			restored:      restored,
-			prNote:        prSubmissionNote(m.PRSubmission(), prNoun),
-			prPosted:      m.PRSubmission() != nil,
-			stdout:        os.Stdout,
-			stderr:        os.Stderr,
-		})
+	a, ok := finalModel.(tui.App)
+	if !ok {
+		if runErr != nil {
+			return fmt.Errorf("TUI error: %w", runErr)
+		}
+
+		return nil
 	}
-	if runErr != nil {
-		return fmt.Errorf("TUI error: %w", runErr)
-	}
-	return nil
+
+	m := a.Review()
+
+	return finalize(finalizeReq{
+		opts:          opts,
+		annotations:   m.Annotations(),
+		unplaced:      saved.unplaced,
+		discarded:     m.Discarded(),
+		gitRoot:       gitRoot,
+		workDir:       workDir,
+		signaled:      signaled,
+		runErr:        runErr,
+		sessionOutput: m.OutputPath(),
+		repoLabel:     repoLabel,
+		request:       request.pr,
+		restored:      saved.restored,
+		submission:    m.PRSubmission(),
+		posted:        m.PRPosted(),
+		stdout:        os.Stdout,
+		stderr:        os.Stderr,
+	})
+}
+
+// holdLog keeps what the standard logger writes off the alt screen, where it
+// would land in the middle of the frame, until flush prints it to w and points
+// the logger back at it. Flushing twice is fine.
+func holdLog(w io.Writer) (flush func()) {
+	var held bytes.Buffer
+	log.SetOutput(&held)
+
+	return sync.OnceFunc(func() {
+		log.SetOutput(w)
+		_, _ = held.WriteTo(w)
+	})
 }
 
 // programOptionsFor builds the bubbletea program options: alt screen, our own

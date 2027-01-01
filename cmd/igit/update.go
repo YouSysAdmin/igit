@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"slices"
+	"runtime/debug"
 
 	"github.com/yousysadmin/igit/internal/update"
 )
@@ -13,29 +13,28 @@ import (
 // instead of starting the TUI.
 const updateSubcommandName = "update"
 
-// detectUpdateSubcommand turns "igit update" into a self-update run. As with
-// commit and pr, the word counts as the subcommand only when it stands alone
-// and was not forced positional with "--", so a ref named update can still be
-// reviewed.
-func detectUpdateSubcommand(opts options, args []string) options {
-	if opts.Refs.Base != updateSubcommandName || opts.Refs.Against != "" {
-		return opts
+// installedVersion is the released version of the running binary: the one a
+// release build was stamped with, or the one the go tool recorded for a binary
+// built by go install. Empty for a development build.
+func installedVersion(revision string, info *debug.BuildInfo) string {
+	if v, ok := update.Version(revision); ok {
+		return v
 	}
-	if slices.Contains(args, "--") {
-		return opts
+
+	if info == nil {
+		return ""
 	}
-	opts.updateSubcommand = true
-	opts.Refs.Base = ""
-	return opts
+
+	v, _ := update.ModuleVersion(info.Main.Version)
+
+	return v
 }
 
 // runUpdate reports the newest release with --check, and otherwise downloads it
-// and replaces the running binary. revision is the build stamp, which only
-// carries a version for a release build.
-func runUpdate(opts options, revision string, out io.Writer, upd update.Updater) error {
-	// a development build has no released version to compare against, so it is
-	// told what the latest release is and updated on request
-	current, _ := update.Version(revision)
+// and replaces the running binary. current is the installed version. It is empty
+// for a development build, which has nothing to compare, so it is told what the
+// latest release is and updated on request.
+func runUpdate(opts options, current string, out io.Writer, upd update.Updater) error {
 	ctx := context.Background()
 
 	if !opts.Check {

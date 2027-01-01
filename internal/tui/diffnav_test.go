@@ -3081,12 +3081,12 @@ func TestModel_ScrollDiffPageActionsHonorPageOverlap(t *testing.T) {
 }
 
 // scrollDiffPageModel loads a two-file model with the given pane focused and the given
-// keybindings file content parsed through keymap.Load.
+// keybindings file content parsed through keymap.LoadSet.
 func scrollDiffPageModel(t *testing.T, lines []git.DiffLine, focus pane, mappings string) Model {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "keybindings")
 	require.NoError(t, os.WriteFile(path, []byte(mappings+"\n"), 0o600))
-	km, err := keymap.Load(path)
+	keys, err := keymap.LoadSet(path)
 	require.NoError(t, err)
 
 	m := testModel([]string{"a.go", "b.go"}, map[string][]git.DiffLine{"a.go": lines})
@@ -3096,7 +3096,7 @@ func scrollDiffPageModel(t *testing.T, lines []git.DiffLine, focus pane, mapping
 	model = result.(Model)
 	model.tree = testNewFileTree([]string{"a.go", "b.go"})
 	model.layout.focus = focus
-	model.keymap = km
+	model.keymap = keys.Review
 	require.Zero(t, model.layout.viewport.YOffset)
 	require.Equal(t, "a.go", model.tree.SelectedFile())
 	return model

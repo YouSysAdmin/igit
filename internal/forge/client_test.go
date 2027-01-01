@@ -41,5 +41,5 @@ func TestAnchor_pairsContextLines(t *testing.T) {
 	assert.Equal(t, 13, dl.oldOfNew[14], "ctx3 is old 13, new 14")
 	_, added := dl.oldOfNew[12]
 	assert.False(t, added, "an added line has no old number")
-	assert.Len(t, f.calls, 1, "one diff per file")
+	assert.Len(t, f.calls, 2, "one rename lookup and one diff per file")
 }

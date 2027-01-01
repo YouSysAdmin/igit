@@ -47,7 +47,7 @@ func New(styleName string, enabled bool) *Highlighter {
 	if styleName == "" {
 		styleName = "monokai"
 	}
-	if styles.Get(styleName) == styles.Fallback && styleName != chromaFallbackStyle {
+	if !IsValidStyle(styleName) {
 		log.Printf("[WARN] unknown chroma style %q, using monokai", styleName)
 		styleName = "monokai"
 	}
@@ -57,7 +57,7 @@ func New(styleName string, enabled bool) *Highlighter {
 // SetStyle changes the Chroma style used for subsequent HighlightLines calls.
 // Returns false if the style name is unknown.
 func (h *Highlighter) SetStyle(styleName string) bool {
-	if styles.Get(styleName) == styles.Fallback && styleName != chromaFallbackStyle {
+	if !IsValidStyle(styleName) {
 		return false
 	}
 	h.styleName = styleName
@@ -106,21 +106,28 @@ func (h *Highlighter) reconstructFiles(lines []git.DiffLine) (newFile, oldFile s
 	for _, dl := range lines {
 		switch dl.ChangeType {
 		case git.ChangeAdd:
-			newB.WriteString(dl.Content)
+			newB.WriteString(oneLine(dl.Content))
 			newB.WriteByte('\n')
 		case git.ChangeRemove:
-			oldB.WriteString(dl.Content)
+			oldB.WriteString(oneLine(dl.Content))
 			oldB.WriteByte('\n')
 		case git.ChangeDivider:
 			// skip dividers
 		default: // context
-			newB.WriteString(dl.Content)
+			newB.WriteString(oneLine(dl.Content))
 			newB.WriteByte('\n')
-			oldB.WriteString(dl.Content)
+			oldB.WriteString(oneLine(dl.Content))
 			oldB.WriteByte('\n')
 		}
 	}
 	return newB.String(), oldB.String()
+}
+
+// oneLine drops the carriage return of a CRLF ending and blanks the ones inside
+// the line. Chroma reads each of those as a line break, which would shift the
+// colors of every line below.
+func oneLine(content string) string {
+	return strings.ReplaceAll(strings.TrimSuffix(content, "\r"), "\r", " ")
 }
 
 // highlightFile tokenizes source code and returns per-line ANSI strings with foreground-only colors.

@@ -6,7 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-func TestLayoutResolve(t *testing.T) {
+func TestLayoutAlias(t *testing.T) {
 	t.Run("russian lowercase", func(t *testing.T) {
 		tests := []struct{ from, to rune }{
 			{'й', 'q'}, {'ц', 'w'}, {'у', 'e'}, {'к', 'r'}, {'е', 't'},
@@ -19,7 +19,7 @@ func TestLayoutResolve(t *testing.T) {
 			{'т', 'n'}, {'ь', 'm'}, {'б', ','}, {'ю', '.'},
 		}
 		for _, tc := range tests {
-			alias, ok := layoutResolve(tc.from)
+			alias, ok := layoutAlias[tc.from]
 			assert.True(t, ok, "should resolve %q", tc.from)
 			assert.Equal(t, tc.to, alias, "%q should map to %q", tc.from, tc.to)
 		}
@@ -33,22 +33,22 @@ func TestLayoutResolve(t *testing.T) {
 			{'М', 'V'}, {'И', 'B'}, {'Т', 'N'}, {'Ь', 'M'},
 		}
 		for _, tc := range tests {
-			alias, ok := layoutResolve(tc.from)
+			alias, ok := layoutAlias[tc.from]
 			assert.True(t, ok, "should resolve %q", tc.from)
 			assert.Equal(t, tc.to, alias, "%q should map to %q", tc.from, tc.to)
 		}
 	})
 
 	t.Run("ukrainian extras", func(t *testing.T) {
-		alias, ok := layoutResolve('і')
+		alias, ok := layoutAlias['і']
 		assert.True(t, ok)
 		assert.Equal(t, 's', alias)
 
-		alias, ok = layoutResolve('ї')
+		alias, ok = layoutAlias['ї']
 		assert.True(t, ok)
 		assert.Equal(t, ']', alias)
 
-		alias, ok = layoutResolve('є')
+		alias, ok = layoutAlias['є']
 		assert.True(t, ok)
 		assert.Equal(t, '\'', alias)
 	})
@@ -64,7 +64,7 @@ func TestLayoutResolve(t *testing.T) {
 			{'ν', 'n'}, {'μ', 'm'},
 		}
 		for _, tc := range tests {
-			alias, ok := layoutResolve(tc.from)
+			alias, ok := layoutAlias[tc.from]
 			assert.True(t, ok, "should resolve %q", tc.from)
 			assert.Equal(t, tc.to, alias, "%q should map to %q", tc.from, tc.to)
 		}
@@ -80,7 +80,7 @@ func TestLayoutResolve(t *testing.T) {
 			{'Β', 'B'}, {'Ν', 'N'}, {'Μ', 'M'},
 		}
 		for _, tc := range tests {
-			alias, ok := layoutResolve(tc.from)
+			alias, ok := layoutAlias[tc.from]
 			assert.True(t, ok, "should resolve %q", tc.from)
 			assert.Equal(t, tc.to, alias, "%q should map to %q", tc.from, tc.to)
 		}
@@ -96,7 +96,7 @@ func TestLayoutResolve(t *testing.T) {
 			{'מ', 'n'}, {'צ', 'm'}, {'ת', ','}, {'ץ', '.'},
 		}
 		for _, tc := range tests {
-			alias, ok := layoutResolve(tc.from)
+			alias, ok := layoutAlias[tc.from]
 			assert.True(t, ok, "should resolve %q", tc.from)
 			assert.Equal(t, tc.to, alias, "%q should map to %q", tc.from, tc.to)
 		}
@@ -105,17 +105,17 @@ func TestLayoutResolve(t *testing.T) {
 	t.Run("ascii characters not mapped", func(t *testing.T) {
 		// ASCII chars are ambiguous (same codepoint across layouts)
 		for r := rune(0x20); r <= 0x7E; r++ {
-			_, ok := layoutResolve(r)
+			_, ok := layoutAlias[r]
 			assert.False(t, ok, "ASCII %q should not be aliased", r)
 		}
 	})
 
 	t.Run("unknown non-Latin not mapped", func(t *testing.T) {
-		_, ok := layoutResolve('日') // Japanese kanji
+		_, ok := layoutAlias['日'] // Japanese kanji
 		assert.False(t, ok)
-		_, ok = layoutResolve('中')
+		_, ok = layoutAlias['中']
 		assert.False(t, ok)
-		_, ok = layoutResolve(0x1F600) // emoji
+		_, ok = layoutAlias[0x1F600] // emoji
 		assert.False(t, ok)
 	})
 }

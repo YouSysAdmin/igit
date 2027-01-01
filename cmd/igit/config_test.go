@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/jessevdk/go-flags"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -14,6 +16,7 @@ import (
 // isolating the test from user's real config.
 func noConfigArgs(t *testing.T) []string {
 	t.Helper()
+
 	return []string{"--config", filepath.Join(t.TempDir(), "none")}
 }
 
@@ -481,6 +484,7 @@ func TestOptions_StartupUntracked(t *testing.T) {
 		o.Review.Staged = staged
 		o.Refs.Base = base
 		o.Refs.Against = against
+
 		return o
 	}
 	cases := []struct {
@@ -620,6 +624,7 @@ func TestParseArgs_TreeWidthRange(t *testing.T) {
 		require.Error(t, err, bad)
 		assert.Contains(t, err.Error(), "--tree-width must be between 1 and 10")
 	}
+
 	opts, err := parseArgs(append(noConfigArgs(t), "--tree-width=10"))
 	require.NoError(t, err)
 	assert.Equal(t, 10, opts.Display.TreeWidth)
@@ -811,6 +816,10 @@ func TestResolveFlagPath(t *testing.T) {
 	t.Run("from args equals form", func(t *testing.T) {
 		path := resolveFlagPath([]string{"--myf=/val2"}, "myf", "MY_ENV", func() string { return "/default" })
 		assert.Equal(t, "/val2", path)
+	})
+	t.Run("the last flag wins, positionals do not count", func(t *testing.T) {
+		args := []string{"--myf=/one", "--myf", "/two", "--", "--myf=/three"}
+		assert.Equal(t, "/two", resolveFlagPath(args, "myf", "MY_ENV", func() string { return "/default" }))
 	})
 	t.Run("from env", func(t *testing.T) {
 		t.Setenv("TEST_FLAG_ENV", "/env/val")
@@ -1037,4 +1046,115 @@ func TestParseArgs_InstallThemeFlag(t *testing.T) {
 	opts, err := parseArgs(append(noConfigArgs(t), "--install-theme", "dracula", "--install-theme", "nord"))
 	require.NoError(t, err)
 	assert.Equal(t, []string{"dracula", "nord"}, opts.InstallTheme)
+}
+
+// writeConfig puts a config file into a temp directory and returns its path.
+func writeConfig(t *testing.T, text string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "config")
+	require.NoError(t, os.WriteFile(path, []byte(text), 0o600))
+
+	return path
+}
+
+func TestParseArgs_precedence(t *testing.T) {
+	cfg := "--config=" + writeConfig(t, "chroma-style = nord\nexclude = vendor\nexclude = dist\n[Display Options]\ntab-width = 2\nwrap = true\n")
+
+	opts, err := parseArgs([]string{cfg})
+	require.NoError(t, err)
+	assert.Equal(t, 2, opts.Display.TabWidth)
+	assert.Equal(t, []string{"vendor", "dist"}, opts.Exclude, "a repeated key adds up")
+
+	t.Setenv("IGIT_TAB_WIDTH", "3")
+	t.Setenv("IGIT_CHROMA_STYLE", "dracula")
+	t.Setenv("IGIT_EXCLUDE", "a,b")
+	t.Setenv("IGIT_WRAP", "false")
+	opts, err = parseArgs([]string{cfg})
+	require.NoError(t, err)
+	assert.Equal(t, 2, opts.Display.TabWidth, "the file outranks the environment")
+	assert.Equal(t, "nord", opts.ChromaStyle)
+	assert.Equal(t, []string{"vendor", "dist"}, opts.Exclude)
+	assert.True(t, opts.Display.Wrap)
+
+	opts, err = parseArgs(noConfigArgs(t))
+	require.NoError(t, err)
+	assert.Equal(t, 3, opts.Display.TabWidth, "the environment decides what the file leaves out")
+	assert.Equal(t, []string{"a", "b"}, opts.Exclude)
+
+	opts, err = parseArgs([]string{cfg, "--tab-width=8", "--exclude=c"})
+	require.NoError(t, err)
+	assert.Equal(t, 8, opts.Display.TabWidth, "the command line outranks both")
+	assert.Equal(t, []string{"c"}, opts.Exclude)
+}
+
+func TestParseArgs_emptyEnvironment(t *testing.T) {
+	for _, name := range []string{"IGIT_FORGE", "IGIT_MODE", "IGIT_TAB_WIDTH", "IGIT_WRAP", "IGIT_EXCLUDE"} {
+		t.Setenv(name, "")
+	}
+
+	opts, err := parseArgs([]string{"--config=" + writeConfig(t, "[Display Options]\ntab-width = 2\n")})
+	require.NoError(t, err, "an empty variable counts as unset")
+	assert.Equal(t, 2, opts.Display.TabWidth)
+	assert.Equal(t, "review", opts.Mode)
+	assert.Empty(t, opts.Exclude)
+}
+
+func TestLoadConfigFile_reportsEveryBadLine(t *testing.T) {
+	path := writeConfig(t, `chroma-style = nord
+nonsense = 1
+mode = sideways
+[No Such Group]
+ignored = 1
+[Display Options]
+tab-width = wide
+wrap = true
+just words
+`)
+	for range 5 { // go-flags visits sections in random order
+		var opts options
+		var warn bytes.Buffer
+		loadConfigFile(flags.NewParser(&opts, flags.None), path, &warn)
+		assert.Equal(t, "nord", opts.ChromaStyle, "good lines still apply")
+		assert.True(t, opts.Display.Wrap)
+
+		lines := strings.Split(strings.TrimSpace(warn.String()), "\n")
+		require.Len(t, lines, 5, warn.String())
+		assert.Contains(t, lines[0], path+":4: section [No Such Group] ignored")
+		assert.Contains(t, lines[1], path+`:2: "nonsense" ignored: unknown option`)
+		assert.Contains(t, lines[2], path+`:3: "mode" ignored: Invalid value`)
+		assert.Contains(t, lines[3], path+`:7: "tab-width" ignored`)
+		assert.Contains(t, lines[4], path+`:9: "just words" ignored`)
+	}
+}
+
+func TestLoadConfigFile_missing(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	var opts options
+	var warn bytes.Buffer
+	loadConfigFile(flags.NewParser(&opts, flags.None), defaultConfigPath(), &warn)
+	assert.Empty(t, warn.String(), "the default file is optional")
+
+	loadConfigFile(flags.NewParser(&opts, flags.None), "/nonexistent/config", &warn)
+	assert.Contains(t, warn.String(), "/nonexistent/config: no such file")
+}
+
+func TestParseArgs_extraArgument(t *testing.T) {
+	_, err := parseArgs(append(noConfigArgs(t), "main", "feature", "main.go"))
+	require.ErrorContains(t, err, `unexpected argument "main.go"`)
+}
+
+func TestParseArgs_stagedByDefault(t *testing.T) {
+	cfg := "--config=" + writeConfig(t, "[Review Options]\nstaged = true\n")
+	for _, args := range [][]string{{"pr", "7"}, {"main", "feature"}, {"main..feature"}} {
+		opts, err := parseArgs(append([]string{cfg}, args...))
+		require.NoError(t, err, args)
+		assert.False(t, opts.Review.Staged, args)
+	}
+
+	opts, err := parseArgs([]string{cfg})
+	require.NoError(t, err)
+	assert.True(t, opts.Review.Staged)
+
+	_, err = parseArgs([]string{cfg, "pr", "--staged"})
+	require.Error(t, err, "asked for on the command line it is a mistake")
 }

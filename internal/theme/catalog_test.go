@@ -2,8 +2,10 @@ package theme
 
 import (
 	"bytes"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -472,9 +474,9 @@ func Test_initAll(t *testing.T) {
 	names, err := NewCatalog(dir).list()
 	require.NoError(t, err)
 
-	galleryNames, err := NewCatalog("").galleryNames()
+	gallery, err := NewCatalog("").gallery()
 	require.NoError(t, err)
-	assert.Equal(t, galleryNames, names, "InitAll should write all gallery themes")
+	assert.Equal(t, slices.Sorted(maps.Keys(gallery)), names, "InitAll should write all gallery themes")
 }
 
 func Test_initAll_preservesUserThemes(t *testing.T) {
@@ -507,18 +509,14 @@ func Test_initNames_notInGallery(t *testing.T) {
 	assert.Contains(t, err.Error(), "not found in gallery")
 }
 
-func Test_bundledNames(t *testing.T) {
-	names, err := NewCatalog("").bundledNames()
-	require.NoError(t, err)
-	assert.Equal(t, []string{"basic", "catppuccin-mocha", "default", "dracula", "gruvbox", "nord", "solarized-dark"}, names)
-}
-
 func TestBundledThemes_parseCorrectly(t *testing.T) {
 	gallery, err := NewCatalog("").gallery()
 	require.NoError(t, err)
 
-	names, err := NewCatalog("").bundledNames()
-	require.NoError(t, err)
+	names := []string{"basic", "catppuccin-mocha", "default", "dracula", "gruvbox", "nord", "solarized-dark"}
+	for name, th := range gallery {
+		assert.Equal(t, slices.Contains(names, name), th.Bundled, name)
+	}
 
 	for _, name := range names {
 		t.Run(name, func(t *testing.T) {
@@ -794,7 +792,7 @@ func Test_listOrdered(t *testing.T) {
 
 	// default theme must be first
 	assert.Equal(t, defaultThemeName, infos[0].Name)
-	assert.True(t, infos[0].InGallery)
+	assert.False(t, infos[0].Local)
 
 	// local theme should appear before bundled themes
 	var localIdx, firstBundledIdx int
@@ -802,9 +800,8 @@ func Test_listOrdered(t *testing.T) {
 		if info.Name == "my-local" {
 			localIdx = i
 			assert.True(t, info.Local)
-			assert.False(t, info.InGallery)
 		}
-		if info.Bundled && firstBundledIdx == 0 {
+		if info.Name == "basic" {
 			firstBundledIdx = i
 		}
 	}
@@ -833,16 +830,6 @@ func Test_gallery(t *testing.T) {
 		assert.True(t, th.Bundled, "%q should be marked bundled", name)
 		assert.NotEmpty(t, th.ChromaStyle)
 		assert.GreaterOrEqual(t, len(th.Colors), 16, "should have at least 16 required color keys")
-	}
-}
-
-func TestGalleryNames(t *testing.T) {
-	names, err := NewCatalog("").galleryNames()
-	require.NoError(t, err)
-	assert.GreaterOrEqual(t, len(names), 5)
-	// verify sorted
-	for i := 1; i < len(names); i++ {
-		assert.Less(t, names[i-1], names[i], "gallery names should be sorted")
 	}
 }
 

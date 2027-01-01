@@ -4,69 +4,122 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"slices"
 	"time"
 
+	"github.com/yousysadmin/igit/internal/annot"
+	"github.com/yousysadmin/igit/internal/forge"
 	"github.com/yousysadmin/igit/internal/fsutil"
 	"github.com/yousysadmin/igit/internal/session"
+	"github.com/yousysadmin/igit/internal/tui"
 )
 
 type finalizeReq struct {
 	opts          options
-	annotations   string
-	files         []string
+	annotations   []annot.Annotation
+	unplaced      []annot.Annotation // saved annotations the current diff could not place, they stay in the history entry
 	discarded     bool
 	gitRoot       string
 	workDir       string
 	signaled      bool
-	sessionOutput string // path chosen in-session via save-as, wins over every flag
-	repoLabel     string // session label for output-dir file naming
-	prNumber      int    // pull or merge request under review, 0 otherwise, recorded in the history entry
-	prHead        string // head commit of that request
-	prKind        string // history scope prefix of that request, "pr" or "mr"
-	restored      bool   // session continues a saved history entry
-	prPosted      bool   // the annotations were posted as a review, they live on the request now
-	prNote        string // printed on stderr after the output: the posted pull-request review, if any
+	runErr        error              // why the TUI ended, nil for a quit
+	sessionOutput string             // path chosen in-session via save-as, wins over every flag
+	repoLabel     string             // session label for output-dir file naming
+	request       forge.PullRequest  // the pull or merge request under review, zero otherwise
+	restored      bool               // session continues a saved history entry
+	submission    *tui.PRSubmission  // the review posted in the session, nil when there was none
+	posted        []annot.Annotation // the annotations that went out with it
 	stdout        io.Writer
 	stderr        io.Writer
 	now           func() time.Time // nil = time.Now
 }
 
 // finalize persists the review after p.Run() joins. A discarded review writes
-// nothing. A session that ends without annotations writes nothing either,
-// unless it continued a saved entry: then the history save clears that entry,
-// so deleting every annotation is not forgotten. a signal-driven exit
-// (r.signaled) stops after the history, never reaching the output handoff,
-// while a graceful exit also writes the annotation output.
+// nothing. Every other ending saves the history first, a crashed TUI included:
+// it is the safety net. The annotation output is handed over only after a quit.
 func finalize(r finalizeReq) error {
+	// a draft that was posted in part must not keep what the request carries
+	if !r.discarded || r.submission != nil {
+		r.saveHistory()
+	}
+
+	switch {
+	case r.signaled:
+		// a PTY hangup also surfaces a TUI error, which says nothing new
+		return nil
+	case r.runErr != nil:
+		r.printSubmission()
+		return fmt.Errorf("TUI error: %w", r.runErr)
+	}
+
+	defer r.printSubmission()
 	if r.discarded {
 		return nil
 	}
-	if r.annotations == "" && !r.restored {
-		return nil
-	}
-	// a posted review lives on the request now and comes back as a remote
-	// comment. keeping the local copy would show it twice next session and
-	// post it again with the next verdict, so the entry is cleared instead
-	histAnnotations := r.annotations
-	if r.prPosted {
-		histAnnotations = ""
-	}
-	saveHistory(histReq{opts: r.opts, annotations: histAnnotations, gitRoot: r.gitRoot, workDir: r.workDir, files: r.files, pr: r.prNumber, prHead: r.prHead, prKind: r.prKind})
-	if r.annotations == "" || r.signaled {
-		return nil
-	}
-	if r.prNote != "" && r.stderr != nil {
-		defer func() { _, _ = fmt.Fprintln(r.stderr, r.prNote) }()
-	}
+
 	return writeAnnotationOutput(annotationOutputReq{
 		opts:          r.opts,
-		output:        r.annotations,
+		output:        formatAnnotations(r.annotations),
 		sessionOutput: r.sessionOutput,
 		repoLabel:     r.repoLabel,
 		stdout:        r.stdout,
 		stderr:        r.stderr,
 		now:           r.now,
 	})
+}
+
+// saveHistory records the annotations under the review scope. A session that
+// ends without any leaves the history alone, unless it continued a saved entry
+// or posted it: then the entry is cleared, so deleting every annotation is not
+// forgotten. Posted annotations live on the request now and come back as remote
+// comments, a local copy would show them twice and post them again with the
+// next verdict.
+func (r finalizeReq) saveHistory() {
+	svc := historyService(r.opts)
+	if svc == nil || (len(r.annotations) == 0 && !r.restored && r.submission == nil) {
+		return
+	}
+
+	unposted := slices.DeleteFunc(slices.Clone(r.annotations), func(a annot.Annotation) bool {
+		return slices.Contains(r.posted, a)
+	})
+	params := historyParams(histReq{
+		opts: r.opts, gitRoot: r.gitRoot, workDir: r.workDir, request: r.request,
+		annotations: formatAnnotations(slices.Concat(r.unplaced, unposted)), files: annotatedFiles(unposted),
+	})
+	svc.Save(params)
+	if r.submission != nil {
+		svc.MarkReviewed(params, r.request.HeadSHA)
+	}
+}
+
+// printSubmission names the posted review on stderr.
+func (r finalizeReq) printSubmission() {
+	if r.submission != nil && r.stderr != nil {
+		_, _ = fmt.Fprintln(r.stderr, prSubmissionNote(r.submission, r.request.Noun()))
+	}
+}
+
+// formatAnnotations renders annotations the way a store writes them. Of two at
+// the same place the later one wins.
+func formatAnnotations(annots []annot.Annotation) string {
+	store := annot.NewStore()
+	for _, a := range annots {
+		store.Add(a)
+	}
+
+	return store.FormatOutput()
+}
+
+func annotatedFiles(annots []annot.Annotation) []string {
+	files := make([]string, 0, len(annots))
+	for _, a := range annots {
+		files = append(files, a.File)
+	}
+
+	slices.Sort(files)
+
+	return slices.Compact(files)
 }
 
 type annotationOutputReq struct {
@@ -84,6 +137,10 @@ type annotationOutputReq struct {
 // --output-dir, which writes a timestamped file AND prints to stdout so
 // pipelines keep working, (4) stdout only.
 func writeAnnotationOutput(r annotationOutputReq) error {
+	if r.output == "" {
+		return nil
+	}
+
 	switch {
 	case r.sessionOutput != "":
 		if err := writeOutputFile(r.sessionOutput, r.output); err != nil {
@@ -113,13 +170,10 @@ func writeAnnotationOutput(r annotationOutputReq) error {
 // writeOutputFile writes content atomically, expanding ~ and creating the
 // parent directory so a config-level output directory need not pre-exist.
 func writeOutputFile(path, content string) error {
-	path = fsutil.ExpandHome(path)
-	if err := fsutil.MkdirAllFor(path); err != nil {
+	if err := fsutil.SaveFile(path, []byte(content)); err != nil {
 		return fmt.Errorf("write output: %w", err)
 	}
-	if err := fsutil.AtomicWriteFile(path, []byte(content)); err != nil {
-		return fmt.Errorf("write output: %w", err)
-	}
+
 	return nil
 }
 

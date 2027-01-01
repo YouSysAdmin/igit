@@ -16,6 +16,9 @@ import (
 //			CloseFunc: func() error {
 //				panic("mock out the Close method")
 //			},
+//			SyncFunc: func() error {
+//				panic("mock out the Sync method")
+//			},
 //			WriteFunc: func(p []byte) (int, error) {
 //				panic("mock out the Write method")
 //			},
@@ -29,6 +32,9 @@ type tempFileMock struct {
 	// CloseFunc mocks the Close method.
 	CloseFunc func() error
 
+	// SyncFunc mocks the Sync method.
+	SyncFunc func() error
+
 	// WriteFunc mocks the Write method.
 	WriteFunc func(p []byte) (int, error)
 
@@ -37,6 +43,9 @@ type tempFileMock struct {
 		// Close holds details about calls to the Close method.
 		Close []struct {
 		}
+		// Sync holds details about calls to the Sync method.
+		Sync []struct {
+		}
 		// Write holds details about calls to the Write method.
 		Write []struct {
 			// P is the p argument value.
@@ -44,6 +53,7 @@ type tempFileMock struct {
 		}
 	}
 	lockClose sync.RWMutex
+	lockSync  sync.RWMutex
 	lockWrite sync.RWMutex
 }
 
@@ -71,6 +81,33 @@ func (mock *tempFileMock) CloseCalls() []struct {
 	mock.lockClose.RLock()
 	calls = mock.calls.Close
 	mock.lockClose.RUnlock()
+	return calls
+}
+
+// Sync calls SyncFunc.
+func (mock *tempFileMock) Sync() error {
+	if mock.SyncFunc == nil {
+		panic("tempFileMock.SyncFunc: method is nil but tempFile.Sync was just called")
+	}
+	callInfo := struct {
+	}{}
+	mock.lockSync.Lock()
+	mock.calls.Sync = append(mock.calls.Sync, callInfo)
+	mock.lockSync.Unlock()
+	return mock.SyncFunc()
+}
+
+// SyncCalls gets all the calls that were made to Sync.
+// Check the length with:
+//
+//	len(mockedtempFile.SyncCalls())
+func (mock *tempFileMock) SyncCalls() []struct {
+} {
+	var calls []struct {
+	}
+	mock.lockSync.RLock()
+	calls = mock.calls.Sync
+	mock.lockSync.RUnlock()
 	return calls
 }
 

@@ -27,6 +27,7 @@ func TestVersion(t *testing.T) {
 	}{
 		{"release build", "v0.1.0-abc1234-20260920T112233", "0.1.0", true},
 		{"tag without v", "0.2.3-abc1234-20260920T112233", "0.2.3", true},
+		{"release candidate", "v1.0.0-rc1-abc1234-20260920T112233", "1.0.0-rc1", true},
 		{"bare tag", "v1.2.3", "1.2.3", true},
 		{"branch build", "master-abc1234-20260920T112233", "", false},
 		{"unknown", "unknown", "", false},
@@ -49,7 +50,34 @@ func TestCompare(t *testing.T) {
 	assert.Zero(t, Compare("1.2.3", "v1.2.3"))
 	assert.Positive(t, Compare("1.2.3", "1.2.2"))
 	assert.Positive(t, Compare("2.0.0", "1.99.99"))
-	assert.Zero(t, Compare("1.0.0-rc1", "1.0.0"), "pre-release suffixes are not ordered")
+
+	// the order the semantic versioning document gives as its example
+	order := []string{
+		"1.0.0-alpha", "1.0.0-alpha.1", "1.0.0-alpha.beta", "1.0.0-beta", "1.0.0-beta.2",
+		"1.0.0-beta.11", "1.0.0-rc.1", "1.0.0", "1.0.1-rc1",
+	}
+	for i := 1; i < len(order); i++ {
+		assert.Negative(t, Compare(order[i-1], order[i]), "%s < %s", order[i-1], order[i])
+		assert.Positive(t, Compare(order[i], order[i-1]), "%s > %s", order[i], order[i-1])
+	}
+}
+
+func TestModuleVersion(t *testing.T) {
+	tests := map[string]string{
+		"v1.2.3":                                     "1.2.3",
+		"v1.2.3-rc.1":                                "1.2.3-rc.1",
+		"v1.2.3+dirty":                               "",
+		"v0.0.0-20260920112233-0123456789ab":         "",
+		"v1.2.4-0.20260920112233-0123456789ab":       "",
+		"v1.2.4-0.20260920112233-0123456789ab+dirty": "",
+		"(devel)":                                    "",
+		"":                                           "",
+	}
+	for version, want := range tests {
+		got, ok := ModuleVersion(version)
+		assert.Equal(t, want, got, version)
+		assert.Equal(t, want != "", ok, version)
+	}
 }
 
 func TestAssetName(t *testing.T) {

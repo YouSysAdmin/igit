@@ -6,16 +6,14 @@
 package forge
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"fmt"
-	"os/exec"
 	"slices"
 	"strings"
 
 	"github.com/yousysadmin/igit/internal/annot"
-	"github.com/yousysadmin/igit/internal/patch"
+	"github.com/yousysadmin/igit/internal/git"
 )
 
 // Kind names the hosting service behind a request.
@@ -55,6 +53,7 @@ type Client interface {
 // compares: the merge base of the head with the base branch, and the head.
 type PullRequest struct {
 	Forge     Kind
+	Host      string // GitHub host, github.com or an Enterprise one
 	Owner     string // GitHub owner
 	Repo      string // GitHub repository
 	Project   string // GitLab project path, groups included
@@ -68,6 +67,10 @@ type PullRequest struct {
 	StartSHA  string // GitLab diff_refs.start_sha, the base branch commit
 	Remote    string // local remote the request was fetched from, set by Prepare
 	MergeBase string // merge base of HeadSHA and the base branch, set by Prepare
+	// ReviewBase is the commit an incremental review starts from, empty when the
+	// session shows the whole request. Annotations on removed lines carry its
+	// line numbers, which are not the ones the service anchors to.
+	ReviewBase string
 }
 
 // Ref is the two-ref range the review renders: merge base .. head.
@@ -100,6 +103,17 @@ func KindNoun(k Kind) string {
 	return "pull request"
 }
 
+// requestName is the request in the middle of a sentence: "pull request #12"
+// or "merge request !12".
+func (pr PullRequest) requestName() string {
+	sigil := "#"
+	if pr.Forge == KindGitLab {
+		sigil = "!"
+	}
+
+	return fmt.Sprintf("%s %s%d", pr.Noun(), sigil, pr.Number)
+}
+
 // ScopeKind is the history scope prefix: "pr" or "mr".
 func (pr PullRequest) ScopeKind() string {
 	if pr.Forge == KindGitLab {
@@ -119,7 +133,7 @@ type Baseline struct {
 // baselineFor resolves rev to a commit the clone can read and reports how it
 // sits under the request head.
 func baselineFor(ctx context.Context, run Runner, dir string, pr PullRequest, rev string) (Baseline, error) {
-	sha, err := resolveCommit(ctx, run, dir, pr.Remote, rev)
+	sha, err := ensureCommit(ctx, run, dir, pr.Remote, rev)
 	if err != nil {
 		return Baseline{}, err
 	}
@@ -133,33 +147,6 @@ func baselineFor(ctx context.Context, run Runner, dir string, pr PullRequest, re
 		}
 	}
 	return b, nil
-}
-
-// resolveCommit turns rev into the full hash of a commit this clone can read.
-// A commit no ref reaches, an older review after a force push, is fetched from
-// the remote by object name, which the server only serves for a full hash.
-func resolveCommit(ctx context.Context, run Runner, dir, remote, rev string) (string, error) {
-	if sha, ok := localCommit(ctx, run, dir, rev); ok {
-		return sha, nil
-	}
-	if remote != "" && isFullHash(rev) {
-		// no refspec, so nothing lands under refs/ and the ref list stays clean
-		_, _ = run(ctx, dir, "git", "", "fetch", "--no-tags", remote, rev)
-		if sha, ok := localCommit(ctx, run, dir, rev); ok {
-			return sha, nil
-		}
-	}
-	return "", fmt.Errorf("cannot read commit %s in this clone", rev)
-}
-
-// localCommit is rev's full hash when the clone already has the object.
-func localCommit(ctx context.Context, run Runner, dir, rev string) (string, bool) {
-	out, err := run(ctx, dir, "git", "", "rev-parse", "--verify", "--quiet", rev+"^{commit}")
-	if err != nil {
-		return "", false
-	}
-	sha := strings.TrimSpace(out)
-	return sha, sha != ""
 }
 
 // Event is a review verdict. GitHub takes all three, GitLab maps them to
@@ -200,70 +187,19 @@ type Submission struct {
 	InBody   int // annotations folded into the review body
 }
 
-// Runner executes an external command in dir with stdin and returns its
-// stdout. The default runs the process. tests inject a fake.
-type Runner func(ctx context.Context, dir, name, stdin string, args ...string) (string, error)
-
-// CommandError is a failed gh, glab or git invocation with its stderr.
-type CommandError struct {
-	Name   string
-	Args   []string
-	Stderr string
-	Err    error
+// PartialError reports a review whose notes are published while its verdict is
+// not. Posting the same annotations again would duplicate them, so a retry
+// submits the verdict alone.
+type PartialError struct {
+	Submission Submission // what did land, with the comment event
+	Err        error
 }
 
-func (e *CommandError) Error() string {
-	msg := strings.TrimSpace(e.Stderr)
-	if msg == "" {
-		msg = e.Err.Error()
-	}
-	return e.Name + " " + strings.Join(e.Args, " ") + ": " + firstLine(msg)
+func (e *PartialError) Error() string {
+	return e.Err.Error() + " (notes are published, the verdict is not)"
 }
 
-func (e *CommandError) Unwrap() error { return e.Err }
-
-// Detail returns the complete stderr for popups.
-func (e *CommandError) Detail() string { return strings.TrimSpace(e.Stderr) }
-
-func firstLine(s string) string {
-	line, _, _ := strings.Cut(s, "\n")
-	return line
-}
-
-func execRunner(ctx context.Context, dir, name, stdin string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // args are built from parsed pull-request data, never from free text
-	cmd.Dir = dir
-	if stdin != "" {
-		cmd.Stdin = strings.NewReader(stdin)
-	}
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
-		return "", &CommandError{Name: name, Args: args, Stderr: stderr.String(), Err: err}
-	}
-	return stdout.String(), nil
-}
-
-// remoteFor picks the remote whose URL names the project path (owner/repo on
-// GitHub, the full group path on GitLab), falling back to origin.
-func remoteFor(ctx context.Context, run Runner, dir, project string) string {
-	out, err := run(ctx, dir, "git", "", "remote", "-v")
-	if err != nil {
-		return "origin"
-	}
-	want := strings.ToLower(project)
-	for line := range strings.SplitSeq(out, "\n") {
-		fields := strings.Fields(line)
-		if len(fields) < 2 || (len(fields) == 3 && fields[2] != "(fetch)") {
-			continue
-		}
-		url := strings.ToLower(strings.TrimSuffix(fields[1], ".git"))
-		if strings.HasSuffix(url, "/"+want) || strings.HasSuffix(url, ":"+want) {
-			return fields[0]
-		}
-	}
-	return "origin"
-}
+func (e *PartialError) Unwrap() error { return e.Err }
 
 // bodyFor renders the annotations that cannot be anchored as a list in the
 // review body, keeping their file (and line) so they stay actionable.
@@ -290,107 +226,20 @@ func bodyFor(outside []annot.Annotation) string {
 	return b.String()
 }
 
-// diffLines is the set of line numbers, per side, that a file's request diff
-// shows. oldOfNew pairs a context line's new number with its old one, GitLab
-// wants both for unchanged lines.
-type diffLines struct {
-	oldLines map[int]bool
-	newLines map[int]bool
-	oldOfNew map[int]int
-}
-
-// anchor turns annotations into a Plan: every file's diff is read once and
-// each annotation is placed on it or reported in Outside. The per-file diffs
-// come back too, for services that need more than a line and a side.
-func anchor(ctx context.Context, run Runner, dir string, pr PullRequest, annots []annot.Annotation) (Plan, map[string]*diffLines, error) {
-	var plan Plan
-	diffs := map[string]*diffLines{}
-	for _, a := range annots {
-		if a.Line == 0 {
-			// the review endpoints anchor comments to lines only. a whole-file
-			// note goes into the body with its path
-			plan.Outside = append(plan.Outside, a)
-			continue
-		}
-		dl, ok := diffs[a.File]
-		if !ok {
-			var err error
-			if dl, err = fileDiffLines(ctx, run, dir, pr, a.File); err != nil {
-				return Plan{}, nil, err
-			}
-			diffs[a.File] = dl
-		}
-		c, ok := dl.comment(a)
-		if !ok {
-			plan.Outside = append(plan.Outside, a)
-			continue
-		}
-		plan.Comments = append(plan.Comments, c)
-	}
-	return plan, diffs, nil
-}
-
-func fileDiffLines(ctx context.Context, run Runner, dir string, pr PullRequest, path string) (*diffLines, error) {
-	raw, err := run(ctx, dir, "git", "", "diff", "--no-color", "--no-ext-diff", "-U3", pr.MergeBase, pr.HeadSHA, "--", path)
-	if err != nil {
-		return nil, fmt.Errorf("diff %s: %w", path, err)
-	}
-	dl := &diffLines{oldLines: map[int]bool{}, newLines: map[int]bool{}, oldOfNew: map[int]int{}}
-	if strings.TrimSpace(raw) == "" {
-		return dl, nil
-	}
-	p, err := patch.Parse(raw)
-	if err != nil {
-		return nil, fmt.Errorf("parse diff of %s: %w", path, err)
-	}
-	for _, vl := range p.ViewLines() {
-		switch vl.Kind { //nolint:exhaustive // header and hunk-header rows carry no line numbers
-		case patch.KindContext:
-			dl.oldLines[vl.OldNum] = true
-			dl.newLines[vl.NewNum] = true
-			dl.oldOfNew[vl.NewNum] = vl.OldNum
-		case patch.KindAddition:
-			dl.newLines[vl.NewNum] = true
-		case patch.KindDeletion:
-			dl.oldLines[vl.OldNum] = true
-		}
-	}
-	return dl, nil
-}
-
-// comment anchors one annotation: removed lines sit on the old side, added
-// and context lines on the new side. A range whose end is outside the diff
-// collapses to its first line. a first line outside the diff cannot be posted.
-func (dl *diffLines) comment(a annot.Annotation) (Comment, bool) {
-	side, present := "RIGHT", dl.newLines
-	if a.Type == "-" {
-		side, present = "LEFT", dl.oldLines
-	}
-	if !present[a.Line] {
-		return Comment{}, false
-	}
-	c := Comment{Path: a.File, Body: a.Comment, Line: a.Line, Side: side}
-	if a.EndLine > a.Line && present[a.EndLine] {
-		c.StartLine, c.StartSide, c.Line = a.Line, side, a.EndLine
-	}
-	return c, true
-}
-
 // LineComment is an existing review comment. Line is 0 when the service
 // anchors it to the file rather than to a line, or when the line it was
 // written against is gone from the current diff. The Orig fields say where it
 // was written, which is all a reader has left once that happens.
 type LineComment struct {
-	Path      string
-	Line      int    // line on Side, the end of the range for multi-line comments
-	StartLine int    // 0 for single-line comments
-	Side      string // LEFT or RIGHT
-	Author    string
-	Body      string
-	Outdated  bool   // the request moved past the revision the comment was written on
-	OrigPath  string // path it was written against, empty when it is Path
-	OrigLine  int    // line it was written against, 0 when unknown
-	OrigSHA   string // commit it was written against, empty when unknown
+	Path     string
+	Line     int    // line on Side, the end of the range for multi-line comments
+	Side     string // LEFT or RIGHT
+	Author   string
+	Body     string
+	Outdated bool   // the request moved past the revision the comment was written on
+	OrigPath string // path it was written against, empty when it is Path
+	OrigLine int    // line it was written against, 0 when unknown
+	OrigSHA  string // commit it was written against, empty when unknown
 }
 
 // Summary is one entry of the open pull request list.
@@ -402,10 +251,12 @@ type Summary struct {
 	Draft  bool
 }
 
-// IsNoPullRequest reports whether err is gh telling that the current branch
-// has no pull request.
-func IsNoPullRequest(err error) bool {
-	return err != nil && strings.Contains(err.Error(), "no pull requests found")
+// newSummary builds a list entry from what the service sent.
+func newSummary(number int, title, author, branch string, draft bool) Summary {
+	return Summary{
+		Number: number, Title: normalizeLine(title), Author: normalizeLine(author),
+		Branch: normalizeLine(branch), Draft: draft,
+	}
 }
 
 // allVerdicts is the full set of events, in menu order.
@@ -413,9 +264,17 @@ var allVerdicts = []Event{EventComment, EventApprove, EventRequestChanges}
 
 // normalizeBody makes comment text safe to draw: the services return CRLF line
 // endings, and a bare carriage return sent to a terminal returns the cursor to
-// the start of the line, which overwrites whatever was drawn there.
+// the start of the line, which overwrites whatever was drawn there. Anyone can
+// write a comment, so escape sequences and other control bytes go too.
 func normalizeBody(s string) string {
 	s = strings.ReplaceAll(s, "\r\n", "\n")
 	s = strings.ReplaceAll(s, "\r", "\n")
-	return strings.TrimSpace(s)
+
+	return strings.TrimSpace(git.SanitizeCommitText(s))
+}
+
+// normalizeLine is normalizeBody for values shown on one line: titles, user
+// names, branches and the messages of the service.
+func normalizeLine(s string) string {
+	return strings.Join(strings.Fields(normalizeBody(s)), " ")
 }

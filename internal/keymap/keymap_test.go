@@ -2,6 +2,8 @@ package keymap
 
 import (
 	"errors"
+	"io"
+	"log"
 	"os"
 	"strings"
 	"testing"
@@ -17,7 +19,7 @@ func TestNormalizeKey_metaEnterIsAltEnter(t *testing.T) {
 }
 
 func TestActionJumpFile_RegistrationHelpAndDump(t *testing.T) {
-	assert.True(t, IsValidAction(ActionJumpFile))
+	assert.True(t, knownAction(ActionJumpFile))
 
 	km := Default()
 	assert.Equal(t, ActionJumpFile, km.Resolve("P"))
@@ -36,7 +38,7 @@ func TestActionJumpFile_RegistrationHelpAndDump(t *testing.T) {
 	assert.True(t, found, "jump_file should appear in File/Hunk help")
 
 	var dumped strings.Builder
-	require.NoError(t, km.Dump(&dumped))
+	require.NoError(t, km.dump(&dumped, ""))
 	assert.Contains(t, dumped.String(), "map P jump_file")
 }
 
@@ -51,7 +53,7 @@ func TestActionJumpFile_CustomConfiguration(t *testing.T) {
 	path := t.TempDir() + "/keybindings"
 	require.NoError(t, os.WriteFile(path, []byte("unmap P\nmap alt+f jump_file\n"), 0o600))
 
-	km, err := Load(path)
+	km, err := loadReview(path)
 	require.NoError(t, err)
 	assert.Empty(t, km.Resolve("P"))
 	assert.Equal(t, ActionJumpFile, km.Resolve("alt+f"))
@@ -263,7 +265,7 @@ func TestActionFlushOutput_HelpEntry(t *testing.T) {
 func TestActionFlushOutput_DumpEntry(t *testing.T) {
 	km := Default()
 	var buf strings.Builder
-	require.NoError(t, km.Dump(&buf))
+	require.NoError(t, km.dump(&buf, ""))
 	assert.Contains(t, buf.String(), "map O flush_output")
 }
 
@@ -297,7 +299,7 @@ func TestActionScrollConstants_NoDefaultBindings(t *testing.T) {
 }
 
 func TestParse_acceptsDeprecatedCommitInfoAlias(t *testing.T) {
-	maps, _, err := parse(strings.NewReader("map i commit_info\n"))
+	maps, _, err := parseReview(strings.NewReader("map i commit_info\n"))
 	require.NoError(t, err)
 	require.Len(t, maps, 1)
 	assert.Equal(t, "i", maps[0].key)
@@ -325,10 +327,10 @@ func TestInfo_roundTrip(t *testing.T) {
 
 	// dump -> parse round-trips the binding
 	var buf strings.Builder
-	require.NoError(t, km.Dump(&buf))
+	require.NoError(t, km.dump(&buf, ""))
 	assert.Contains(t, buf.String(), "map i info")
 
-	maps, _, err := parse(strings.NewReader(buf.String()))
+	maps, _, err := parseReview(strings.NewReader(buf.String()))
 	require.NoError(t, err)
 	var matched bool
 	for _, m := range maps {
@@ -369,7 +371,7 @@ func TestNormalizeKey(t *testing.T) {
 
 func TestParse_validMapLines(t *testing.T) {
 	input := strings.NewReader("map x quit\nmap ctrl+d half_page_down\n")
-	maps, unmaps, err := parse(input)
+	maps, unmaps, err := parseReview(input)
 	require.NoError(t, err)
 	assert.Empty(t, unmaps)
 	require.Len(t, maps, 2)
@@ -381,7 +383,7 @@ func TestParse_validMapLines(t *testing.T) {
 
 func TestParse_unmapLines(t *testing.T) {
 	input := strings.NewReader("unmap q\nunmap j\n")
-	maps, unmaps, err := parse(input)
+	maps, unmaps, err := parseReview(input)
 	require.NoError(t, err)
 	assert.Empty(t, maps)
 	assert.Equal(t, []string{"q", "j"}, unmaps)
@@ -389,7 +391,7 @@ func TestParse_unmapLines(t *testing.T) {
 
 func TestParse_commentsAndBlanks(t *testing.T) {
 	input := strings.NewReader("# comment\n\n  # indented comment\n  \nmap x quit\n")
-	maps, unmaps, err := parse(input)
+	maps, unmaps, err := parseReview(input)
 	require.NoError(t, err)
 	assert.Empty(t, unmaps)
 	require.Len(t, maps, 1)
@@ -398,7 +400,7 @@ func TestParse_commentsAndBlanks(t *testing.T) {
 
 func TestParse_unknownAction(t *testing.T) {
 	input := strings.NewReader("map x fly_away\nmap y quit\n")
-	maps, unmaps, err := parse(input)
+	maps, unmaps, err := parseReview(input)
 	require.NoError(t, err)
 	assert.Empty(t, unmaps)
 	// unknown action skipped, valid one kept
@@ -408,7 +410,7 @@ func TestParse_unknownAction(t *testing.T) {
 
 func TestParse_invalidLines(t *testing.T) {
 	input := strings.NewReader("map\nfoo bar baz\nmap x quit\n")
-	maps, _, err := parse(input)
+	maps, _, err := parseReview(input)
 	require.NoError(t, err)
 	// only valid line parsed
 	require.Len(t, maps, 1)
@@ -417,7 +419,7 @@ func TestParse_invalidLines(t *testing.T) {
 
 func TestParse_duplicateMapLastWins(t *testing.T) {
 	input := strings.NewReader("map x quit\nmap x help\n")
-	maps, _, err := parse(input)
+	maps, _, err := parseReview(input)
 	require.NoError(t, err)
 	// both entries returned. Load applies them in order (last wins)
 	require.Len(t, maps, 2)
@@ -427,7 +429,7 @@ func TestParse_duplicateMapLastWins(t *testing.T) {
 
 func TestParse_keyNormalization(t *testing.T) {
 	input := strings.NewReader("map page_down page_down\nmap Ctrl+D half_page_down\n")
-	maps, _, err := parse(input)
+	maps, _, err := parseReview(input)
 	require.NoError(t, err)
 	require.Len(t, maps, 2)
 	assert.Equal(t, "pgdown", maps[0].key) // normalized from page_down
@@ -436,14 +438,14 @@ func TestParse_keyNormalization(t *testing.T) {
 
 func TestParse_unmapNormalization(t *testing.T) {
 	input := strings.NewReader("unmap page_down\n")
-	_, unmaps, err := parse(input)
+	_, unmaps, err := parseReview(input)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"pgdown"}, unmaps)
 }
 
 func TestParse_ChordBinding(t *testing.T) {
 	input := strings.NewReader("map ctrl+w>x quit\n")
-	maps, _, err := parse(input)
+	maps, _, err := parseReview(input)
 	require.NoError(t, err)
 	require.Len(t, maps, 1)
 	assert.Equal(t, "ctrl+w>x", maps[0].key)
@@ -454,7 +456,7 @@ func TestParse_ChordBinding_NormalizesCase(t *testing.T) {
 	// leader is case-normalized via normalizeKey (ctrl+/alt+ lowercased)
 	// second-stage case is preserved (X stays X)
 	input := strings.NewReader("map Ctrl+W>X quit\n")
-	maps, _, err := parse(input)
+	maps, _, err := parseReview(input)
 	require.NoError(t, err)
 	require.Len(t, maps, 1)
 	assert.Equal(t, "ctrl+w>X", maps[0].key)
@@ -463,7 +465,7 @@ func TestParse_ChordBinding_NormalizesCase(t *testing.T) {
 
 func TestParse_ChordBinding_AltLeader(t *testing.T) {
 	input := strings.NewReader("map alt+t>n quit\n")
-	maps, _, err := parse(input)
+	maps, _, err := parseReview(input)
 	require.NoError(t, err)
 	require.Len(t, maps, 1)
 	assert.Equal(t, "alt+t>n", maps[0].key)
@@ -473,7 +475,7 @@ func TestParse_ChordBinding_AltLeaderCapitalizedPrefix(t *testing.T) {
 	// user-typed "Alt+T" must normalize the "Alt+" prefix to "alt+" (matches bubbletea),
 	// while preserving the "T" case because alt+T and alt+t are distinct in bubbletea.
 	input := strings.NewReader("map Alt+T>n theme_select\n")
-	maps, _, err := parse(input)
+	maps, _, err := parseReview(input)
 	require.NoError(t, err)
 	require.Len(t, maps, 1)
 	assert.Equal(t, "alt+T>n", maps[0].key)
@@ -482,7 +484,7 @@ func TestParse_ChordBinding_AltLeaderCapitalizedPrefix(t *testing.T) {
 
 func TestParse_ChordBinding_RejectsNonModifierLeader(t *testing.T) {
 	input := strings.NewReader("map g>g home\nmap ctrl+w>x quit\n")
-	maps, _, err := parse(input)
+	maps, _, err := parseReview(input)
 	require.NoError(t, err)
 	// only the valid chord should remain. g>g rejected
 	require.Len(t, maps, 1)
@@ -493,14 +495,14 @@ func TestParse_ChordBinding_RejectsNonModifierLeader(t *testing.T) {
 func TestParse_ChordBinding_RejectsShiftLeader(t *testing.T) {
 	// shift+ is neither ctrl+ nor alt+. rejected
 	input := strings.NewReader("map shift+w>x quit\n")
-	maps, _, err := parse(input)
+	maps, _, err := parseReview(input)
 	require.NoError(t, err)
 	assert.Empty(t, maps)
 }
 
 func TestParse_ChordBinding_RejectsThreeStage(t *testing.T) {
 	input := strings.NewReader("map ctrl+w>x>y quit\n")
-	maps, _, err := parse(input)
+	maps, _, err := parseReview(input)
 	require.NoError(t, err)
 	assert.Empty(t, maps)
 }
@@ -512,7 +514,7 @@ func TestParse_ChordBinding_RejectsEmptyHalves(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c, func(t *testing.T) {
-			maps, _, err := parse(strings.NewReader(c))
+			maps, _, err := parseReview(strings.NewReader(c))
 			require.NoError(t, err)
 			assert.Empty(t, maps, "input %q should parse to no map entries", c)
 		})
@@ -524,7 +526,7 @@ func TestParse_GreaterThanStandalone(t *testing.T) {
 	// with chord syntax. only rawKey values containing ">" AND longer than a
 	// single character trigger chord parsing
 	input := strings.NewReader("map > quit\nunmap >\n")
-	maps, unmaps, err := parse(input)
+	maps, unmaps, err := parseReview(input)
 	require.NoError(t, err)
 	assert.Equal(t, []mapEntry{{key: ">", action: ActionQuit}}, maps)
 	assert.Equal(t, []string{">"}, unmaps)
@@ -542,7 +544,7 @@ func TestParse_ChordBinding_RejectsEscSecondStage(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c, func(t *testing.T) {
-			maps, _, err := parse(strings.NewReader(c))
+			maps, _, err := parseReview(strings.NewReader(c))
 			require.NoError(t, err)
 			assert.Empty(t, maps, "input %q must be rejected", c)
 		})
@@ -551,14 +553,14 @@ func TestParse_ChordBinding_RejectsEscSecondStage(t *testing.T) {
 
 func TestParse_ChordBinding_UnmapChord(t *testing.T) {
 	input := strings.NewReader("unmap ctrl+w>x\n")
-	_, unmaps, err := parse(input)
+	_, unmaps, err := parseReview(input)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"ctrl+w>x"}, unmaps)
 }
 
 func TestParse_ChordBinding_UnmapInvalidChordSkipped(t *testing.T) {
 	input := strings.NewReader("unmap g>g\nunmap ctrl+w>x\n")
-	_, unmaps, err := parse(input)
+	_, unmaps, err := parseReview(input)
 	require.NoError(t, err)
 	// invalid chord leader rejected. only the valid chord unmap remains
 	assert.Equal(t, []string{"ctrl+w>x"}, unmaps)
@@ -569,7 +571,7 @@ func TestLoad_withOverrides(t *testing.T) {
 	err := os.WriteFile(tmpFile, []byte("map x quit\nunmap j\n"), 0o600)
 	require.NoError(t, err)
 
-	km, err := Load(tmpFile)
+	km, err := loadReview(tmpFile)
 	require.NoError(t, err)
 	assert.Equal(t, ActionQuit, km.Resolve("x"))    // new binding
 	assert.Equal(t, ActionQuit, km.Resolve("q"))    // default still works
@@ -582,14 +584,14 @@ func TestLoad_unmapThenRemap(t *testing.T) {
 	err := os.WriteFile(tmpFile, []byte("unmap q\nmap x quit\n"), 0o600)
 	require.NoError(t, err)
 
-	km, err := Load(tmpFile)
+	km, err := loadReview(tmpFile)
 	require.NoError(t, err)
 	assert.Equal(t, Action(""), km.Resolve("q")) // unmapped
 	assert.Equal(t, ActionQuit, km.Resolve("x")) // remapped
 }
 
 func TestLoad_missingFile(t *testing.T) {
-	_, err := Load("/nonexistent/path/keybindings")
+	_, err := loadReview("/nonexistent/path/keybindings")
 	assert.Error(t, err)
 }
 
@@ -598,31 +600,9 @@ func TestLoad_malformedLines(t *testing.T) {
 	err := os.WriteFile(tmpFile, []byte("garbage line\nmap x quit\n"), 0o600)
 	require.NoError(t, err)
 
-	km, err := Load(tmpFile)
+	km, err := loadReview(tmpFile)
 	require.NoError(t, err)
 	assert.Equal(t, ActionQuit, km.Resolve("x")) // valid line still applied
-}
-
-func TestLoadOrDefault_noFile(t *testing.T) {
-	km := LoadOrDefault("/nonexistent/path/keybindings")
-	// should return defaults
-	assert.Equal(t, ActionDown, km.Resolve("j"))
-	assert.Equal(t, ActionQuit, km.Resolve("q"))
-}
-
-func TestLoadOrDefault_emptyPath(t *testing.T) {
-	km := LoadOrDefault("")
-	assert.Equal(t, ActionDown, km.Resolve("j"))
-}
-
-func TestLoadOrDefault_withFile(t *testing.T) {
-	tmpFile := t.TempDir() + "/keybindings"
-	err := os.WriteFile(tmpFile, []byte("map x quit\n"), 0o600)
-	require.NoError(t, err)
-
-	km := LoadOrDefault(tmpFile)
-	assert.Equal(t, ActionQuit, km.Resolve("x"))
-	assert.Equal(t, ActionDown, km.Resolve("j")) // defaults still present
 }
 
 func TestLoad_unmapOfUnboundKey(t *testing.T) {
@@ -630,7 +610,7 @@ func TestLoad_unmapOfUnboundKey(t *testing.T) {
 	err := os.WriteFile(tmpFile, []byte("unmap z\n"), 0o600)
 	require.NoError(t, err)
 
-	km, err := Load(tmpFile)
+	km, err := loadReview(tmpFile)
 	require.NoError(t, err)
 	// should not panic, defaults should be intact
 	assert.Equal(t, ActionDown, km.Resolve("j"))
@@ -639,7 +619,7 @@ func TestLoad_unmapOfUnboundKey(t *testing.T) {
 func TestDump_format(t *testing.T) {
 	km := Default()
 	var buf strings.Builder
-	require.NoError(t, km.Dump(&buf))
+	require.NoError(t, km.dump(&buf, ""))
 	output := buf.String()
 
 	// should contain section headers
@@ -663,10 +643,10 @@ func TestDump_format(t *testing.T) {
 func TestDump_roundTrip(t *testing.T) {
 	km := Default()
 	var buf strings.Builder
-	require.NoError(t, km.Dump(&buf))
+	require.NoError(t, km.dump(&buf, ""))
 
 	// parse the dumped output
-	maps, unmaps, err := parse(strings.NewReader(buf.String()))
+	maps, unmaps, err := parseReview(strings.NewReader(buf.String()))
 	require.NoError(t, err)
 	assert.Empty(t, unmaps)
 
@@ -693,7 +673,7 @@ func TestDump_customBindings(t *testing.T) {
 	km.Bind("x", ActionQuit)
 
 	var buf strings.Builder
-	require.NoError(t, km.Dump(&buf))
+	require.NoError(t, km.dump(&buf, ""))
 	output := buf.String()
 
 	// x should appear as quit binding, q should not
@@ -709,14 +689,14 @@ func TestDump_chordWithSpaceSecondStageRoundTrip(t *testing.T) {
 	km.Bind("ctrl+w> ", ActionMarkReviewed)
 
 	var buf strings.Builder
-	require.NoError(t, km.Dump(&buf))
+	require.NoError(t, km.dump(&buf, ""))
 	output := buf.String()
 
 	assert.Contains(t, output, "map ctrl+w>space mark_reviewed", "chord second-stage space must dump as 'space' alias")
 	assert.NotContains(t, output, "map ctrl+w>  mark_reviewed", "no double-space output (would break reload)")
 
 	// round-trip: parse the dump and verify the chord binding survives
-	maps, _, err := parse(strings.NewReader(output))
+	maps, _, err := parseReview(strings.NewReader(output))
 	require.NoError(t, err)
 
 	rebuilt := &Keymap{bindings: make(map[string]Action), descriptions: defaultDescriptions()}
@@ -731,7 +711,7 @@ func TestDump_spaceKeyRoundTrip(t *testing.T) {
 	km.Bind(" ", ActionPageDown) // bind space to an action
 
 	var buf strings.Builder
-	require.NoError(t, km.Dump(&buf))
+	require.NoError(t, km.dump(&buf, ""))
 	output := buf.String()
 
 	// space key should be written as "space" alias, not literal " "
@@ -739,7 +719,7 @@ func TestDump_spaceKeyRoundTrip(t *testing.T) {
 	assert.NotContains(t, output, "map  page_down") // no bare space
 
 	// round-trip: parse the dump and verify space binding survives
-	maps, _, err := parse(strings.NewReader(output))
+	maps, _, err := parseReview(strings.NewReader(output))
 	require.NoError(t, err)
 
 	rebuilt := &Keymap{bindings: make(map[string]Action), descriptions: defaultDescriptions()}
@@ -754,7 +734,7 @@ func TestDump_unmappedActionOmitted(t *testing.T) {
 	km.Unbind("/") // search only has one key
 
 	var buf strings.Builder
-	require.NoError(t, km.Dump(&buf))
+	require.NoError(t, km.dump(&buf, ""))
 	output := buf.String()
 
 	// search action should not appear at all
@@ -764,7 +744,7 @@ func TestDump_unmappedActionOmitted(t *testing.T) {
 func TestDump_failingWriter(t *testing.T) {
 	km := Default()
 	w := &failWriter{errAfter: 0}
-	err := km.Dump(w)
+	err := km.dump(w, "")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "write error")
 }
@@ -772,7 +752,7 @@ func TestDump_failingWriter(t *testing.T) {
 func TestDump_failingWriterAfterSomeOutput(t *testing.T) {
 	km := Default()
 	w := &failWriter{errAfter: 5} // fail after 5 successful writes
-	err := km.Dump(w)
+	err := km.dump(w, "")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "write error")
 }
@@ -828,7 +808,7 @@ func TestAcceptance_dumpKeysShowsEffective(t *testing.T) {
 	// --dump-keys prints all effective bindings in parseable format
 	km := Default()
 	var buf strings.Builder
-	require.NoError(t, km.Dump(&buf))
+	require.NoError(t, km.dump(&buf, ""))
 	output := buf.String()
 	assert.Contains(t, output, "map j down")
 	assert.Contains(t, output, "map q quit")
@@ -844,7 +824,7 @@ func TestAcceptance_loadCustomFile(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, tmp.Close())
 
-	km, err := Load(tmp.Name())
+	km, err := loadReview(tmp.Name())
 	require.NoError(t, err)
 	assert.Equal(t, ActionQuit, km.Resolve("x"))
 	assert.Equal(t, Action(""), km.Resolve("q"))
@@ -873,7 +853,7 @@ func TestAcceptance_helpReflectsCustomBindings(t *testing.T) {
 func TestAcceptance_invalidActionWarnsNoCrash(t *testing.T) {
 	// invalid action names produce no error, just skip
 	input := strings.NewReader("map x fly_away\nmap y unknown_action\nmap z quit\n")
-	maps, _, err := parse(input)
+	maps, _, err := parseReview(input)
 	require.NoError(t, err)
 	require.Len(t, maps, 1, "only valid action should be parsed")
 	assert.Equal(t, ActionQuit, maps[0].action)
@@ -921,7 +901,7 @@ func TestLoad_ConflictDropsStandalone(t *testing.T) {
 	content := "map ctrl+w quit\nmap ctrl+w>x help\n"
 	require.NoError(t, os.WriteFile(tmpFile, []byte(content), 0o600))
 
-	km, err := Load(tmpFile)
+	km, err := loadReview(tmpFile)
 	require.NoError(t, err)
 
 	// the chord binding survives
@@ -937,7 +917,7 @@ func TestLoad_NoConflictKeepsBoth(t *testing.T) {
 	content := "map ctrl+w>x help\nmap ctrl+t quit\n"
 	require.NoError(t, os.WriteFile(tmpFile, []byte(content), 0o600))
 
-	km, err := Load(tmpFile)
+	km, err := loadReview(tmpFile)
 	require.NoError(t, err)
 
 	// chord survives
@@ -957,7 +937,7 @@ func TestLoad_ConflictInvalidatesChordCache(t *testing.T) {
 	content := "map ctrl+d>x help\n"
 	require.NoError(t, os.WriteFile(tmpFile, []byte(content), 0o600))
 
-	km, err := Load(tmpFile)
+	km, err := loadReview(tmpFile)
 	require.NoError(t, err)
 
 	// the default ctrl+d standalone binding was dropped by resolveConflicts
@@ -968,35 +948,16 @@ func TestLoad_ConflictInvalidatesChordCache(t *testing.T) {
 	assert.Equal(t, ActionHelp, km.Resolve("ctrl+d>x"))
 }
 
-func TestNormalizeKey_LatinPassThrough(t *testing.T) {
-	// ASCII keys must be returned unchanged. no spurious translation.
-	assert.Equal(t, "j", NormalizeKey("j"))
-	assert.Equal(t, "G", NormalizeKey("G"))
-	assert.Equal(t, "5", NormalizeKey("5"))
-}
-
-func TestNormalizeKey_MultiRunePassThrough(t *testing.T) {
-	// multi-character key strings (special keys, modifier combos) bypass
-	// the layout alias entirely.
-	assert.Equal(t, "esc", NormalizeKey("esc"))
-	assert.Equal(t, "ctrl+w", NormalizeKey("ctrl+w"))
-	assert.Equal(t, "tab", NormalizeKey("tab"))
-}
-
-func TestNormalizeKey_CyrillicToLatin(t *testing.T) {
-	// single-rune non-Latin keys translate to their Latin QWERTY equivalent.
-	tests := []struct{ in, want string }{
-		{"о", "j"}, {"л", "k"}, {"п", "g"}, {"я", "z"},
-		{"Я", "Z"}, {"О", "J"}, {"ь", "m"}, {"м", "v"},
+func TestLatinKey(t *testing.T) {
+	for in, want := range map[string]string{
+		"j": "j", "G": "G", "5": "5",
+		"esc": "esc", "ctrl+w": "ctrl+w", "alt+enter": "alt+enter", "alt+": "alt+", "": "",
+		"о": "j", "л": "k", "п": "g", "я": "z", "Я": "Z", "О": "J", "ь": "m", "м": "v",
+		"alt+п": "alt+g", "alt+П": "alt+G",
+		"日": "日",
+	} {
+		assert.Equal(t, want, latinKey(in), "latinKey(%q)", in)
 	}
-	for _, tc := range tests {
-		assert.Equal(t, tc.want, NormalizeKey(tc.in), "NormalizeKey(%q)", tc.in)
-	}
-}
-
-func TestNormalizeKey_UnmappedRunePassThrough(t *testing.T) {
-	// a non-Latin rune with no layout mapping returns unchanged.
-	assert.Equal(t, "日", NormalizeKey("日"))
 }
 
 func TestResolveChord_Direct(t *testing.T) {
@@ -1038,7 +999,7 @@ func TestResolveChord_LayoutFallbackMissingForMultiRuneSecond(t *testing.T) {
 
 func TestParse_casePreservedForSingleChars(t *testing.T) {
 	input := strings.NewReader("map N prev_item\nmap n next_item\n")
-	maps, _, err := parse(input)
+	maps, _, err := parseReview(input)
 	require.NoError(t, err)
 	require.Len(t, maps, 2)
 	assert.Equal(t, "N", maps[0].key)
@@ -1056,7 +1017,7 @@ func TestDump_RoundTripsChords(t *testing.T) {
 	km.Bind("ctrl+w>h", ActionHelp)
 
 	var buf strings.Builder
-	require.NoError(t, km.Dump(&buf))
+	require.NoError(t, km.dump(&buf, ""))
 	output := buf.String()
 
 	// chord keys appear verbatim in dump output
@@ -1065,7 +1026,7 @@ func TestDump_RoundTripsChords(t *testing.T) {
 	assert.Contains(t, output, "map ctrl+w>h help")
 
 	// parse the output back
-	maps, unmaps, err := parse(strings.NewReader(output))
+	maps, unmaps, err := parseReview(strings.NewReader(output))
 	require.NoError(t, err)
 	assert.Empty(t, unmaps)
 
@@ -1168,4 +1129,67 @@ func TestHelpSections_namesTheSpaceBar(t *testing.T) {
 		}
 		assert.True(t, found, "%s: the space bar is named in the help", name)
 	}
+}
+
+// loadReview loads the review half of a keybindings file.
+func loadReview(path string) (*Keymap, error) {
+	set, err := LoadSet(path)
+	if err != nil {
+		return nil, err
+	}
+
+	return set.Review, nil
+}
+
+// parseReview returns the review entries of a keybindings file.
+func parseReview(r io.Reader) (maps []mapEntry, unmaps []string, err error) {
+	allMaps, allUnmaps, err := parseModes(r)
+	for _, m := range allMaps {
+		if m.mode == "" {
+			maps = append(maps, m)
+		}
+	}
+
+	for _, u := range allUnmaps {
+		if u.mode == "" {
+			unmaps = append(unmaps, u.key)
+		}
+	}
+
+	return maps, unmaps, err
+}
+
+func TestNormalizeKey_namesIgnoreCase(t *testing.T) {
+	for in, want := range map[string]string{
+		"Enter": "enter", "Tab": "tab", "PgDown": "pgdown", "Shift+Tab": "shift+tab", "F5": "f5",
+		"Alt+Enter": "alt+enter", "Alt+Page_Down": "alt+pgdown", "meta+G": "alt+G",
+		"ctrl+m": "enter", "Ctrl+I": "tab", "Ж": "Ж",
+	} {
+		assert.Equal(t, want, normalizeKey(in), in)
+	}
+}
+
+func TestParse_ctrlEnterIsReported(t *testing.T) {
+	var out strings.Builder
+	log.SetOutput(&out)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+
+	maps, unmaps, err := parseReview(strings.NewReader("map ctrl+enter quit\nunmap Ctrl+Enter\n"))
+	require.NoError(t, err)
+	assert.Empty(t, maps, "bubbletea never reports it, so the binding would be dead")
+	assert.Empty(t, unmaps)
+	assert.Contains(t, out.String(), "keybindings:1: ctrl+enter cannot be bound")
+}
+
+func TestResolve_layoutFallbackUnderAlt(t *testing.T) {
+	km := Default()
+	assert.Equal(t, ActionToggleMode, km.Resolve("alt+п"), "the key that types g on a Latin layout")
+	assert.Empty(t, km.Resolve("alt+о"), "alt+j is not bound")
+
+	km.Bind("alt+w>x", ActionReload)
+	assert.True(t, km.IsChordLeader("alt+ц"))
+	assert.Equal(t, ActionReload, km.ResolveChord("alt+ц", "ч"))
+
+	km.Bind("alt+ц", ActionQuit)
+	assert.False(t, km.IsChordLeader("alt+ц"), "a key bound as itself wins")
 }

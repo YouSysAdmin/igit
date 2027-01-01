@@ -3,6 +3,7 @@ package session
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -55,7 +56,7 @@ func TestSave_RewritesOnlyWhenAnnotationsChange(t *testing.T) {
 	svc := New(t.TempDir())
 	p := Params{Path: "/repo/proj", Annotations: "## a.go:1 (+)\nfirst\n"}
 	svc.Save(p)
-	file := filepath.Join(svc.baseDir, "proj", "worktree.md")
+	file := filepath.Join(svc.historyDir(p), "worktree.md")
 	old := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
 	require.NoError(t, os.Chtimes(file, old, old))
 
@@ -83,7 +84,7 @@ func TestSave_RewritesOnlyWhenAnnotationsChange(t *testing.T) {
 func TestSave_PrunesOldestBeyondMaxEntries(t *testing.T) {
 	svc := New(t.TempDir())
 	svc.MaxEntries = 2
-	dir := filepath.Join(svc.baseDir, "proj")
+	dir := svc.historyDir(Params{Path: "/repo/proj"})
 	svc.Save(Params{Path: "/repo/proj", Ref: "a..b", Annotations: "## x:1 (+)\n1\n"})
 	require.NoError(t, os.Chtimes(filepath.Join(dir, "ref-a..b.md"), time.Unix(1000, 0), time.Unix(1000, 0)))
 	svc.Save(Params{Path: "/repo/proj", Ref: "c..d", Annotations: "## x:1 (+)\n2\n"})
@@ -100,10 +101,14 @@ func TestScopeName(t *testing.T) {
 	assert.Equal(t, "worktree-staged", ScopeName(Params{Staged: true}))
 	assert.Equal(t, "pr-42", ScopeName(Params{PR: 42, Ref: "abc..def"}))
 	assert.Equal(t, "ref-main..feature", ScopeName(Params{Ref: "main..feature"}))
-	assert.Equal(t, "ref-origin_main..feat_x_y", ScopeName(Params{Ref: "origin/main..feat/x y"}))
+	assert.Equal(t, "ref-origin_main..feat_x_y-"+shortHash("origin/main..feat/x y"), ScopeName(Params{Ref: "origin/main..feat/x y"}))
+	assert.NotEqual(t, ScopeName(Params{Ref: "feat/x"}), ScopeName(Params{Ref: "feat_x"}), "different refs, different entries")
 	assert.Equal(t, "ref-HEAD~3", ScopeName(Params{Ref: "HEAD~3"}))
-	long := ScopeName(Params{Ref: string(make([]byte, 200))})
-	assert.LessOrEqual(t, len(long), len("ref-")+80)
+
+	prefix := strings.Repeat("a", 200)
+	long := ScopeName(Params{Ref: prefix + "1"})
+	assert.LessOrEqual(t, len(long), len("ref-")+maxScopeLen+len("-12345678"))
+	assert.NotEqual(t, long, ScopeName(Params{Ref: prefix + "2"}), "the cut part still counts")
 }
 
 func TestList_MissingDirectoryAndBrokenFiles(t *testing.T) {
@@ -112,7 +117,7 @@ func TestList_MissingDirectoryAndBrokenFiles(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, entries)
 
-	dir := filepath.Join(svc.baseDir, "proj")
+	dir := svc.historyDir(Params{Path: "/repo/proj"})
 	require.NoError(t, os.MkdirAll(dir, 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "broken.md"), []byte("garbage without a section\n"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("ignored\n"), 0o600))
@@ -141,9 +146,7 @@ func TestReadEntry_StopsAtTheDiffSnapshot(t *testing.T) {
 func TestEntry_LabelWorkingTree(t *testing.T) {
 	e := Entry{Time: time.Date(2026, 9, 19, 11, 46, 0, 0, time.Local)}
 	assert.Equal(t, "2026-09-19 11:46  working tree  0 annotations", e.Label())
-}
 
-func TestHeadCommit(t *testing.T) {
-	assert.Empty(t, HeadCommit(""))
-	assert.Empty(t, HeadCommit(t.TempDir()), "not a repository")
+	e.Scope, e.PR = "mr-4", 4
+	assert.Contains(t, e.Label(), "MR !4")
 }

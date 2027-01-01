@@ -1,5 +1,10 @@
 package keymap
 
+import (
+	"strings"
+	"unicode/utf8"
+)
+
 // layoutAlias maps non-Latin characters to their Latin QWERTY equivalents
 // based on physical key position. When a user presses a key with a non-Latin
 // layout active, the terminal sends the non-Latin character. This map translates
@@ -63,12 +68,21 @@ var layoutAlias = map[rune]rune{
 	'ת': ',', 'ץ': '.',
 }
 
-// layoutResolve returns the Latin QWERTY equivalent of a non-Latin character,
-// and true if a mapping exists. Returns the original rune and false otherwise.
-func layoutResolve(r rune) (rune, bool) {
-	alias, ok := layoutAlias[r]
-	if ok {
-		return alias, true
+// latinKey returns the Latin QWERTY equivalent of a key a non-Latin layout
+// produced: a single character, alone or under alt ("alt+п" is "alt+g"). Every
+// other key is returned unchanged. ctrl needs no help, a terminal sends the
+// same control byte whatever the layout.
+func latinKey(key string) string {
+	char, alt := strings.CutPrefix(key, "alt+")
+	r, size := utf8.DecodeRuneInString(char)
+	latin, ok := layoutAlias[r]
+	if !ok || size != len(char) {
+		return key
 	}
-	return r, false
+
+	if alt {
+		return "alt+" + string(latin)
+	}
+
+	return string(latin)
 }

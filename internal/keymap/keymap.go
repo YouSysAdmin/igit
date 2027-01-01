@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"os"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -41,20 +40,6 @@ type Keymap struct {
 	chordPrefixCache map[string]struct{} // lazy cache of chord leader keys, nil = not yet built
 }
 
-// NormalizeKey returns the Latin QWERTY equivalent of a single non-Latin key
-// character, or the input unchanged when it has no mapping. Multi-character key
-// strings (e.g. "esc", "ctrl+w") pass through unchanged. Used by dispatch paths
-// that compare keys against literal bindings without going through Resolve, so
-// non-Latin layouts behave identically to Latin ones.
-func NormalizeKey(key string) string {
-	if r, size := utf8.DecodeRuneInString(key); size == len(key) {
-		if alias, ok := layoutResolve(r); ok {
-			return string(alias)
-		}
-	}
-	return key
-}
-
 // Resolve returns the action bound to the given key, or empty Action if unbound.
 // For non-Latin keyboard layouts, if the key has no direct binding, it is
 // translated to its Latin QWERTY equivalent and looked up again.
@@ -62,32 +47,22 @@ func (km *Keymap) Resolve(key string) Action {
 	if a, ok := km.bindings[key]; ok {
 		return a
 	}
-	// fallback: translate non-Latin character to Latin equivalent
-	if r, size := utf8.DecodeRuneInString(key); size == len(key) {
-		if alias, ok := layoutResolve(r); ok {
-			if a, ok := km.bindings[string(alias)]; ok {
-				return a
-			}
-		}
-	}
-	return ""
+
+	return km.bindings[latinKey(key)]
 }
 
 // ResolveChord returns the action bound to the chord (prefix, second), or empty
-// Action if unbound. Applies a layout-resolve fallback to the second key: when
-// the direct lookup misses and the second key is a single rune, the rune is
-// translated to its Latin QWERTY equivalent and the lookup is retried.
+// Action if unbound. The halves are looked up as typed first. Each one the
+// user's layout changed is then retried as its Latin QWERTY equivalent.
 func (km *Keymap) ResolveChord(prefix, second string) Action {
-	if a, ok := km.bindings[prefix+">"+second]; ok {
-		return a
-	}
-	if r, size := utf8.DecodeRuneInString(second); size == len(second) {
-		if alias, ok := layoutResolve(r); ok {
-			if a, ok := km.bindings[prefix+">"+string(alias)]; ok {
+	for _, p := range []string{prefix, latinKey(prefix)} {
+		for _, s := range []string{second, latinKey(second)} {
+			if a, ok := km.bindings[p+">"+s]; ok {
 				return a
 			}
 		}
 	}
+
 	return ""
 }
 
@@ -134,10 +109,25 @@ func (km *Keymap) chordPrefixes() map[string]struct{} {
 }
 
 // IsChordLeader returns true if the given key is the leader of any chord binding.
-// Lookup is O(1) via a cached prefix index, built on first call.
+// Lookup is O(1) via a cached prefix index, built on first call. Like Resolve it
+// falls back to the key's Latin equivalent when the key itself is not bound.
 func (km *Keymap) IsChordLeader(key string) bool {
-	_, ok := km.chordPrefixes()[key]
+	if _, ok := km.chordPrefixes()[key]; ok {
+		return true
+	}
+
+	if _, bound := km.bindings[key]; bound {
+		return false
+	}
+
+	_, ok := km.chordPrefixes()[latinKey(key)]
+
 	return ok
+}
+
+// offers reports whether the mode this keymap belongs to handles the action.
+func (km *Keymap) offers(action Action) bool {
+	return slices.ContainsFunc(km.descriptions, func(e HelpEntry) bool { return e.Action == action })
 }
 
 // HelpSections returns grouped help entries with effective key bindings.
@@ -178,14 +168,9 @@ func (km *Keymap) HelpSections() []HelpSection {
 	return sections
 }
 
-// Dump writes the effective bindings to w in the keybindings file format,
-// grouped by section with # comments. Output can be loaded back with Load.
-func (km *Keymap) Dump(w io.Writer) error {
-	return km.dump(w, "")
-}
-
 // dump writes the effective bindings with every key prefixed by prefix
-// ("commit:" for the commit-mode map, empty for the review map).
+// ("commit:" for the commit-mode map, empty for the review map), grouped by
+// section with # comments.
 func (km *Keymap) dump(w io.Writer, prefix string) error {
 	sections := km.HelpSections()
 	for i, sec := range sections {
@@ -200,7 +185,7 @@ func (km *Keymap) dump(w io.Writer, prefix string) error {
 		for _, entry := range sec.Entries {
 			keys := km.KeysFor(entry.Action)
 			for _, k := range keys {
-				if _, err := fmt.Fprintf(w, "map %s%s %s\n", prefix, km.dumpKeyName(k), entry.Action); err != nil {
+				if _, err := fmt.Fprintf(w, "map %s%s %s\n", prefix, DisplayKey(k), entry.Action); err != nil {
 					return fmt.Errorf("dump keybindings: %w", err)
 				}
 			}
@@ -216,7 +201,8 @@ var reverseAliases = map[string]string{
 }
 
 // DisplayKey converts a canonical key string to the user-friendly name used in
-// help, legends and the keybindings file ("space" for " ". chords keep ">").
+// help, legends and the keybindings file ("space" for " "). The halves of a
+// chord are named on their own.
 func DisplayKey(key string) string {
 	if leader, second, ok := strings.Cut(key, ">"); ok {
 		return DisplayKey(leader) + ">" + DisplayKey(second)
@@ -226,12 +212,6 @@ func DisplayKey(key string) string {
 	}
 	return key
 }
-
-// dumpKeyName converts a canonical key string to a user-friendly name for dump output.
-// keys that are whitespace-only need special handling so the output can be reloaded.
-// chord keys are split on ">" and each half is dumped independently so that an embedded
-// literal space in either half is rewritten to its "space" alias, preserving the round-trip.
-func (km *Keymap) dumpKeyName(key string) string { return DisplayKey(key) }
 
 // mapEntry represents a parsed "map <key> <action>" line. mode is "" for the
 // review keymap and modeCommit for a "commit:"-prefixed key.
@@ -257,35 +237,62 @@ func splitMode(rawKey string) (mode, key string) {
 // keyAliases maps user-friendly key names to bubbletea's KeyMsg.String() output.
 // keys that already match bubbletea's output are not listed here.
 var keyAliases = map[string]string{
-	"page_down":  "pgdown",
-	"page_up":    "pgup",
-	"pagedown":   "pgdown",
-	"pageup":     "pgup",
-	"escape":     "esc",
-	"return":     "enter",
-	"space":      " ",
-	"ctrl+enter": "ctrl+m", // bubbletea maps enter to ctrl+m internally
-	"meta+enter": "alt+enter",
+	"page_down": "pgdown",
+	"page_up":   "pgup",
+	"pagedown":  "pgdown",
+	"pageup":    "pgup",
+	"escape":    "esc",
+	"return":    "enter",
+	"space":     " ",
+
+	// a terminal sends the same byte for both, bubbletea names it after the key
+	"ctrl+m": "enter",
+	"ctrl+i": "tab",
+	"ctrl+[": "esc",
+}
+
+// unsendableKeys are names of keys no terminal reports to igit, with what to
+// bind instead.
+var unsendableKeys = map[string]string{
+	"ctrl+enter": "the terminal sends it as plain enter, map enter or alt+enter instead",
 }
 
 // normalizeKey converts a user-provided key name to the canonical form
-// used by bubbletea's KeyMsg.String(). Returns the normalized key.
+// used by bubbletea's KeyMsg.String(). Names of keys do not depend on case
+// ("Enter", "PgDown"), single characters do: j and J are different keys, and so
+// are alt+t and alt+T.
 func normalizeKey(key string) string {
+	if utf8.RuneCountInString(key) == 1 {
+		return key
+	}
+
 	lower := strings.ToLower(key)
 	if alias, ok := keyAliases[lower]; ok {
 		return alias
 	}
-	// ctrl+ prefixed keys are always lowercase in bubbletea
-	if strings.HasPrefix(lower, "ctrl+") {
-		return lower
+
+	for _, prefix := range []string{"alt+", "meta+"} {
+		if strings.HasPrefix(lower, prefix) && len(key) > len(prefix) {
+			return "alt+" + normalizeKey(key[len(prefix):])
+		}
 	}
-	// alt+ prefixed keys: lowercase only the "alt+" prefix. preserve post-prefix
-	// case because bubbletea distinguishes alt+t from alt+T (shift-modifier matters)
-	if strings.HasPrefix(lower, "alt+") {
-		return "alt+" + key[4:]
+
+	return lower
+}
+
+// parseKey reads the key of a map or unmap line: one key or a chord. ok is
+// false, after a warning, for one that cannot be bound.
+func parseKey(rawKey string, lineNum int) (key string, ok bool) {
+	if strings.Contains(rawKey, ">") && rawKey != ">" {
+		return parseChordKey(rawKey, lineNum)
 	}
-	// preserve original case for single chars (j vs J matters)
-	return key
+
+	if why, unsendable := unsendableKeys[strings.ToLower(rawKey)]; unsendable {
+		log.Printf("[WARN] keybindings:%d: %s cannot be bound, %s, skipping", lineNum, rawKey, why)
+		return "", false
+	}
+
+	return normalizeKey(rawKey), true
 }
 
 // parseChordKey validates and normalizes a chord key of the form "<leader>><second>".
@@ -316,27 +323,6 @@ func parseChordKey(rawKey string, lineNum int) (string, bool) {
 		return "", false
 	}
 	return leaderNorm + ">" + secondNorm, true
-}
-
-// parse reads keybinding definitions from r and returns the review-mode map
-// entries and unmap keys. commit-mode ("commit:"-prefixed) lines are dropped.
-// See parseModes for the full result.
-func parse(r io.Reader) (maps []mapEntry, unmaps []string, err error) {
-	allMaps, allUnmaps, err := parseModes(r)
-	if err != nil {
-		return nil, nil, err
-	}
-	for _, m := range allMaps {
-		if m.mode == "" {
-			maps = append(maps, m)
-		}
-	}
-	for _, u := range allUnmaps {
-		if u.mode == "" {
-			unmaps = append(unmaps, u.key)
-		}
-	}
-	return maps, unmaps, nil
 }
 
 // parseModes reads keybinding definitions from r and returns map and unmap entries
@@ -377,26 +363,21 @@ func parseModes(r io.Reader) (maps, unmaps []mapEntry, err error) {
 			if deprecated {
 				warnOnceDeprecatedAlias(rawAction, action)
 			}
-			if strings.Contains(rawKey, ">") && rawKey != ">" {
-				key, ok := parseChordKey(rawKey, lineNum)
-				if !ok {
-					continue
-				}
-				maps = append(maps, mapEntry{key: key, action: action, mode: mode})
+
+			key, ok := parseKey(rawKey, lineNum)
+			if !ok {
 				continue
 			}
-			maps = append(maps, mapEntry{key: normalizeKey(rawKey), action: action, mode: mode})
+
+			maps = append(maps, mapEntry{key: key, action: action, mode: mode})
 		case "unmap":
 			mode, rawKey := splitMode(fields[1])
-			if strings.Contains(rawKey, ">") && rawKey != ">" {
-				key, ok := parseChordKey(rawKey, lineNum)
-				if !ok {
-					continue
-				}
-				unmaps = append(unmaps, mapEntry{key: key, mode: mode})
+			key, ok := parseKey(rawKey, lineNum)
+			if !ok {
 				continue
 			}
-			unmaps = append(unmaps, mapEntry{key: normalizeKey(rawKey), mode: mode})
+
+			unmaps = append(unmaps, mapEntry{key: key, mode: mode})
 		default:
 			log.Printf("[WARN] keybindings:%d: unknown command %q in line %q, skipping", lineNum, cmd, line)
 		}
@@ -405,34 +386,6 @@ func parseModes(r io.Reader) (maps, unmaps []mapEntry, err error) {
 		return nil, nil, fmt.Errorf("reading keybindings: %w", err)
 	}
 	return maps, unmaps, nil
-}
-
-// Load reads a keybindings file from path and returns a Keymap with defaults
-// overridden by the file contents. Returns error if the file cannot be opened or parsed.
-func Load(path string) (*Keymap, error) {
-	f, err := os.Open(path) //nolint:gosec // path is user-provided config file location
-	if err != nil {
-		return nil, fmt.Errorf("opening keybindings file: %w", err)
-	}
-	defer f.Close()
-
-	maps, unmaps, err := parse(f)
-	if err != nil {
-		return nil, err
-	}
-
-	km := Default()
-
-	// apply unmaps first, then maps (so "unmap q" + "map x quit" works)
-	for _, key := range unmaps {
-		km.Unbind(key)
-	}
-	for _, m := range maps {
-		km.Bind(m.key, m.action)
-	}
-
-	km.resolveConflicts()
-	return km, nil
 }
 
 // resolveConflicts drops any standalone binding whose key is also a chord leader.
@@ -451,21 +404,4 @@ func (km *Keymap) resolveConflicts() {
 		}
 	}
 	km.chordPrefixCache = nil
-}
-
-// LoadOrDefault loads keybindings from path if the file exists, otherwise returns
-// Default(). Parse errors are logged as warnings and Default() is returned.
-func LoadOrDefault(path string) *Keymap {
-	if path == "" {
-		return Default()
-	}
-	if _, err := os.Stat(path); os.IsNotExist(err) {
-		return Default()
-	}
-	km, err := Load(path)
-	if err != nil {
-		log.Printf("[WARN] failed to load keybindings from %s: %v, using defaults", path, err)
-		return Default()
-	}
-	return km
 }

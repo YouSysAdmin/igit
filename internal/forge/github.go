@@ -28,9 +28,6 @@ type GitHub struct {
 	run Runner
 }
 
-// New returns a GitHub client for the clone at dir.
-func New(dir string) *GitHub { return &GitHub{dir: dir, run: execRunner} }
-
 // NewWithRunner returns a client whose commands go through run.
 func NewWithRunner(dir string, run Runner) *GitHub { return &GitHub{dir: dir, run: run} }
 
@@ -42,15 +39,42 @@ func (g *GitHub) Available() error {
 	return nil
 }
 
-var pullURLRe = regexp.MustCompile(`github\.com/([^/]+)/([^/]+)/pull/(\d+)`)
+// publicHost is where gh sends API calls on its own.
+const publicHost = "github.com"
 
-// parsePullURL extracts owner and repository from a pull request URL.
-func parsePullURL(url string) (owner, repo string, err error) {
+// pullURLRe accepts any host, GitHub Enterprise lives on the company's own.
+var pullURLRe = regexp.MustCompile(`^https?://([^/]+)/([^/]+)/([^/]+)/pull/(\d+)`)
+
+// parsePullURL extracts host, owner and repository from a pull request URL.
+func parsePullURL(url string) (host, owner, repo string, err error) {
 	m := pullURLRe.FindStringSubmatch(url)
 	if m == nil {
-		return "", "", fmt.Errorf("unexpected pull request url %q", url)
+		return "", "", "", fmt.Errorf("unexpected pull request url %q", url)
 	}
-	return m[1], m[2], nil
+
+	return strings.ToLower(m[1]), m[2], m[3], nil
+}
+
+// api runs `gh api` against the host the pull request lives on.
+func (g *GitHub) api(ctx context.Context, pr PullRequest, stdin string, args ...string) (string, error) {
+	full := []string{"api"}
+	if pr.Host != "" && pr.Host != publicHost {
+		full = append(full, "--hostname", pr.Host)
+	}
+
+	return g.run(ctx, g.dir, "gh", stdin, append(full, args...)...)
+}
+
+// pages reads every page of a pull request list endpoint ("comments").
+func (g *GitHub) pages(ctx context.Context, pr PullRequest, list string) (string, error) {
+	return g.api(ctx, pr, "", "--paginate", "--slurp", "-H", acceptJSON, pullEndpoint(pr, list))
+}
+
+const acceptJSON = "Accept: application/vnd.github+json"
+
+// pullEndpoint is the REST path of something that belongs to the pull request.
+func pullEndpoint(pr PullRequest, what string) string {
+	return fmt.Sprintf("repos/%s/%s/pulls/%d/%s", pr.Owner, pr.Repo, pr.Number, what)
 }
 
 // Resolve looks up a pull request through gh: ref is a number, a URL, a
@@ -76,7 +100,7 @@ func (g *GitHub) Resolve(ctx context.Context, ref string) (PullRequest, error) {
 	if uerr := json.Unmarshal([]byte(out), &v); uerr != nil {
 		return PullRequest{}, fmt.Errorf("parse gh pr view output: %w", uerr)
 	}
-	owner, repo, err := parsePullURL(v.URL)
+	host, owner, repo, err := parsePullURL(v.URL)
 	if err != nil {
 		return PullRequest{}, err
 	}
@@ -85,7 +109,7 @@ func (g *GitHub) Resolve(ctx context.Context, ref string) (PullRequest, error) {
 	}
 	return PullRequest{
 		Forge: KindGitHub,
-		Owner: owner, Repo: repo, Number: v.Number, URL: v.URL, Title: strings.TrimSpace(v.Title),
+		Host:  host, Owner: owner, Repo: repo, Number: v.Number, URL: normalizeLine(v.URL), Title: normalizeLine(v.Title),
 		BaseRef: v.BaseRefName, HeadRef: v.HeadRefName, HeadSHA: v.HeadRefOid,
 	}, nil
 }
@@ -94,22 +118,12 @@ func (g *GitHub) Resolve(ctx context.Context, ref string) (PullRequest, error) {
 // that points at the repository, then records the merge base the review
 // starts from. Nothing is checked out.
 func (g *GitHub) Prepare(ctx context.Context, pr *PullRequest) error {
-	remote := remoteFor(ctx, g.run, g.dir, pr.Owner+"/"+pr.Repo)
-	headRef := fmt.Sprintf("+refs/pull/%d/head:refs/remotes/%s/pr/%d", pr.Number, remote, pr.Number)
-	baseRef := fmt.Sprintf("+refs/heads/%s:refs/remotes/%s/%s", pr.BaseRef, remote, pr.BaseRef)
-	if _, err := g.run(ctx, g.dir, "git", "", "fetch", "--no-tags", "--no-write-fetch-head", remote, headRef, baseRef); err != nil {
-		return fmt.Errorf("fetch pull request #%d from %s: %w", pr.Number, remote, err)
-	}
-	out, err := g.run(ctx, g.dir, "git", "", "merge-base", remote+"/"+pr.BaseRef, pr.HeadSHA)
+	err := fetchRequest(ctx, g.run, g.dir, pr, pr.Owner+"/"+pr.Repo, fmt.Sprintf("refs/pull/%d/head", pr.Number), "pr")
 	if err != nil {
-		return fmt.Errorf("merge base of %s and %s: %w", pr.BaseRef, pr.HeadSHA, err)
+		return err
 	}
-	pr.Remote = remote
-	pr.MergeBase = strings.TrimSpace(out)
-	if pr.MergeBase == "" {
-		return fmt.Errorf("no merge base between %s and pull request #%d", pr.BaseRef, pr.Number)
-	}
-	return nil
+
+	return setMergeBase(ctx, g.run, g.dir, pr)
 }
 
 // Plan converts annotations into review comments. Every annotated line is
@@ -129,7 +143,9 @@ func (g *GitHub) Verdicts() []Event { return slices.Clone(allVerdicts) }
 
 // IsNoRequest reports whether err is gh telling that the current branch has
 // no pull request.
-func (g *GitHub) IsNoRequest(err error) bool { return IsNoPullRequest(err) }
+func (g *GitHub) IsNoRequest(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "no pull requests found")
+}
 
 // Submit posts the annotations as one review with the given verdict and
 // returns where it landed.
@@ -143,8 +159,7 @@ func (g *GitHub) Submit(ctx context.Context, pr PullRequest, event Event, annots
 	if err != nil {
 		return Submission{}, fmt.Errorf("encode review: %w", err)
 	}
-	endpoint := fmt.Sprintf("repos/%s/%s/pulls/%d/reviews", pr.Owner, pr.Repo, pr.Number)
-	out, err := g.run(ctx, g.dir, "gh", string(payload), "api", "-X", "POST", "-H", "Accept: application/vnd.github+json", endpoint, "--input", "-")
+	out, err := g.api(ctx, pr, string(payload), "-X", "POST", "-H", acceptJSON, pullEndpoint(pr, "reviews"), "--input", "-")
 	if err != nil {
 		return Submission{}, fmt.Errorf("post review: %w", err)
 	}
@@ -152,7 +167,7 @@ func (g *GitHub) Submit(ctx context.Context, pr PullRequest, event Event, annots
 		HTMLURL string `json:"html_url"`
 	}
 	_ = json.Unmarshal([]byte(out), &resp) // a missing url is not a failure, the review is posted
-	url := resp.HTMLURL
+	url := normalizeLine(resp.HTMLURL)
 	if url == "" {
 		url = pr.URL
 	}
@@ -165,15 +180,13 @@ func (g *GitHub) Submit(ctx context.Context, pr PullRequest, event Event, annots
 // marked outdated, so a second review never loses what the first one said.
 // Every page is fetched.
 func (g *GitHub) Comments(ctx context.Context, pr PullRequest) ([]LineComment, error) {
-	endpoint := fmt.Sprintf("repos/%s/%s/pulls/%d/comments", pr.Owner, pr.Repo, pr.Number)
-	out, err := g.run(ctx, g.dir, "gh", "", "api", "--paginate", "--slurp", "-H", "Accept: application/vnd.github+json", endpoint)
+	out, err := g.pages(ctx, pr, "comments")
 	if err != nil {
 		return nil, fmt.Errorf("list review comments: %w", err)
 	}
-	var pages [][]struct {
+	type comment struct {
 		Path        string `json:"path"`
 		Line        *int   `json:"line"`
-		StartLine   *int   `json:"start_line"`
 		OrigLine    *int   `json:"original_line"`
 		OrigSHA     string `json:"original_commit_id"`
 		SubjectType string `json:"subject_type"`
@@ -183,19 +196,18 @@ func (g *GitHub) Comments(ctx context.Context, pr PullRequest) ([]LineComment, e
 			Login string `json:"login"`
 		} `json:"user"`
 	}
-	if strings.TrimSpace(out) == "" {
-		return nil, nil
+	pages, err := decode[[][]comment](out, "review comments")
+	if err != nil {
+		return nil, err
 	}
-	if err := json.Unmarshal([]byte(out), &pages); err != nil {
-		return nil, fmt.Errorf("parse review comments: %w", err)
-	}
+
 	var comments []LineComment
 	for _, page := range pages {
 		for _, c := range page {
 			if c.Path == "" {
 				continue // nothing to anchor it to, not even a file
 			}
-			lc := LineComment{Path: c.Path, Side: c.Side, Author: c.User.Login, Body: normalizeBody(c.Body)}
+			lc := LineComment{Path: c.Path, Side: c.Side, Author: normalizeLine(c.User.Login), Body: normalizeBody(c.Body)}
 			if lc.Side == "" {
 				lc.Side = "RIGHT"
 			}
@@ -204,9 +216,6 @@ func (g *GitHub) Comments(ctx context.Context, pr PullRequest) ([]LineComment, e
 				// a comment on the file itself, it never had a line
 			case c.Line != nil && *c.Line > 0:
 				lc.Line = *c.Line
-				if c.StartLine != nil && *c.StartLine > 0 && *c.StartLine < lc.Line {
-					lc.StartLine = *c.StartLine
-				}
 			default:
 				// GitHub reports no current line: the code it sat on changed
 				lc.Outdated, lc.OrigSHA = true, c.OrigSHA
@@ -226,7 +235,7 @@ func (g *GitHub) ListOpen(ctx context.Context) ([]Summary, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list pull requests: %w", err)
 	}
-	var v []struct {
+	type request struct {
 		Number      int    `json:"number"`
 		Title       string `json:"title"`
 		HeadRefName string `json:"headRefName"`
@@ -235,16 +244,16 @@ func (g *GitHub) ListOpen(ctx context.Context) ([]Summary, error) {
 			Login string `json:"login"`
 		} `json:"author"`
 	}
-	if strings.TrimSpace(out) == "" {
-		return nil, nil
+	v, err := decode[[]request](out, "pull request list")
+	if err != nil {
+		return nil, err
 	}
-	if err := json.Unmarshal([]byte(out), &v); err != nil {
-		return nil, fmt.Errorf("parse pull request list: %w", err)
-	}
-	list := make([]Summary, 0, len(v))
+
+	var list []Summary
 	for _, p := range v {
-		list = append(list, Summary{Number: p.Number, Title: strings.TrimSpace(p.Title), Author: p.Author.Login, Branch: p.HeadRefName, Draft: p.IsDraft})
+		list = append(list, newSummary(p.Number, p.Title, p.Author.Login, p.HeadRefName, p.IsDraft))
 	}
+
 	return list, nil
 }
 
@@ -265,19 +274,15 @@ func (g *GitHub) Since(ctx context.Context, pr PullRequest, rev string) (Baselin
 // on, empty when there is none. Pending reviews are drafts and are skipped, a
 // dismissed one still says what was last looked at.
 func (g *GitHub) lastReviewed(ctx context.Context, pr PullRequest) (string, error) {
-	login, err := g.login(ctx)
+	login, err := g.login(ctx, pr)
 	if err != nil || login == "" {
 		return "", err
 	}
-	endpoint := fmt.Sprintf("repos/%s/%s/pulls/%d/reviews", pr.Owner, pr.Repo, pr.Number)
-	out, err := g.run(ctx, g.dir, "gh", "", "api", "--paginate", "--slurp", "-H", "Accept: application/vnd.github+json", endpoint)
+	out, err := g.pages(ctx, pr, "reviews")
 	if err != nil {
 		return "", fmt.Errorf("list reviews: %w", err)
 	}
-	if strings.TrimSpace(out) == "" {
-		return "", nil
-	}
-	var pages [][]struct {
+	type review struct {
 		ID          int64  `json:"id"`
 		State       string `json:"state"`
 		CommitID    string `json:"commit_id"`
@@ -286,9 +291,11 @@ func (g *GitHub) lastReviewed(ctx context.Context, pr PullRequest) (string, erro
 			Login string `json:"login"`
 		} `json:"user"`
 	}
-	if err := json.Unmarshal([]byte(out), &pages); err != nil {
-		return "", fmt.Errorf("parse reviews: %w", err)
+	pages, err := decode[[][]review](out, "reviews")
+	if err != nil {
+		return "", err
 	}
+
 	var bestAt string
 	var bestID int64
 	var commit string
@@ -306,16 +313,15 @@ func (g *GitHub) lastReviewed(ctx context.Context, pr PullRequest) (string, erro
 }
 
 // login is the user gh acts as.
-func (g *GitHub) login(ctx context.Context) (string, error) {
-	out, err := g.run(ctx, g.dir, "gh", "", "api", "user")
+func (g *GitHub) login(ctx context.Context, pr PullRequest) (string, error) {
+	out, err := g.api(ctx, pr, "", "user")
 	if err != nil {
 		return "", fmt.Errorf("current user: %w", err)
 	}
-	var v struct {
+
+	v, err := decode[struct {
 		Login string `json:"login"`
-	}
-	if err := json.Unmarshal([]byte(out), &v); err != nil {
-		return "", fmt.Errorf("parse current user: %w", err)
-	}
-	return v.Login, nil
+	}](out, "current user")
+
+	return v.Login, err
 }

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/yousysadmin/igit/internal/annot"
+	"github.com/yousysadmin/igit/internal/textutil"
 )
 
 // Entry is one saved review in the history directory: the header fields Save
@@ -33,6 +34,9 @@ type Entry struct {
 // headerTimeLayout is the stamp in the "# Review:" title line.
 const headerTimeLayout = "2006-01-02 15:04:05"
 
+// entryExt is the extension of a saved review.
+const entryExt = ".md"
+
 // annotationsMarker and diffMarker delimit the annotations section of a
 // history file. everything after diffMarker is the diff snapshot.
 const (
@@ -40,33 +44,42 @@ const (
 	diffMarker        = "\n---\n\n## Diff\n"
 )
 
-// List returns the saved reviews of the repository directory that Params
-// selects (the same directory Save writes to), newest first. Unreadable
-// entries are skipped. a missing directory yields no entries and no error.
+// List returns the saved reviews of the repository Params names, newest first,
+// the ones earlier versions saved included. Unreadable entries are skipped. a
+// missing directory yields no entries and no error.
 func (s *Service) List(p Params) ([]Entry, error) {
 	dir := s.historyDir(p)
 	if dir == "" {
 		return nil, errors.New("history: cannot determine history directory")
 	}
-	names, err := filepath.Glob(filepath.Join(dir, "*.md"))
+
+	names, err := filesWithExt(dir, entryExt)
 	if err != nil {
 		return nil, fmt.Errorf("history: list %s: %w", dir, err)
 	}
+
 	entries := make([]Entry, 0, len(names))
 	for _, name := range names {
 		e, rerr := ReadEntry(name)
 		if rerr != nil {
 			continue
 		}
+
 		entries = append(entries, e)
 	}
+
+	for _, old := range s.legacyEntries(p) {
+		// a scope saved since then supersedes its old entry
+		if !slices.ContainsFunc(entries, func(e Entry) bool { return e.Scope == old.Scope }) {
+			entries = append(entries, old)
+		}
+	}
+
 	slices.SortFunc(entries, func(a, b Entry) int {
 		// newest first, then by scope
-		if c := b.Time.Compare(a.Time); c != 0 {
-			return c
-		}
-		return cmp.Compare(a.Scope, b.Scope)
+		return cmp.Or(b.Time.Compare(a.Time), cmp.Compare(a.Scope, b.Scope))
 	})
+
 	return entries, nil
 }
 
@@ -79,7 +92,7 @@ func ReadEntry(file string) (Entry, error) {
 		return Entry{}, fmt.Errorf("history: read %s: %w", file, err)
 	}
 	text := string(data)
-	e := Entry{File: file, Scope: strings.TrimSuffix(filepath.Base(file), ".md")}
+	e := Entry{File: file, Scope: strings.TrimSuffix(filepath.Base(file), entryExt)}
 	if info, serr := os.Stat(file); serr == nil {
 		e.Time = info.ModTime()
 	}
@@ -127,18 +140,15 @@ func (e *Entry) parseHeader(head string) {
 func (e Entry) Label() string {
 	scope := e.Ref
 	switch {
+	case strings.HasPrefix(e.Scope, "mr-"):
+		scope = fmt.Sprintf("MR !%d", e.PR)
 	case e.PR > 0:
 		scope = fmt.Sprintf("PR #%d", e.PR)
 	case scope == "":
 		scope = "working tree"
 	}
-	n := len(e.Records)
-	noun := "annotations"
-	if n == 1 {
-		noun = "annotation"
-	}
-	return fmt.Sprintf("%s  %s  %d %s", e.Time.Format("2006-01-02 15:04"), scope, n, noun)
-}
 
-// HeadCommit returns the short hash of HEAD in gitRoot, "" when unavailable.
-func HeadCommit(gitRoot string) string { return (&Service{}).gitCommitHash(gitRoot) }
+	n := len(e.Records)
+
+	return fmt.Sprintf("%s  %s  %d %s", e.Time.Format("2006-01-02 15:04"), scope, n, textutil.Plural(n, "annotation", "annotations"))
+}

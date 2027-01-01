@@ -115,6 +115,13 @@ func TestFileScope(t *testing.T) {
 	assert.False(t, abs("z.go"))
 }
 
+func TestFileScope_onlyOutsideTheStartDirectory(t *testing.T) {
+	opts := options{Review: reviewOptions{Only: []string{"../foo.go"}}}
+	setup := resolveModes(modeInputs{opts: opts, gitRoot: "/repo", startDir: "/repo/sub", isGit: true})
+	assert.True(t, setup.commit.FileFilter("foo.go"), "named from a subdirectory")
+	assert.False(t, setup.commit.FileFilter("bar.go"))
+}
+
 func TestResolveModes_displayOptions(t *testing.T) {
 	setup := resolveModes(modeInputs{opts: options{Exclude: []string{"vendor"}, Display: displayOptions{TreeWidth: 4, NoTree: true}}, isGit: true})
 	require.NotNil(t, setup.commit)

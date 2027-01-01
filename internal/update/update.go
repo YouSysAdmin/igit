@@ -18,11 +18,14 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/yousysadmin/igit/internal/fsutil"
 )
 
 const (
@@ -198,27 +201,82 @@ func ChecksumName(version string) string {
 }
 
 // Version extracts the released version from a build revision. Release builds
-// carry "<tag>-<commit>-<date>", so the tag is the part before the first dash
-// and a development build, whose first field is a branch name, reports false.
+// carry "<tag>-<commit>-<date>", and the tag may have dashes of its own
+// ("v1.0.0-rc1"). A development build starts with a branch name instead and
+// reports false.
 func Version(revision string) (string, bool) {
-	tag, _, _ := strings.Cut(revision, "-")
-	return parseTag(tag)
+	fields := strings.Split(revision, "-")
+	if len(fields) > 2 {
+		fields = fields[:len(fields)-2]
+	}
+
+	return parseTag(strings.Join(fields, "-"))
 }
 
-// Compare orders two versions, returning -1, 0 or +1. A leading "v" is
-// ignored. Pre-release suffixes are not ordered: v1.0.0-rc1 and v1.0.0 compare
-// equal, which keeps a release candidate from being offered an update to the
-// version it already is.
+// pseudoVersionRe matches the end of the version the go tool makes up for a
+// commit without a tag: "v0.0.0-20260920112233-0123456789ab".
+var pseudoVersionRe = regexp.MustCompile(`[.-]\d{14}-[0-9a-f]{12}(\+.*)?$`)
+
+// ModuleVersion reads the version the go tool recorded in a binary built by
+// `go install`. A build of an untagged or modified tree has no released version
+// and reports false.
+func ModuleVersion(version string) (string, bool) {
+	if pseudoVersionRe.MatchString(version) {
+		return "", false
+	}
+
+	return parseTag(version)
+}
+
+// Compare orders two versions the way semantic versioning does, returning -1, 0
+// or +1. A leading "v" is ignored. A pre-release comes before its release, so a
+// release candidate is offered the final version.
 func Compare(a, b string) int {
 	aMaj, aMin, aPatch, _ := splitVersion(a)
 	bMaj, bMin, bPatch, _ := splitVersion(b)
-	if c := cmp.Compare(aMaj, bMaj); c != 0 {
-		return c
+
+	return cmp.Or(
+		cmp.Compare(aMaj, bMaj),
+		cmp.Compare(aMin, bMin),
+		cmp.Compare(aPatch, bPatch),
+		comparePreRelease(preRelease(a), preRelease(b)),
+	)
+}
+
+// preRelease is the part after the first dash: "rc.1" for "1.0.0-rc.1".
+func preRelease(version string) string {
+	_, pre, _ := strings.Cut(version, "-")
+
+	return pre
+}
+
+// comparePreRelease orders two pre-release suffixes, the empty one of a final
+// release last. Dot-separated fields compare in turn: numbers by value and
+// before words, and a suffix with fields left over after its equal start.
+func comparePreRelease(a, b string) int {
+	switch {
+	case a == b:
+		return 0
+	case a == "":
+		return 1
+	case b == "":
+		return -1
 	}
-	if c := cmp.Compare(aMin, bMin); c != 0 {
-		return c
-	}
-	return cmp.Compare(aPatch, bPatch)
+
+	return slices.CompareFunc(strings.Split(a, "."), strings.Split(b, "."), func(x, y string) int {
+		xn, xerr := strconv.Atoi(x)
+		yn, yerr := strconv.Atoi(y)
+		switch {
+		case xerr == nil && yerr == nil:
+			return cmp.Compare(xn, yn)
+		case xerr == nil:
+			return -1
+		case yerr == nil:
+			return 1
+		}
+
+		return strings.Compare(x, y)
+	})
 }
 
 // parseTag validates a release tag and returns it without the "v" prefix.
@@ -430,39 +488,22 @@ func extractBinary(archivePath string) ([]byte, error) {
 	return nil, fmt.Errorf("archive does not contain %s", binaryName)
 }
 
-// replace swaps the running binary for data. The new file is written next to
-// it and renamed over it, so the swap is atomic and a failed write leaves the
-// old binary in place. Unlinking a running executable is fine on unix: the
-// process keeps its own open inode.
+// replace swaps the running binary for data, keeping its mode. The new file is
+// written next to it and renamed over it, so the swap is atomic and a failed
+// write leaves the old binary in place. Unlinking a running executable is fine
+// on unix: the process keeps its own open inode.
 func replace(exePath string, data []byte) error {
-	info, err := os.Stat(exePath)
-	if err != nil {
+	if _, err := os.Stat(exePath); err != nil {
 		return fmt.Errorf("stat %s: %w", exePath, err)
 	}
-	mode := info.Mode().Perm()
 
-	tmp, err := os.CreateTemp(filepath.Dir(exePath), ".igit-update-*")
-	if err != nil {
-		return fmt.Errorf("cannot write next to %s: %w (update it with the package manager that installed it, or reinstall)", exePath, err)
-	}
-	newPath := tmp.Name()
-	if _, werr := tmp.Write(data); werr != nil {
-		_ = tmp.Close()
-		_ = os.Remove(newPath)
-		return fmt.Errorf("write %s: %w", newPath, werr)
-	}
-	if cerr := tmp.Close(); cerr != nil {
-		_ = os.Remove(newPath)
-		return fmt.Errorf("write %s: %w", newPath, cerr)
-	}
-	// CreateTemp makes the file 0600, so the old binary's mode is restored
-	if cerr := os.Chmod(newPath, mode); cerr != nil {
-		_ = os.Remove(newPath)
-		return fmt.Errorf("set mode on %s: %w", newPath, cerr)
-	}
-	if err := os.Rename(newPath, exePath); err != nil {
-		_ = os.Remove(newPath)
+	if err := fsutil.AtomicWriteFile(exePath, data); err != nil {
+		if errors.Is(err, os.ErrPermission) {
+			return fmt.Errorf("cannot write next to %s: %w (update it with the package manager that installed it, or reinstall)", exePath, err)
+		}
+
 		return fmt.Errorf("replace %s: %w", exePath, err)
 	}
+
 	return nil
 }

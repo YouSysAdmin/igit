@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -35,7 +36,7 @@ func TestDetectUpdateSubcommand(t *testing.T) {
 			var opts options
 			opts.Refs.Base, opts.Refs.Against = tt.base, tt.vs
 
-			got := detectUpdateSubcommand(opts, tt.args)
+			got := detectSubcommand(opts, tt.args)
 
 			assert.Equal(t, tt.want, got.updateSubcommand)
 			if tt.want {
@@ -96,6 +97,15 @@ func TestCheckMessage(t *testing.T) {
 	}
 }
 
+func TestInstalledVersion(t *testing.T) {
+	info := func(v string) *debug.BuildInfo { return &debug.BuildInfo{Main: debug.Module{Version: v}} }
+	assert.Equal(t, "1.2.0", installedVersion("v1.2.0-abc1234-20260920T112233", info("v9.0.0")), "the stamp wins")
+	assert.Equal(t, "1.2.0", installedVersion("unknown", info("v1.2.0")), "built by go install")
+	assert.Empty(t, installedVersion("unknown", info("v0.0.0-20260920112233-0123456789ab")))
+	assert.Empty(t, installedVersion("unknown", info("(devel)")))
+	assert.Empty(t, installedVersion("unknown", nil))
+}
+
 func TestRunUpdate(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		assert.NoError(t, json.MarshalWrite(w, map[string]any{"tag_name": "v9.9.9"}))
@@ -105,14 +115,14 @@ func TestRunUpdate(t *testing.T) {
 
 	t.Run("check reports a newer release", func(t *testing.T) {
 		var out bytes.Buffer
-		err := runUpdate(options{Check: true}, "v0.1.0-abc1234-20260920T112233", &out, upd)
+		err := runUpdate(options{Check: true}, installedVersion("v0.1.0-abc1234-20260920T112233", nil), &out, upd)
 		require.NoError(t, err)
 		assert.Contains(t, out.String(), "igit v0.1.0 is out of date, v9.9.9 is available")
 	})
 
 	t.Run("check on a development build", func(t *testing.T) {
 		var out bytes.Buffer
-		err := runUpdate(options{Check: true}, "master-abc1234-20260920T112233", &out, upd)
+		err := runUpdate(options{Check: true}, installedVersion("master-abc1234-20260920T112233", nil), &out, upd)
 		require.NoError(t, err)
 		assert.Contains(t, out.String(), "development build, latest release is v9.9.9")
 	})
@@ -124,7 +134,7 @@ func TestRunUpdate(t *testing.T) {
 		t.Cleanup(bad.Close)
 
 		var out bytes.Buffer
-		err := runUpdate(options{Check: true}, "v0.1.0-abc-1", &out, update.Updater{Client: bad.Client(), APIURL: bad.URL})
+		err := runUpdate(options{Check: true}, "0.1.0", &out, update.Updater{Client: bad.Client(), APIURL: bad.URL})
 		require.Error(t, err)
 		assert.Empty(t, out.String())
 	})
@@ -137,14 +147,14 @@ func TestRunUpdate(t *testing.T) {
 
 		// the release carries no assets, so the attempt fails after the version
 		// comparison, which is as far as this test needs to go
-		err := runUpdate(options{}, "v0.1.0-abc-1", &bytes.Buffer{}, installer)
+		err := runUpdate(options{}, "0.1.0", &bytes.Buffer{}, installer)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "has no asset for")
 	})
 
 	t.Run("without --check it is a no-op when current", func(t *testing.T) {
 		var out bytes.Buffer
-		err := runUpdate(options{}, "v9.9.9-abc-1", &out, upd)
+		err := runUpdate(options{}, "9.9.9", &out, upd)
 		require.NoError(t, err)
 		assert.Contains(t, out.String(), "already up to date (v9.9.9)")
 	})

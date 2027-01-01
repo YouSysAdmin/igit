@@ -6,14 +6,16 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/jessevdk/go-flags"
+
+	"github.com/yousysadmin/igit/internal/fsutil"
 )
 
 // options is the full command line. Flags shared by both modes live at the top
-// level ("Application Options" in --help and the config file). the nested
+// level ("Application Options" in --help and the config file). The nested
 // groups hold the display settings both modes honor, the review-only flags
 // and the commit-only flags, each printed as its own --help section and stored
 // under its own [section] in the config file.
@@ -126,11 +128,12 @@ type commitOptions struct {
 }
 
 // ref returns the combined ref string from positional args.
-// two refs are joined with ".." to form a range (e.g. "main..feature").
+// Two refs are joined with ".." to form a range (e.g. "main..feature").
 func (o options) ref() string {
 	if o.Refs.Against != "" {
 		return o.Refs.Base + ".." + o.Refs.Against
 	}
+
 	return o.Refs.Base
 }
 
@@ -149,12 +152,18 @@ func (o options) startupUntracked() bool {
 	if o.Review.TrackedOnly {
 		return false
 	}
-	return o.Refs.Against == "" && !strings.Contains(o.Refs.Base, "..")
+
+	return !o.comparesRefs()
+}
+
+// comparesRefs reports a review of two refs, which leaves the working tree out.
+func (o options) comparesRefs() bool {
+	return o.Refs.Against != "" || strings.Contains(o.Refs.Base, "..")
 }
 
 // parseArgs parses CLI arguments with config file support.
 // config file is loaded first, then CLI args override.
-// precedence: CLI flags > env vars > config file > built-in defaults.
+// precedence: CLI flags > config file > env vars > built-in defaults.
 func parseArgs(args []string) (options, error) {
 	var opts options
 	p := flags.NewParser(&opts, flags.Default)
@@ -165,15 +174,23 @@ func parseArgs(args []string) (options, error) {
 	configPath := resolveFlagPath(args, "config", "IGIT_CONFIG", defaultConfigPath)
 
 	// load config file before parsing CLI args (CLI overrides config)
-	iniParser := flags.NewIniParser(p)
-	loadConfigFile(iniParser, configPath)
+	loadConfigFile(p, configPath, os.Stderr)
 
-	if _, err := p.ParseArgs(args); err != nil {
+	rest, err := p.ParseArgs(args)
+	if err != nil {
 		return options{}, fmt.Errorf("parse args: %w", err)
 	}
-	opts = detectCommitSubcommand(opts, args)
-	opts = detectPRSubcommand(opts, args)
-	opts = detectUpdateSubcommand(opts, args)
+
+	if len(rest) > 0 {
+		return options{}, fmt.Errorf("unexpected argument %q, at most two refs can be given", rest[0])
+	}
+
+	opts = detectSubcommand(opts, args)
+	if !flagGiven(args, "staged") && (opts.prSubcommand || opts.comparesRefs()) {
+		// a default from the config file or the environment, it is about working
+		// tree reviews and must not block the others
+		opts.Review.Staged = false
+	}
 
 	if err := validateOptions(opts); err != nil {
 		return options{}, err
@@ -193,13 +210,14 @@ func validateOptions(opts options) error {
 		return errors.New("--check is only valid with igit update")
 	}
 
-	if opts.Review.Staged && (opts.Refs.Against != "" || strings.Contains(opts.Refs.Base, "..")) {
+	if opts.Review.Staged && opts.comparesRefs() {
 		return errors.New("--staged cannot be used with two-ref diff")
 	}
 
 	if opts.Review.Resume && opts.Review.Annotations != "" {
 		return errors.New("--resume and --annotations are mutually exclusive")
 	}
+
 	if opts.Review.HistoryMax < 0 {
 		return errors.New("--history-max must be >= 0")
 	}
@@ -223,6 +241,7 @@ func validateOptions(opts options) error {
 	if strings.ContainsAny(opts.Review.AnnotationMarker, "\n\r\t") {
 		return errors.New("--annotation-marker cannot contain control characters")
 	}
+
 	return nil
 }
 
@@ -230,61 +249,55 @@ func validateOptions(opts options) error {
 func dumpConfig(args []string, w io.Writer) {
 	var opts options
 	p := flags.NewParser(&opts, flags.Default)
-	iniParser := flags.NewIniParser(p)
 	configPath := resolveFlagPath(args, "config", "IGIT_CONFIG", defaultConfigPath)
-	loadConfigFile(iniParser, configPath)
+	loadConfigFile(p, configPath, os.Stderr)
 	_, _ = p.ParseArgs(args)
-	iniParser.Write(w, flags.IniIncludeDefaults|flags.IniCommentDefaults|flags.IniIncludeComments)
-}
-
-// loadConfigFile attempts to parse a config file, logging a warning on parse errors.
-// silently ignores missing files or empty paths.
-func loadConfigFile(iniParser *flags.IniParser, configPath string) {
-	if configPath == "" {
-		return
-	}
-	err := iniParser.ParseFile(configPath)
-	if err == nil || errors.Is(err, os.ErrNotExist) {
-		return
-	}
-	if _, ok := errors.AsType[*os.PathError](err); ok {
-		return // file access error (permission denied, etc.)
-	}
-	fmt.Fprintf(os.Stderr, "warning: config %s: %v\n", configPath, err)
+	flags.NewIniParser(p).Write(w, flags.IniIncludeDefaults|flags.IniCommentDefaults|flags.IniIncludeComments)
 }
 
 // resolveFlagPath determines a file path from CLI args, env var, or default location.
-// it checks args for --flag value and --flag=value forms, falls back to envVar, then defaultFn.
+// It checks args for --flag value and --flag=value forms, falls back to envVar, then defaultFn.
+// The last flag wins, as it does for every other flag.
 func resolveFlagPath(args []string, flag, envVar string, defaultFn func() string) string {
-	longFlag := "--" + flag
-	for i, arg := range args {
-		if arg == longFlag && i+1 < len(args) {
-			return args[i+1]
-		}
-		if after, ok := strings.CutPrefix(arg, longFlag+"="); ok {
-			return after
-		}
+	if values := flagValues(args, flag); len(values) > 0 {
+		return values[len(values)-1]
 	}
+
 	if p := os.Getenv(envVar); p != "" {
 		return p
 	}
+
 	return defaultFn()
 }
 
-// defaultConfigPath returns ~/.config/igit/config.
-func defaultConfigPath() string {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return ""
-	}
-	return filepath.Join(home, ".config", "igit", "config")
+// flagGiven reports whether the command line itself carries the long flag, as
+// opposed to a default from the environment or the config file.
+func flagGiven(args []string, flag string) bool {
+	return len(flagValues(append(slices.Clone(args), ""), flag)) > 0
 }
 
-// defaultKeysPath returns ~/.config/igit/keybindings.
-func defaultKeysPath() string {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return ""
+// flagValues returns the values of a long flag in order. Arguments after "--"
+// are positional.
+func flagValues(args []string, flag string) []string {
+	var values []string
+	longFlag := "--" + flag
+	for i, arg := range args {
+		if arg == "--" {
+			break
+		}
+
+		if arg == longFlag && i+1 < len(args) {
+			values = append(values, args[i+1])
+		} else if after, ok := strings.CutPrefix(arg, longFlag+"="); ok {
+			values = append(values, after)
+		}
 	}
-	return filepath.Join(home, ".config", "igit", "keybindings")
+
+	return values
 }
+
+// defaultConfigPath returns ~/.config/igit/config.
+func defaultConfigPath() string { return fsutil.ConfigPath("config") }
+
+// defaultKeysPath returns ~/.config/igit/keybindings.
+func defaultKeysPath() string { return fsutil.ConfigPath("keybindings") }

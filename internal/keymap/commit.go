@@ -1,25 +1,16 @@
 package keymap
 
+import "slices"
+
 // Commit mode's defaults, the counterpart of review.go. Navigation, quit, help,
 // theme and view-toggle actions are shared with review by name, so a rebind
 // reads the same in either section.
 
 // defaultCommitDescriptions returns the ordered help entries for commit mode.
 func defaultCommitDescriptions() []HelpEntry {
-	return []HelpEntry{
-		// navigation
-		{ActionDown, "move cursor down", "Navigation"},
-		{ActionUp, "move cursor up", "Navigation"},
-		{ActionPageDown, "page down", "Navigation"},
-		{ActionPageUp, "page up", "Navigation"},
-		{ActionHalfPageDown, "half page down", "Navigation"},
-		{ActionHalfPageUp, "half page up", "Navigation"},
-		{ActionHome, "go to top", "Navigation"},
-		{ActionEnd, "go to bottom", "Navigation"},
-		{ActionScrollLeft, "scroll left", "Navigation"},
+	return slices.Concat(navigationHelp, []HelpEntry{
 		{ActionScrollRight, "scroll right", "Navigation"},
-		{ActionScrollDiffDown, "scroll diff down", "Navigation"},
-		{ActionScrollDiffUp, "scroll diff up", "Navigation"},
+	}, diffScrollHelp, []HelpEntry{
 		{ActionNextHunk, "next hunk", "Navigation"},
 		{ActionPrevHunk, "prev hunk", "Navigation"},
 		{ActionNextItem, "next file / entry in the side pane", "Navigation"},
@@ -80,50 +71,24 @@ func defaultCommitDescriptions() []HelpEntry {
 		{ActionToggleWordDiff, "toggle word-diff highlighting", "View"},
 		{ActionThemeSelect, "theme selector", "View"},
 		{ActionReload, "refresh status", "View"},
-
-		// mode
-		{ActionToggleMode, "switch between review and commit mode", SectionMode},
-
+	}, modeHelp, []HelpEntry{
 		// quit
 		{ActionQuit, "quit", "Quit"},
 		{ActionHelp, "show help", "Quit"},
 		{ActionDismiss, "dismiss / cancel", "Quit"},
-	}
+	})
 }
 
 // defaultCommitBindings returns the default key-to-action mapping for commit mode.
 func defaultCommitBindings() map[string]Action {
-	return map[string]Action{
-		"j":          ActionDown,
-		"k":          ActionUp,
-		"down":       ActionDown,
-		"up":         ActionUp,
-		"pgdown":     ActionPageDown,
-		"pgup":       ActionPageUp,
-		"ctrl+d":     ActionHalfPageDown,
-		"ctrl+u":     ActionHalfPageUp,
-		"home":       ActionHome,
-		"end":        ActionEnd,
-		"left":       ActionScrollLeft,
-		"right":      ActionScrollRight,
-		"J":          ActionScrollDiffDown,
-		"K":          ActionScrollDiffUp,
-		"]":          ActionNextHunk,
-		"[":          ActionPrevHunk,
-		"n":          ActionNextItem,
-		"p":          ActionPrevItem,
-		"N":          ActionPrevItem,
-		"tab":        ActionTogglePane,
+	return withShared(map[string]Action{
 		"I":          ActionToggleStagedView,
-		"h":          ActionFocusTree,
-		"l":          ActionFocusDiff,
 		"1":          ActionTabFiles,
 		"2":          ActionTabBranches,
 		"3":          ActionTabLog,
 		"4":          ActionTabStash,
 		">":          ActionNextTab,
 		"<":          ActionPrevTab,
-		"enter":      ActionConfirm,
 		" ":          ActionStageToggle,
 		"s":          ActionStageHunk,
 		"a":          ActionStageAll,
@@ -131,10 +96,7 @@ func defaultCommitBindings() map[string]Action {
 		"d":          ActionDiscardChanges,
 		"shift+down": ActionSelectExtendDown,
 		"shift+up":   ActionSelectExtendUp,
-		"V":          ActionVisualRange,
 		"v":          ActionHunkMode,
-		"/":          ActionSearch,
-		"e":          ActionOpenFileInEditor,
 		"c":          ActionCommit,
 		"C":          ActionCommitEditor,
 		"A":          ActionAmend,
@@ -148,18 +110,8 @@ func defaultCommitBindings() map[string]Action {
 		"P":          ActionPush,
 		"F":          ActionPull,
 		"f":          ActionFetch,
-		"t":          ActionToggleTree,
-		"w":          ActionToggleWrap,
-		"L":          ActionToggleLineNums,
-		"W":          ActionToggleWordDiff,
-		"T":          ActionThemeSelect,
-		"R":          ActionReload,
 		"M":          ActionAbortOrContinue,
-		"alt+g":      ActionToggleMode,
-		"q":          ActionQuit,
-		"?":          ActionHelp,
-		"esc":        ActionDismiss,
-	}
+	})
 }
 
 // DefaultCommit returns a Keymap with the default commit-mode bindings.

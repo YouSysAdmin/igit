@@ -39,8 +39,8 @@ execute() {
   tmpdir=$(mktmpdir)
   trap 'rm -rf "$tmpdir"' EXIT INT TERM
   log_debug "downloading files into ${tmpdir}"
-  http_download "${tmpdir}/${TARBALL}" "${TARBALL_URL}"
-  http_download "${tmpdir}/${CHECKSUM_FILE_NAME}" "${CHECKSUM_FILE_URL}"
+  fetch_asset "${TARBALL}" "${TARBALL_URL}"
+  fetch_asset "${CHECKSUM_FILE_NAME}" "${CHECKSUM_FILE_URL}"
   hash_sha256_verify "${tmpdir}/${TARBALL}" "${tmpdir}/${CHECKSUM_FILE_NAME}"
 
   (cd "${tmpdir}" && untar "${TARBALL}")
@@ -52,6 +52,14 @@ execute() {
   install "${tmpdir}/${BINARY}" "${BINDIR}/"
   log_info "installed ${BINDIR}/${BINARY}"
   check_path
+}
+
+# fetch_asset downloads one release file into tmpdir. The download helpers are
+# quiet, so without a message a failure would end the script with no output.
+fetch_asset() {
+  http_download "${tmpdir}/$1" "$2" && return 0
+  log_crit "unable to download $2"
+  return 1
 }
 
 # check_path warns when the install dir is not reachable, so a successful

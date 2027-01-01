@@ -7,6 +7,7 @@ import (
 
 	"github.com/alecthomas/chroma/v2"
 	"github.com/alecthomas/chroma/v2/styles"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -228,4 +229,23 @@ func TestHighlighter_LongQuotedStringUsesStringColor(t *testing.T) {
 	long := render(20000)
 	assert.Contains(t, long, fg(chroma.LiteralString), "long literal must keep the string color")
 	assert.NotContains(t, long, fg(chroma.Error), "long literal must not be painted as an error token")
+}
+
+func TestHighlighter_CarriageReturnKeepsLinesAligned(t *testing.T) {
+	h := New("monokai", true)
+	lines := []git.DiffLine{
+		{ChangeType: git.ChangeContext, Content: "a := 1\rb := 2"},
+		{ChangeType: git.ChangeAdd, Content: "c := 3\r"},
+		{ChangeType: git.ChangeRemove, Content: "x := 4\r5"},
+		{ChangeType: git.ChangeContext, Content: "last := 6"},
+	}
+
+	got := h.HighlightLines("a.go", lines)
+	require.Len(t, got, len(lines))
+	want := []string{"a := 1 b := 2", "c := 3", "x := 4 5", "last := 6"}
+	for i := range got {
+		assert.Equal(t, want[i], ansi.Strip(got[i]))
+	}
+
+	assert.Equal(t, "c := 3\r", lines[1].Content, "the diff itself is not touched")
 }

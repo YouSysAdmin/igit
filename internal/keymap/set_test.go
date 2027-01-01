@@ -1,6 +1,7 @@
 package keymap
 
 import (
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,15 +22,6 @@ func TestParseModes_commitPrefix(t *testing.T) {
 	require.Len(t, unmaps, 2)
 	assert.Equal(t, mapEntry{key: "a", mode: modeCommit}, unmaps[0])
 	assert.Equal(t, mapEntry{key: "q"}, unmaps[1])
-}
-
-func TestParse_dropsCommitLines(t *testing.T) {
-	in := strings.NewReader("map commit:x commit\nmap y quit\nunmap commit:a\n")
-	maps, unmaps, err := parse(in)
-	require.NoError(t, err)
-	require.Len(t, maps, 1)
-	assert.Equal(t, "y", maps[0].key)
-	assert.Empty(t, unmaps)
 }
 
 func TestSplitMode(t *testing.T) {
@@ -108,6 +100,22 @@ func TestSetDump_failingWriter(t *testing.T) {
 func mustDump(t *testing.T, km *Keymap) string {
 	t.Helper()
 	var buf strings.Builder
-	require.NoError(t, km.Dump(&buf))
+	require.NoError(t, km.dump(&buf, ""))
 	return buf.String()
+}
+
+func TestLoadSet_actionOfTheOtherMode(t *testing.T) {
+	var out strings.Builder
+	log.SetOutput(&out)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+
+	path := filepath.Join(t.TempDir(), "keys")
+	require.NoError(t, os.WriteFile(path, []byte("map q push\nmap commit:q annotate_file\nmap commit:x scroll_diff_page_down\n"), 0o600))
+	set, err := LoadSet(path)
+	require.NoError(t, err)
+	assert.Equal(t, ActionQuit, set.Review.Resolve("q"), "a working key is not traded for a dead one")
+	assert.Equal(t, ActionQuit, set.Commit.Resolve("q"))
+	assert.Equal(t, ActionScrollDiffPageDown, set.Commit.Resolve("x"), "commit mode scrolls its diff too")
+	assert.Contains(t, out.String(), `review mode has no action "push", write the key as commit:q, skipping`)
+	assert.Contains(t, out.String(), `commit mode has no action "annotate_file", drop the commit: prefix, skipping`)
 }

@@ -18,12 +18,10 @@ import (
 	"github.com/yousysadmin/igit/internal/fsutil"
 )
 
-// themeInfo holds classification metadata for a theme in an ordered listing.
+// themeInfo is a theme in an ordered listing.
 type themeInfo struct {
-	Name      string
-	InGallery bool // true if name exists in the embedded gallery
-	Bundled   bool // true if gallery entry has bundled: true
-	Local     bool // true if installed locally but not in gallery
+	Name  string
+	Local bool // installed locally but not in the gallery
 }
 
 const galleryDir = "gallery"
@@ -91,7 +89,7 @@ func (c *Catalog) Load(name string) (Theme, error) {
 	return th, nil
 }
 
-// Entries returns the ordered list of available themes with classification metadata.
+// Entries returns the ordered list of available themes and whether each is local.
 // order: default theme first, then local-only (sorted), then bundled gallery (sorted),
 // then other gallery (sorted).
 func (c *Catalog) Entries() ([]themeInfo, error) {
@@ -120,12 +118,7 @@ func (c *Catalog) Entries() ([]themeInfo, error) {
 
 	for name := range allNames {
 		gth, inGallery := gal[name]
-		info := themeInfo{
-			Name:      name,
-			InGallery: inGallery,
-			Bundled:   inGallery && gth.Bundled,
-			Local:     !inGallery,
-		}
+		info := themeInfo{Name: name, Local: !inGallery}
 		switch {
 		case name == defaultThemeName:
 			defaultInfo = &info
@@ -447,22 +440,6 @@ func (c *Catalog) writeThemeFile(name string, th Theme) error {
 	return nil
 }
 
-// bundledNames returns the sorted list of bundled theme names (those marked bundled: true in gallery).
-func (c *Catalog) bundledNames() ([]string, error) {
-	gal, err := c.gallery()
-	if err != nil {
-		return nil, fmt.Errorf("loading gallery: %w", err)
-	}
-	names := make([]string, 0, len(gal))
-	for name, th := range gal {
-		if th.Bundled {
-			names = append(names, name)
-		}
-	}
-	slices.Sort(names)
-	return names, nil
-}
-
 // isLocalPath returns true if the argument looks like a file path.
 func (c *Catalog) isLocalPath(s string) bool {
 	return strings.ContainsRune(s, '/') || strings.ContainsRune(s, filepath.Separator)
@@ -513,16 +490,6 @@ func (c *Catalog) loadGallery() (map[string]Theme, error) {
 		result[e.Name()] = th
 	}
 	return result, nil
-}
-
-// galleryNames returns sorted names of all themes in the embedded gallery.
-func (c *Catalog) galleryNames() ([]string, error) {
-	gal, err := c.gallery()
-	if err != nil {
-		return nil, err
-	}
-
-	return slices.Sorted(maps.Keys(gal)), nil
 }
 
 // galleryTheme returns a single theme from the embedded gallery by name.

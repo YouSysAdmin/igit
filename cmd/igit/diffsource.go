@@ -17,6 +17,7 @@ type diffSetup struct {
 	isGit              bool
 	gitRoot            string // repository root, empty for standalone files
 	workDir            string
+	startDir           string // where igit was started
 	blamer             tui.Blamer
 	untrackedFn        func() ([]string, error)
 	untrackedRenamesFn func([]string) ([]git.FileEntry, error) // pairs untracked renames with their origin
@@ -36,7 +37,7 @@ func setupDiffSource(opts options) (diffSetup, error) {
 		if err != nil {
 			return diffSetup{}, err
 		}
-		return diffSetup{source: r, workDir: workDir}, nil
+		return diffSetup{source: r, workDir: workDir, startDir: cwd}, nil
 	}
 	g := git.NewGit(root)
 	r, workDir, err := gitDiffSource(g, opts, root)
@@ -44,7 +45,7 @@ func setupDiffSource(opts options) (diffSetup, error) {
 		return diffSetup{}, err
 	}
 	return diffSetup{
-		source: r, isGit: true, gitRoot: root, workDir: workDir, blamer: g,
+		source: r, isGit: true, gitRoot: root, workDir: workDir, startDir: cwd, blamer: g,
 		untrackedFn: g.UntrackedFiles, untrackedRenamesFn: g.UntrackedRenames, commitLogger: g,
 	}, nil
 }

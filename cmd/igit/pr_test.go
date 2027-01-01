@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -63,7 +65,7 @@ func TestPRReviewer_adapter(t *testing.T) {
 	var apiStdin string
 	run := func(_ context.Context, _, name, stdin string, args ...string) (string, error) {
 		switch {
-		case name == "git" && args[0] == "diff":
+		case name == "git" && slices.Contains(args, "diff"):
 			return "diff --git a/a.go b/a.go\n--- a/a.go\n+++ b/a.go\n@@ -1,2 +1,2 @@\n one\n-two\n+TWO\n", nil
 		case name == "gh":
 			apiStdin = stdin
@@ -90,6 +92,53 @@ func TestPRReviewer_adapter(t *testing.T) {
 	assert.Contains(t, apiStdin, `"commit_id":"head"`)
 }
 
+func TestPRReviewer_partialSubmit(t *testing.T) {
+	landed := forge.Submission{URL: "u", Event: forge.EventComment, Comments: 2}
+	r := prReviewer{hub: partialHub{err: fmt.Errorf("x: %w", &forge.PartialError{Submission: landed, Err: errors.New("HTTP 401")})}}
+	_, err := r.Submit(t.Context(), tui.PRApprove, nil)
+	partial, ok := errors.AsType[*tui.PRPartialError](err)
+	require.True(t, ok)
+	assert.Equal(t, tui.PRSubmission{URL: "u", Event: tui.PRComment, Comments: 2}, partial.Submission)
+	assert.ErrorContains(t, err, "HTTP 401")
+}
+
+// partialHub is a client whose Submit fails.
+type partialHub struct {
+	forge.Client
+	err error
+}
+
+func (h partialHub) Submit(context.Context, forge.PullRequest, forge.Event, []annot.Annotation) (forge.Submission, error) {
+	return forge.Submission{}, h.err
+}
+
+func TestPRSession(t *testing.T) {
+	var none prSession
+	assert.Nil(t, none.reviewer())
+	assert.Empty(t, none.label()+none.baseline()+none.startNote())
+
+	sess := prSession{hub: partialHub{}, pr: forge.PullRequest{Number: 5, Title: "T", MergeBase: "base", HeadSHA: "head"}}
+	assert.NotNil(t, sess.reviewer())
+	assert.Equal(t, "PR #5: T", sess.label())
+	assert.Equal(t, "base..head", sess.scope(options{}).ref())
+	assert.Empty(t, sess.startNote())
+
+	sess.pr.ReviewBase = "0123456789"
+	assert.Equal(t, "PR #5: T since 0123456", sess.label())
+	assert.Contains(t, sess.startNote(), "since 0123456, the full request is igit pr 5")
+	opts := sess.scope(options{})
+	assert.Equal(t, "0123456789..head", opts.ref())
+	assert.Equal(t, "base..head", opts.scopeRef())
+}
+
+func TestPrepareWithHub_sinceSetsTheReviewBase(t *testing.T) {
+	const since = "1111111111111111111111111111111111111111"
+	hub := fakeHub(map[string]string{"gh pr view": prViewJSON, "git merge-base": "mb\n", "git rev-parse": since + "\n"}, nil, nil)
+	sess, err := prepareWithHub(t.Context(), hub, "/repo", prRequest{ref: "12", since: "v1"})
+	require.NoError(t, err)
+	assert.Equal(t, since, sess.pr.ReviewBase, "the forge anchors comments by it")
+}
+
 func TestPRSubmissionNote(t *testing.T) {
 	assert.Empty(t, prSubmissionNote(nil, "pull request"))
 	note := prSubmissionNote(&tui.PRSubmission{URL: "u", Event: tui.PRApprove, Comments: 1}, "pull request")
@@ -103,10 +152,9 @@ func TestFinalize_printsPRNote(t *testing.T) {
 	var stdout, stderr strings.Builder
 	err := finalize(finalizeReq{
 		opts:        options{Review: reviewOptions{HistoryMax: 20, HistoryDir: t.TempDir()}},
-		annotations: "## a.go:1 (+)\nx\n",
-		files:       []string{"a.go"},
+		annotations: parseRecords(t, "## a.go:1 (+)\nx\n"),
 		workDir:     "repo",
-		prNote:      "approved the pull request with 1 comment: u",
+		submission:  &tui.PRSubmission{URL: "u", Event: tui.PRApprove, Comments: 1},
 		stdout:      &stdout,
 		stderr:      &stderr,
 	})
@@ -200,12 +248,6 @@ func TestPrepareWithHub_noOpenRequestsKeepsOriginalError(t *testing.T) {
 	hub := fakeHub(map[string]string{"gh pr list": "[]"}, map[string]string{"gh pr view": "no pull requests found for branch \"main\""}, nil)
 	_, err := prepareWithHub(t.Context(), hub, "/repo", prRequest{pick: func([]tui.PickItem) (string, error) { return "1", nil }})
 	require.ErrorContains(t, err, "no pull requests found")
-}
-
-func TestShortSHA(t *testing.T) {
-	assert.Equal(t, "0123456", shortSHA("0123456789abcdef0123456789abcdef01234567"))
-	assert.Equal(t, "abc", shortSHA("abc"))
-	assert.Empty(t, shortSHA(""))
 }
 
 func TestValidatePRFlags_since(t *testing.T) {

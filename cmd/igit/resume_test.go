@@ -12,9 +12,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/yousysadmin/igit/internal/annot"
+	"github.com/yousysadmin/igit/internal/forge"
 	"github.com/yousysadmin/igit/internal/git"
 	"github.com/yousysadmin/igit/internal/session"
 	"github.com/yousysadmin/igit/internal/tui"
+	"github.com/yousysadmin/igit/internal/tui/mocks"
 )
 
 func TestResumeReview(t *testing.T) {
@@ -141,7 +143,7 @@ func TestParseArgs_ResumeAndHistoryMax(t *testing.T) {
 }
 
 func TestHistoryParams_carriesThePullRequest(t *testing.T) {
-	p := historyParams(histReq{opts: options{}, gitRoot: "/r", workDir: "/r/sub", pr: 12, prHead: "deadbee", annotations: "x"})
+	p := historyParams(histReq{opts: options{}, gitRoot: "/r", workDir: "/r/sub", request: forge.PullRequest{Number: 12, HeadSHA: "deadbeef00"}, annotations: "x"})
 	assert.Equal(t, 12, p.PR)
 	assert.Equal(t, "deadbee", p.Commit)
 	assert.Equal(t, "/r/sub", p.Path)
@@ -195,7 +197,9 @@ func TestScopeRef_keepsAnnotationsOutsideTheNarrowRange(t *testing.T) {
 
 	t.Run("the narrow range alone drops it", func(t *testing.T) {
 		store := annot.NewStore()
-		require.NoError(t, preloadRecords(rec, store, source, narrow.ref(), false, nil, nil, dir, io.Discard))
+		unplaced, err := (&preloader{store: store, source: source, ref: narrow.ref(), workDir: dir, warnOut: io.Discard}).load(rec)
+		require.NoError(t, err)
+		assert.Equal(t, rec, unplaced)
 		assert.Equal(t, 0, store.Count(), "a.go is not in the range the author changed since the review")
 	})
 
@@ -203,14 +207,15 @@ func TestScopeRef_keepsAnnotationsOutsideTheNarrowRange(t *testing.T) {
 		wide := narrow
 		wide.prFullRef = base + ".." + head
 		store := annot.NewStore()
-		require.NoError(t, preloadRecords(rec, store, source, wide.scopeRef(), false, nil, nil, dir, io.Discard))
+		_, err := (&preloader{store: store, source: source, ref: wide.scopeRef(), viewRef: wide.ref(), workDir: dir, warnOut: io.Discard}).load(rec)
+		require.NoError(t, err)
 		assert.Equal(t, 1, store.Count(), "the request's own diff is the annotation scope, not the viewport")
 	})
 
 	t.Run("the history records the request range, not the viewport", func(t *testing.T) {
 		wide := narrow
 		wide.prFullRef = base + ".." + head
-		p := historyParams(histReq{opts: wide, gitRoot: dir, workDir: dir, pr: 9, prHead: shortSHA(head), annotations: "x"})
+		p := historyParams(histReq{opts: wide, gitRoot: dir, workDir: dir, request: forge.PullRequest{Number: 9, HeadSHA: head}, annotations: "x"})
 		assert.Equal(t, base+".."+head, p.Ref)
 	})
 }
@@ -224,4 +229,26 @@ func revParse(t *testing.T, dir string) string {
 	out, err := cmd.Output()
 	require.NoError(t, err)
 	return strings.TrimSpace(string(out))
+}
+
+func TestLoadSavedAnnotations(t *testing.T) {
+	opts := options{Review: reviewOptions{Resume: true, HistoryMax: 20, HistoryDir: t.TempDir()}}
+	source := &mocks.DiffSourceMock{
+		ChangedFilesFunc: func(string, bool) ([]git.FileEntry, error) { return nil, nil },
+	}
+	const saved = "## gone.go:1 (+)\nx\n"
+	historyService(opts).Save(session.Params{Path: "/r", Annotations: saved})
+	req := savedAnnotationsReq{store: annot.NewStore(), source: source, workDir: "/r"}
+
+	got, err := loadSavedAnnotations(opts, req)
+	require.NoError(t, err)
+	assert.True(t, got.restored)
+	assert.Equal(t, parseRecords(t, saved), got.unplaced)
+
+	// the entry of another scope keeps its annotations itself
+	opts.Refs.Base = "main"
+	req.pick = func(items []tui.PickItem) (string, error) { return items[0].ID, nil }
+	got, err = loadSavedAnnotations(opts, req)
+	require.NoError(t, err)
+	assert.Equal(t, savedReview{}, got)
 }

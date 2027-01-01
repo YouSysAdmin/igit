@@ -30,24 +30,34 @@ type fakeRunner struct {
 }
 
 func (f *fakeRunner) run(_ context.Context, _, name, stdin string, args ...string) (string, error) {
+	// the configuration overrides in front of the subcommand are not what a
+	// test matches on
+	for name == "git" && len(args) > 2 && args[0] == "-c" {
+		args = args[2:]
+	}
+
 	f.calls = append(f.calls, call{name: name, args: args, stdin: stdin})
 	key := name + " " + strings.Join(args, " ")
 	for prefix, out := range f.first {
 		if strings.HasPrefix(key, prefix) {
 			delete(f.first, prefix)
+
 			return out, nil
 		}
 	}
+
 	for prefix, stderr := range f.fail {
 		if strings.HasPrefix(key, prefix) {
 			return "", &CommandError{Name: name, Args: args, Stderr: stderr, Err: errors.New("exit status 1")}
 		}
 	}
+
 	for prefix, out := range f.answers {
 		if strings.HasPrefix(key, prefix) {
 			return out, nil
 		}
 	}
+
 	return "", nil
 }
 
@@ -57,6 +67,7 @@ func (f *fakeRunner) has(prefix string) bool {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -78,11 +89,17 @@ index 1..2 100644
 `
 
 func TestParsePullURL(t *testing.T) {
-	owner, repo, err := parsePullURL("https://github.com/acme/widgets/pull/12")
+	host, owner, repo, err := parsePullURL("https://github.com/acme/widgets/pull/12")
 	require.NoError(t, err)
+	assert.Equal(t, "github.com", host)
 	assert.Equal(t, "acme", owner)
 	assert.Equal(t, "widgets", repo)
-	_, _, err = parsePullURL("https://example.com/x")
+
+	host, owner, repo, err = parsePullURL("https://git.acme.example/platform/api/pull/7")
+	require.NoError(t, err, "GitHub Enterprise lives on any host")
+	assert.Equal(t, []string{"git.acme.example", "platform", "api"}, []string{host, owner, repo})
+
+	_, _, _, err = parsePullURL("https://example.com/x")
 	require.Error(t, err)
 }
 
@@ -98,7 +115,7 @@ func TestGitHub_Resolve(t *testing.T) {
 	g := NewWithRunner("/repo", f.run)
 	pr, err := g.Resolve(t.Context(), "12")
 	require.NoError(t, err)
-	assert.Equal(t, PullRequest{Forge: KindGitHub, Owner: "acme", Repo: "widgets", Number: 12, URL: "https://github.com/acme/widgets/pull/12",
+	assert.Equal(t, PullRequest{Forge: KindGitHub, Host: "github.com", Owner: "acme", Repo: "widgets", Number: 12, URL: "https://github.com/acme/widgets/pull/12",
 		Title: "Fix parser", BaseRef: "main", HeadRef: "fix-parser", HeadSHA: "abc123"}, pr)
 	assert.Equal(t, []string{"pr", "view", "12", "--json", "number,url,title,baseRefName,headRefName,headRefOid"}, f.calls[0].args)
 
@@ -112,9 +129,6 @@ func TestGitHub_Resolve(t *testing.T) {
 	_, err = g.Resolve(t.Context(), "")
 	require.ErrorContains(t, err, "no pull requests found")
 	assert.NotContains(t, err.Error(), "more", "only the first stderr line is in the message")
-	var cerr *CommandError
-	require.ErrorAs(t, err, &cerr)
-	assert.Contains(t, cerr.Detail(), "more")
 }
 
 func TestGitHub_Prepare(t *testing.T) {
@@ -130,11 +144,19 @@ func TestGitHub_Prepare(t *testing.T) {
 	assert.True(t, f.has("git fetch --no-tags --no-write-fetch-head upstream +refs/pull/12/head:refs/remotes/upstream/pr/12 +refs/heads/main:refs/remotes/upstream/main"))
 	assert.True(t, f.has("git merge-base upstream/main abc123"))
 
-	// no matching remote falls back to origin. a failed fetch is reported
+	// no matching remote falls back to origin. A failed fetch is reported
 	f2 := &fakeRunner{answers: map[string]string{"git remote -v": "origin\tgit@github.com:other/repo.git (fetch)\n"}, fail: map[string]string{"git fetch": "fatal: couldn't find remote ref"}}
 	pr2 := PullRequest{Owner: "acme", Repo: "widgets", Number: 3, BaseRef: "main", HeadSHA: "h"}
 	err := NewWithRunner("/repo", f2.run).Prepare(t.Context(), &pr2)
 	require.ErrorContains(t, err, "fetch pull request #3 from origin")
+	require.ErrorContains(t, err, "no git remote of this clone points at acme/widgets")
+
+	// origin answers, but for a project that does not have the head: request 3
+	// of another repository is never reviewed
+	f3 := &fakeRunner{answers: f2.answers, fail: map[string]string{"git cat-file -e h": "missing"}}
+	err = NewWithRunner("/repo", f3.run).Prepare(t.Context(), &pr2)
+	require.ErrorContains(t, err, "no git remote of this clone points at acme/widgets")
+	assert.Empty(t, pr2.Remote)
 }
 
 func TestGitHub_Plan(t *testing.T) {
@@ -166,9 +188,10 @@ func TestGitHub_Plan(t *testing.T) {
 	for _, c := range f.calls {
 		if c.name == "git" && c.args[0] == "diff" {
 			diffCalls++
-			assert.Equal(t, []string{"diff", "--no-color", "--no-ext-diff", "-U3", "mb", "head", "--", "pkg/a.go"}, c.args)
+			assert.Equal(t, []string{"diff", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", "-M", "-U3", "--inter-hunk-context=0", "mb", "head", "--", "pkg/a.go"}, c.args)
 		}
 	}
+
 	assert.Equal(t, 1, diffCalls, "one diff per annotated file")
 }
 
@@ -207,6 +230,7 @@ func TestGitHub_Submit(t *testing.T) {
 			api = c
 		}
 	}
+
 	assert.Equal(t, []string{"api", "-X", "POST", "-H", "Accept: application/vnd.github+json", "repos/acme/widgets/pulls/12/reviews", "--input", "-"}, api.args)
 	var review Review
 	require.NoError(t, json.Unmarshal([]byte(api.stdin), &review))
@@ -262,7 +286,7 @@ func TestGitHub_Comments(t *testing.T) {
 	diff := "--- a/a.go\n+++ b/a.go\n@@ -1,3 +1,5 @@\n+one\n+two\n ctx1\n ctx2\n keep\n"
 	f := &fakeRunner{answers: map[string]string{
 		"gh api --paginate --slurp": pages,
-		"git cat-file -e":           "",
+		"git rev-parse":             oldSHA,
 		"git diff":                  diff,
 	}}
 	g := NewWithRunner("/repo", f.run)
@@ -271,7 +295,7 @@ func TestGitHub_Comments(t *testing.T) {
 	assert.Equal(t, []LineComment{
 		{Path: "a.go", Line: 13, Side: "RIGHT", Author: "alice", Body: "looks off"},
 		{Path: "a.go", Line: 5, Side: "RIGHT", Author: "bob", Body: "outdated", Outdated: true, OrigLine: 3, OrigSHA: oldSHA},
-		{Path: "b.go", Line: 20, StartLine: 18, Side: "LEFT", Author: "carol", Body: "range"},
+		{Path: "b.go", Line: 20, Side: "LEFT", Author: "carol", Body: "range"},
 		{Path: "c.go", Line: 4, Side: "RIGHT", Author: "dan", Body: "no side"},
 		{Path: "d.go", Line: 1, Side: "RIGHT", Author: "eve", Body: "page two"},
 		{Path: "e.go", Side: "RIGHT", Author: "frank", Body: "whole file"},
@@ -296,10 +320,11 @@ func TestGitHub_ListOpen(t *testing.T) {
 	assert.Equal(t, []string{"pr", "list", "--state", "open", "--limit", "100", "--json", "number,title,author,headRefName,isDraft"}, f.calls[0].args)
 }
 
-func TestIsNoPullRequest(t *testing.T) {
-	assert.True(t, IsNoPullRequest(errors.New("gh pr view: no pull requests found for branch \"main\"")))
-	assert.False(t, IsNoPullRequest(errors.New("HTTP 401")))
-	assert.False(t, IsNoPullRequest(nil))
+func TestGitHub_IsNoRequest(t *testing.T) {
+	g := NewWithRunner("/repo", nil)
+	assert.True(t, g.IsNoRequest(errors.New("gh pr view: no pull requests found for branch \"main\"")))
+	assert.False(t, g.IsNoRequest(errors.New("HTTP 401")))
+	assert.False(t, g.IsNoRequest(nil))
 }
 
 func TestGitHub_Since(t *testing.T) {
@@ -366,4 +391,67 @@ func TestGitHub_Since(t *testing.T) {
 		_, err := g.Since(t.Context(), pr, mine)
 		require.ErrorContains(t, err, "cannot read commit")
 	})
+}
+
+func TestGitHub_enterpriseHost(t *testing.T) {
+	f := &fakeRunner{answers: map[string]string{
+		"gh pr view": strings.ReplaceAll(prJSON, "github.com", "Git.acme.example"),
+		"gh api --hostname git.acme.example user": `{"login":"al"}`,
+	}}
+	g := NewWithRunner("/repo", f.run)
+	pr, err := g.Resolve(t.Context(), "12")
+	require.NoError(t, err)
+
+	_, err = g.Comments(t.Context(), pr)
+	require.NoError(t, err)
+	_, err = g.Since(t.Context(), pr, "")
+	require.NoError(t, err)
+	_, err = g.Submit(t.Context(), pr, EventApprove, nil)
+	require.NoError(t, err)
+
+	apiCalls := 0
+	for _, c := range f.calls {
+		if c.name == "gh" && c.args[0] == "api" {
+			apiCalls++
+			assert.Equal(t, []string{"--hostname", "git.acme.example"}, c.args[1:3])
+		}
+	}
+
+	assert.Equal(t, 4, apiCalls)
+}
+
+func TestRemoteTextIsSanitized(t *testing.T) {
+	const esc = `\u001b]52;c;ZXZpbA==\u0007\u001b[2J`
+	f := &fakeRunner{answers: map[string]string{
+		"gh pr view":    strings.Replace(prJSON, " Fix parser ", esc+`Fix\nparser`, 1),
+		"gh pr list":    `[{"number":1,"title":"` + esc + `t","headRefName":"b` + esc + `","author":{"login":"a` + esc + `"}}]`,
+		"gh api":        `[[{"path":"a.go","line":1,"body":"` + esc + `one\r\ntwo","user":{"login":"` + esc + `al"}}]]`,
+		"glab mr view":  strings.Replace(mrJSON, " Add thing ", esc+"Add", 1),
+		"glab mr list":  `[{"iid":1,"title":"` + esc + `t","source_branch":"b","author":{"username":"` + esc + `a"}}]`,
+		"glab api --pa": `[{"notes":[{"type":"DiffNote","body":"` + esc + `x","author":{"username":"` + esc + `al"},"position":{"new_path":"a","new_line":1}}]}]`,
+	}}
+
+	for _, c := range []Client{NewWithRunner("/repo", f.run), NewGitLabWithRunner("/repo", f.run)} {
+		pr, err := c.Resolve(t.Context(), "1")
+		require.NoError(t, err)
+		assert.NotContains(t, pr.Title, "\x1b")
+		assert.NotContains(t, pr.Title, "\n")
+
+		list, err := c.ListOpen(t.Context())
+		require.NoError(t, err)
+		require.Len(t, list, 1)
+		assert.NotContains(t, list[0].Title+list[0].Author+list[0].Branch, "\x1b")
+
+		comments, err := c.Comments(t.Context(), pr)
+		require.NoError(t, err)
+		require.Len(t, comments, 1)
+		assert.NotContains(t, comments[0].Body+comments[0].Author, "\x1b")
+		assert.NotContains(t, comments[0].Body+comments[0].Author, "\x07")
+	}
+
+	got := normalizeBody("one\r\ntwo\tx")
+	assert.Equal(t, "one\ntwo\tx", got, "line breaks and tabs stay")
+
+	e := &CommandError{Name: "gh", Stderr: "\x1b[31mbad\x1b[0m\nmore"}
+	assert.Equal(t, "gh : bad", e.Error())
 }

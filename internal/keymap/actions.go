@@ -180,17 +180,6 @@ var deprecatedActionAliases = map[Action]Action{
 	"commit_info": ActionInfo,
 }
 
-// IsValidAction returns true if the action name is recognized. Deprecated
-// aliases also report true so the parser accepts them. resolveAction performs
-// the rewrite to the canonical name before storage.
-func IsValidAction(a Action) bool {
-	if validActions[a] || commitActions[a] {
-		return true
-	}
-	_, ok := deprecatedActionAliases[a]
-	return ok
-}
-
 // resolveAction returns the canonical Action for a, rewriting any deprecated
 // alias to its replacement. ok is false when a is neither a valid action nor a
 // known alias. Returns the canonical action plus a deprecated flag so callers
@@ -214,7 +203,7 @@ var loggedDeprecatedAliases sync.Map
 
 // warnOnceDeprecatedAlias logs a deprecation warning the first time alias is
 // observed in the running process. Subsequent calls with the same alias are
-// no-ops. Called from parse() when resolveAction reports deprecated=true.
+// no-ops. Called from parseModes when resolveAction reports deprecated=true.
 func warnOnceDeprecatedAlias(alias, canonical Action) {
 	if _, loaded := loggedDeprecatedAliases.LoadOrStore(string(alias), struct{}{}); loaded {
 		return

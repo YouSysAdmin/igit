@@ -3,7 +3,6 @@ package annot
 import (
 	"cmp"
 	"fmt"
-	"io"
 	"maps"
 	"slices"
 	"strings"
@@ -112,22 +111,6 @@ func (s *Store) Files() []string {
 	return slices.Sorted(maps.Keys(s.annotations))
 }
 
-// Load parses markdown produced by FormatOutput from r and adds each recovered
-// annotation via Add (so duplicate file/line/type pairs apply last-write-wins).
-// It is the symmetric inverse of FormatOutput on the API surface. callers that
-// need to filter records (e.g. drop orphans against a diff) should use Parse
-// directly and Add the survivors themselves.
-func (s *Store) Load(r io.Reader) error {
-	records, err := Parse(r)
-	if err != nil {
-		return err
-	}
-	for _, a := range records {
-		s.Add(a)
-	}
-	return nil
-}
-
 // FormatOutput produces the structured output format for stdout.
 // Files are sorted alphabetically, annotations within each file by line number.
 // Returns empty string if no annotations exist.
@@ -164,16 +147,11 @@ func (s *Store) FormatOutput() string {
 	return buf.String()
 }
 
-// WriteFile writes FormatOutput to path atomically (temp file + rename, mode
-// 0o600) and returns the exact snapshot written, so a concurrent reader sees
+// WriteFile writes FormatOutput to path atomically (see fsutil.SaveFile) and returns the exact snapshot written, so a concurrent reader sees
 // either the old or the new complete file, never a truncated one.
 func (s *Store) WriteFile(path string) (string, error) {
 	content := s.FormatOutput()
-	path = fsutil.ExpandHome(path)
-	if err := fsutil.MkdirAllFor(path); err != nil {
-		return "", fmt.Errorf("write annotations: %w", err)
-	}
-	if err := fsutil.AtomicWriteFile(path, []byte(content)); err != nil {
+	if err := fsutil.SaveFile(path, []byte(content)); err != nil {
 		return "", fmt.Errorf("write annotations to %s: %w", path, err)
 	}
 	return content, nil

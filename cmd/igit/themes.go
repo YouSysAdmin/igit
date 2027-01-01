@@ -24,11 +24,7 @@ const (
 
 // defaultThemesDir returns ~/.config/igit/themes.
 func defaultThemesDir() string {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return ""
-	}
-	return filepath.Join(home, ".config", "igit", "themes")
+	return fsutil.ConfigPath("themes")
 }
 
 // handleThemes processes theme-related flags: auto-init on first run, --init-themes, --init-all-themes,
@@ -215,7 +211,7 @@ func (tc *themeCatalog) Resolve(name string) (tui.ThemeSpec, bool) {
 		return tui.ThemeSpec{}, false
 	}
 	return tui.ThemeSpec{
-		Colors:      colorsFromTheme(th),
+		Colors:      styleColors(th.Colors),
 		ChromaStyle: th.ChromaStyle,
 	}, true
 }
@@ -228,25 +224,9 @@ func (tc *themeCatalog) Persist(name string) error {
 	return tc.patchConfigTheme(name)
 }
 
-// optsToStyleColors converts opts.Colors fields to a style.Colors struct.
-func optsToStyleColors(opts options) style.Colors {
-	c := opts.Colors
-	return style.Colors{
-		Accent: c.Accent, Border: c.Border, Normal: c.Normal, Muted: c.Muted,
-		SelectedFg: c.SelectedFg, SelectedBg: c.SelectedBg, Annotation: c.Annotation,
-		CursorFg: c.CursorFg, CursorBg: c.CursorBg,
-		AddFg: c.AddFg, AddBg: c.AddBg, RemoveFg: c.RemoveFg, RemoveBg: c.RemoveBg,
-		WordAddBg: c.WordAddBg, WordRemoveBg: c.WordRemoveBg,
-		ModifyFg: c.ModifyFg, ModifyBg: c.ModifyBg,
-		TreeBg: c.TreeBg, DiffBg: c.DiffBg,
-		StatusFg: c.StatusFg, StatusBg: c.StatusBg,
-		SearchFg: c.SearchFg, SearchBg: c.SearchBg,
-	}
-}
-
-// colorsFromTheme converts a theme.Theme color map to a style.Colors struct.
-func colorsFromTheme(th theme.Theme) style.Colors {
-	m := th.Colors
+// styleColors converts colors keyed by option name, those of a theme or the ones
+// collectColors gathers from the options, to what the renderer takes.
+func styleColors(m map[string]string) style.Colors {
 	return style.Colors{
 		Accent: m["color-accent"], Border: m["color-border"], Normal: m["color-normal"], Muted: m["color-muted"],
 		SelectedFg: m["color-selected-fg"], SelectedBg: m["color-selected-bg"], Annotation: m["color-annotation"],

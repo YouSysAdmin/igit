@@ -54,7 +54,7 @@ func TestReanchor(t *testing.T) {
 	})
 
 	t.Run("a surviving line is placed on the head", func(t *testing.T) {
-		f := &fakeRunner{answers: map[string]string{"git cat-file -e": "", "git diff": diff}}
+		f := &fakeRunner{answers: map[string]string{"git rev-parse": testOldSHA, "git diff": diff}}
 		got := reanchor(t.Context(), f.run, "/repo", pr, []LineComment{
 			{Path: "a.go", Side: "RIGHT", Outdated: true, OrigLine: 3, OrigSHA: testOldSHA},
 		})
@@ -63,7 +63,7 @@ func TestReanchor(t *testing.T) {
 
 	t.Run("a line that did not survive becomes a file note", func(t *testing.T) {
 		rewritten := "--- a/a.go\n+++ b/a.go\n@@ -1,3 +1,3 @@\n ctx1\n-gone\n+fresh\n ctx3\n"
-		f := &fakeRunner{answers: map[string]string{"git cat-file -e": "", "git diff": rewritten}}
+		f := &fakeRunner{answers: map[string]string{"git rev-parse": testOldSHA, "git diff": rewritten}}
 		got := reanchor(t.Context(), f.run, "/repo", pr, []LineComment{
 			{Path: "a.go", Side: "RIGHT", Outdated: true, OrigLine: 2, OrigSHA: testOldSHA},
 		})
@@ -82,7 +82,7 @@ func TestReanchor(t *testing.T) {
 	})
 
 	t.Run("a commit the clone cannot read is fetched once then given up on", func(t *testing.T) {
-		f := &fakeRunner{fail: map[string]string{"git cat-file -e": "missing", "git fetch": "refused"}}
+		f := &fakeRunner{fail: map[string]string{"git rev-parse": "missing", "git fetch": "refused"}}
 		got := reanchor(t.Context(), f.run, "/repo", pr, []LineComment{
 			{Path: "a.go", Side: "RIGHT", Outdated: true, OrigLine: 3, OrigSHA: testOldSHA},
 		})
@@ -97,7 +97,7 @@ func TestReanchor(t *testing.T) {
 	})
 
 	t.Run("one diff serves every comment on the same file and commit", func(t *testing.T) {
-		f := &fakeRunner{answers: map[string]string{"git cat-file -e": "", "git diff": diff}}
+		f := &fakeRunner{answers: map[string]string{"git rev-parse": testOldSHA, "git diff": diff}}
 		reanchor(t.Context(), f.run, "/repo", pr, []LineComment{
 			{Path: "a.go", Side: "RIGHT", Outdated: true, OrigLine: 1, OrigSHA: testOldSHA},
 			{Path: "a.go", Side: "RIGHT", Outdated: true, OrigLine: 2, OrigSHA: testOldSHA},
@@ -113,7 +113,7 @@ func TestReanchor(t *testing.T) {
 	})
 
 	t.Run("an unparsable diff never fails the session", func(t *testing.T) {
-		f := &fakeRunner{answers: map[string]string{"git cat-file -e": "", "git diff": "@@ not a patch"}}
+		f := &fakeRunner{answers: map[string]string{"git rev-parse": testOldSHA, "git diff": "@@ not a patch"}}
 		got := reanchor(t.Context(), f.run, "/repo", pr, []LineComment{
 			{Path: "a.go", Side: "RIGHT", Outdated: true, OrigLine: 3, OrigSHA: testOldSHA},
 		})

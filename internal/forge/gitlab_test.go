@@ -85,8 +85,8 @@ func TestGitLab_Resolve(t *testing.T) {
 	f4 := &fakeRunner{fail: map[string]string{"glab mr view": `No open merge request available for "master".`}}
 	_, err = NewGitLabWithRunner("/repo", f4.run).Resolve(t.Context(), "")
 	require.ErrorContains(t, err, "resolve merge request")
-	assert.True(t, NewGitLab("/repo").IsNoRequest(err))
-	assert.False(t, NewGitLab("/repo").IsNoRequest(nil))
+	assert.True(t, NewGitLabWithRunner("/repo", nil).IsNoRequest(err))
+	assert.False(t, NewGitLabWithRunner("/repo", nil).IsNoRequest(nil))
 
 	f5 := &fakeRunner{answers: map[string]string{"glab mr view": `{"iid":7,"title":"x","web_url":"https://gitlab.com/g/p/-/merge_requests/7"}`}}
 	_, err = NewGitLabWithRunner("/repo", f5.run).Resolve(t.Context(), "7")
@@ -105,7 +105,7 @@ func TestGitLab_Prepare(t *testing.T) {
 	assert.False(t, f.has("git merge-base"))
 	assert.False(t, f.has("git rev-parse"), "start_sha came from the service")
 
-	f2 := &fakeRunner{answers: map[string]string{"git merge-base": "mb\n", "git rev-parse": "startlocal\n"}, fail: map[string]string{"git cat-file": "missing"}}
+	f2 := &fakeRunner{answers: map[string]string{"git merge-base": "mb\n", "git rev-parse": "startlocal\n"}, fail: map[string]string{"git cat-file -e basesha": "missing"}}
 	pr2 := resolvedMR()
 	pr2.MergeBase, pr2.StartSHA = "", ""
 	require.NoError(t, NewGitLabWithRunner("/repo", f2.run).Prepare(t.Context(), &pr2))
@@ -293,4 +293,67 @@ func TestGitLab_ListOpen(t *testing.T) {
 	list, err = NewGitLabWithRunner("/repo", f2.run).ListOpen(t.Context())
 	require.NoError(t, err)
 	assert.Nil(t, list)
+}
+
+func TestGitLab_Resolve_otherProject(t *testing.T) {
+	f := &fakeRunner{answers: map[string]string{"glab mr view": mrJSON}}
+	g := NewGitLabWithRunner("/repo", f.run)
+	for _, url := range []string{
+		"https://gitlab.com/other/proj/-/merge_requests/7",
+		"https://gitlab.example/grp/sub/proj/-/merge_requests/7",
+	} {
+		_, err := g.Resolve(t.Context(), url)
+		require.ErrorContains(t, err, "is not a request of this clone's project (grp/sub/proj)", url)
+	}
+
+	_, err := g.Resolve(t.Context(), "gitlab.com/Grp/sub/proj/-/merge_requests/7/diffs")
+	require.NoError(t, err, "the scheme and the case do not matter")
+}
+
+func TestGitLab_Submit_partial(t *testing.T) {
+	annots := []annot.Annotation{{File: "pkg/a.go", Line: 12, Type: "+", Comment: "added"}}
+	f := &fakeRunner{
+		answers: map[string]string{"git diff": fileDiff},
+		fail:    map[string]string{"glab api -X POST " + mrAPI + "/approve": "409 Conflict"},
+	}
+	g := NewGitLabWithRunner("/repo", f.run)
+
+	_, err := g.Submit(t.Context(), resolvedMR(), EventApprove, annots)
+	var partial *PartialError
+	require.ErrorAs(t, err, &partial)
+	assert.Equal(t, Submission{URL: resolvedMR().URL, Event: EventComment, Comments: 1}, partial.Submission)
+
+	// the retry carries the verdict alone, and fails as a whole
+	f.calls = nil
+	_, err = g.Submit(t.Context(), resolvedMR(), EventApprove, nil)
+	require.Error(t, err)
+	assert.NotErrorAs(t, err, &partial)
+	assert.NotContains(t, err.Error(), "notes are published")
+	assert.False(t, f.has("glab api -X POST "+mrAPI+"/draft_notes"))
+}
+
+func TestGitLab_Submit_takesDraftsBack(t *testing.T) {
+	annots := []annot.Annotation{
+		{File: "pkg/a.go", Line: 12, Type: "+", Comment: "one"},
+		{File: "pkg/a.go", Line: 13, Type: "+", Comment: "two"},
+	}
+	post := "glab api -X POST " + mrAPI + "/draft_notes"
+
+	f := &fakeRunner{
+		first:   map[string]string{post + " --input -": `{"id":41}`},
+		answers: map[string]string{"git diff": fileDiff},
+		fail:    map[string]string{post + " --input -": "500"},
+	}
+	_, err := NewGitLabWithRunner("/repo", f.run).Submit(t.Context(), resolvedMR(), EventComment, annots)
+	require.ErrorContains(t, err, "post draft note on pkg/a.go:13")
+	assert.NotContains(t, err.Error(), "left on the request")
+	assert.True(t, f.has("glab api -X DELETE "+mrAPI+"/draft_notes/41"))
+
+	f2 := &fakeRunner{
+		answers: map[string]string{"git diff": fileDiff, post + " --input -": `{"id":42}`},
+		fail:    map[string]string{post + "/bulk_publish": "500", "glab api -X DELETE": "500"},
+	}
+	_, err = NewGitLabWithRunner("/repo", f2.run).Submit(t.Context(), resolvedMR(), EventComment, annots)
+	require.ErrorContains(t, err, "publish review")
+	require.ErrorContains(t, err, "2 draft notes left on the request")
 }
