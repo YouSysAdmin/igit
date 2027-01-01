@@ -2,6 +2,7 @@ package tui
 
 import (
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"testing"
 
@@ -16,9 +17,10 @@ import (
 // to measure: tabs, wide runes, control characters, long words.
 func randomDiff(r *rand.Rand) []git.DiffLine {
 	words := []string{"foo", "bar\tbaz", "日本語テスト", "a\x1b[2Jb\rc", strings.Repeat("long ", 30), "İx", strings.Repeat("z", 90)}
-	var lines []git.DiffLine
+	count := r.IntN(40)
+	lines := make([]git.DiffLine, 0, count)
 	oldNum, newNum := 1, 1
-	for range r.IntN(40) {
+	for range count {
 		dl := git.DiffLine{Content: words[r.IntN(len(words))] + words[r.IntN(len(words))]}
 		switch r.IntN(5) {
 		case 0, 1:
@@ -47,12 +49,14 @@ func TestLayout_PaintedRowsMatchComputedRows(t *testing.T) {
 	keys := []tea.KeyMsg{
 		{Type: tea.KeyEnd}, {Type: tea.KeyHome}, {Type: tea.KeyPgDown}, {Type: tea.KeyPgUp}, {Type: tea.KeyEnter}, {Type: tea.KeyEsc},
 	}
-	for _, k := range strings.Split("j k v w . ] [ L W } { V s d x n", " ") {
+	letters := strings.Fields("j k v w . ] [ L W } { V s d x n")
+	keys = slices.Grow(keys, len(letters))
+	for _, k := range letters {
 		keys = append(keys, keyRunes(k))
 	}
 
 	for seed := range uint64(60) {
-		r := rand.New(rand.NewPCG(seed, 0))
+		r := rand.New(rand.NewPCG(seed, 0)) //nolint:gosec // a repeatable sequence, not a secret
 		lines := randomDiff(r)
 		m := openDiff(t, []string{"a.go"}, map[string][]git.DiffLine{"a.go": lines})
 		m.stage.applicable = true

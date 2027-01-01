@@ -506,12 +506,12 @@ func (g *Git) tempIndexWithIntentToAdd(paths []string) (indexPath string, cleanu
 	// when TMPDIR is relative.
 	tmpPath, err := filepath.Abs(tmp)
 	if err != nil {
-		_ = os.Remove(tmp)
+		_ = os.Remove(tmp) //nolint:gosec // the path comes from WriteTemp
 
 		return "", nil, fmt.Errorf("resolve temp index path: %w", err)
 	}
 
-	cleanup = func() { _ = os.Remove(tmpPath) }
+	cleanup = func() { _ = os.Remove(tmpPath) } //nolint:gosec // the path comes from WriteTemp
 
 	addArgs := append([]string{"add", "-N", "--"}, paths...)
 	if _, err = g.runGitWithEnv(g.renameIndexEnv(tmpPath), addArgs...); err != nil {

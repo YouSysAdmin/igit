@@ -208,8 +208,9 @@ func TestApplyLines_randomSelections(t *testing.T) {
 		return body
 	}
 	for range 60 {
-		var before, after []string
-		for n := range rnd.IntN(12) {
+		count := rnd.IntN(12)
+		before, after := make([]string, 0, count), make([]string, 0, 2*count)
+		for n := range count {
 			line := fmt.Sprintf("o%d", n)
 			before = append(before, line)
 			switch rnd.IntN(5) {

@@ -56,16 +56,16 @@ func TestStash_e2e(t *testing.T) {
 
 	assert.Equal(t, []string{"STASHED"}, added)
 
-	require.NoError(t, g.StashApply(ctx, 0, stashHash(t, g, 0)))
+	require.NoError(t, g.StashApply(ctx, 0, stashHash(t, g)))
 	assert.Equal(t, " M", statusMap(t, g)["a.txt"].ShortStatus())
 	entries, _ = g.Stashes(ctx)
 	assert.Len(t, entries, 2, "apply keeps the entry")
 	require.NoError(t, g.Discard(ctx, statusMap(t, g)["a.txt"], DiscardUnstaged, false))
-	require.NoError(t, g.StashDrop(ctx, 0, stashHash(t, g, 0)))
+	require.NoError(t, g.StashDrop(ctx, 0, stashHash(t, g)))
 	entries, _ = g.Stashes(ctx)
 	require.Len(t, entries, 1)
 	assert.Contains(t, entries[0].Message, "wip one")
-	require.NoError(t, g.StashPop(ctx, 0, stashHash(t, g, 0)))
+	require.NoError(t, g.StashPop(ctx, 0, stashHash(t, g)))
 	st := statusMap(t, g)
 	assert.Equal(t, " M", st["a.txt"].ShortStatus())
 	assert.True(t, st["u.txt"].Untracked)
@@ -81,7 +81,7 @@ func TestStash_e2e(t *testing.T) {
 		st = statusMap(t, g)
 		assert.False(t, st["a.txt"].HasStaged(), "index change stashed")
 		assert.True(t, st["u.txt"].Untracked, "untracked file untouched by --staged")
-		require.NoError(t, g.StashPop(ctx, 0, stashHash(t, g, 0)))
+		require.NoError(t, g.StashPop(ctx, 0, stashHash(t, g)))
 		// pop restores the change to the worktree. commit an unrelated file, stage
 		// a.txt again, edit the other file and stash only the worktree part
 		writeRepoFile(t, dir, "b.txt", "b\n")
@@ -495,14 +495,14 @@ func TestInProgress_applyingPatches(t *testing.T) {
 	assert.False(t, g.InProgress(t.Context()).Active())
 }
 
-// stashHash returns the commit hash behind stash@{index}.
-func stashHash(t *testing.T, g *Git, index int) string {
+// stashHash returns the commit hash behind stash@{0}.
+func stashHash(t *testing.T, g *Git) string {
 	t.Helper()
 	entries, err := g.Stashes(t.Context())
 	require.NoError(t, err)
-	require.Greater(t, len(entries), index)
+	require.NotEmpty(t, entries)
 
-	return entries[index].Hash
+	return entries[0].Hash
 }
 
 func TestGit_StashOpsRefuseAShiftedIndex(t *testing.T) {
@@ -517,7 +517,7 @@ func TestGit_StashOpsRefuseAShiftedIndex(t *testing.T) {
 			dir := g.WorkDir()
 			writeRepoFile(t, dir, "a.txt", "old\n")
 			require.NoError(t, g.StashPush(t.Context(), StashPushOpts{Message: "old"}))
-			old := stashHash(t, g, 0)
+			old := stashHash(t, g)
 			writeRepoFile(t, dir, "a.txt", "new\n")
 			require.NoError(t, g.StashPush(t.Context(), StashPushOpts{Message: "new"}))
 

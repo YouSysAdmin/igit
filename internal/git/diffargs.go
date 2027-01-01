@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/yousysadmin/igit/internal/patch"
@@ -14,12 +15,10 @@ import (
 // color, external diff drivers, blank context lines, quoted paths and the a/
 // and b/ path prefixes.
 func DiffArgs(extra ...string) []string {
-	args := []string{
+	return slices.Concat([]string{
 		"-c", "diff.suppressBlankEmpty=false", "-c", "core.quotepath=false",
 		"diff", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/",
-	}
-
-	return append(args, extra...)
+	}, extra)
 }
 
 // WorktreeDiff runs a worktree diff of path, args holding the complete command.

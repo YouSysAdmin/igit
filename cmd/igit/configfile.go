@@ -67,12 +67,13 @@ func loadConfigFile(p *flags.Parser, path string, warn io.Writer) {
 	for _, e := range readConfigEntries(string(data), checkSection) {
 		// one key at a time: go-flags stops at the first error, and it visits
 		// the sections in random order
-		text := e.section
+		var text strings.Builder
+		text.WriteString(e.section)
 		for _, l := range e.lines {
-			text += "\n" + l.text
+			text.WriteString("\n" + l.text)
 		}
 
-		if perr := ini.Parse(strings.NewReader(text)); perr != nil {
+		if perr := ini.Parse(strings.NewReader(text.String())); perr != nil {
 			report(e.lines[len(e.lines)-1].number, fmt.Sprintf("%q", e.key), perr)
 		}
 	}

@@ -99,8 +99,8 @@ func writeStream(path string, data []byte) error {
 // linkTarget follows path to the file behind it, a link whose target does not
 // exist yet included. A path that is no link is returned unchanged.
 func linkTarget(path string) string {
-	if real, err := filepath.EvalSymlinks(path); err == nil {
-		return real
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		return resolved
 	}
 
 	target, err := os.Readlink(path)

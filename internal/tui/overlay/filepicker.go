@@ -1,7 +1,6 @@
 package overlay
 
 import (
-	"fmt"
 	"path/filepath"
 	"slices"
 
@@ -11,8 +10,6 @@ import (
 	"github.com/yousysadmin/igit/internal/keymap"
 	"github.com/yousysadmin/igit/internal/tui/style"
 )
-
-const filePickerBorderPad = 4
 
 var filePickerSize = popupSize{margin: 10, minW: 24, maxW: 80}
 
@@ -45,26 +42,10 @@ func (f *filePickerOverlay) applyFilter() {
 }
 
 func (f *filePickerOverlay) render(ctx RenderCtx, mgr *Manager) string {
-	f.popupWidth = filePickerSize.width(ctx.Width)
-	f.SetSize(len(f.entries), ctx.Height)
-	contentWidth := f.popupWidth - filePickerBorderPad
-
-	rows := []string{f.renderFilter(contentWidth, ctx.Resolver), ""}
-	if len(f.entries) == 0 {
-		rows = append(rows, noMatchesLine(ctx.Resolver))
-	}
-
-	first, last := f.Window()
-	for i := first; i < last; i++ {
-		rows = append(rows, f.formatEntry(f.entries[i], contentWidth, i == f.cursor, ctx.Resolver))
-	}
-
-	title := fmt.Sprintf("files (%d)", len(f.all))
-	if f.filter != "" {
-		title = fmt.Sprintf("files (%d/%d)", len(f.entries), len(f.all))
-	}
-
-	return mgr.frame(ctx, style.StyleKeyFilePickerBox, f.popupWidth, title, rows)
+	return mgr.filterPopup(ctx, &f.ListNav, &f.listFilter, filterPopupSpec{
+		box: style.StyleKeyFilePickerBox, noun: "files", size: filePickerSize, shown: len(f.entries), total: len(f.all),
+		entry: func(i, width int) string { return f.formatEntry(f.entries[i], width, i == f.cursor, ctx.Resolver) },
+	})
 }
 
 func (f *filePickerOverlay) formatEntry(path string, width int, selected bool, resolver Resolver) string {

@@ -1,6 +1,7 @@
 package sidepane
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
@@ -63,11 +64,7 @@ func (l *List) SetRows(rows []ListRow) {
 func (l *List) SetRowsInSection(rows []ListRow) {
 	neighbors := l.sectionNeighbors()
 	l.SetRows(rows)
-	for _, key := range neighbors {
-		if l.SelectByKey(key) {
-			return
-		}
-	}
+	_ = slices.ContainsFunc(neighbors, l.SelectByKey) // stops at the first one still there
 }
 
 // sectionNeighbors returns the cursor row's key followed by the keys of the

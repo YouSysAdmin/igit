@@ -1,7 +1,6 @@
 package overlay
 
 import (
-	"fmt"
 	"slices"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -10,8 +9,6 @@ import (
 	"github.com/yousysadmin/igit/internal/keymap"
 	"github.com/yousysadmin/igit/internal/tui/style"
 )
-
-const themePopupBorderPad = 4 // border (2) + padding (2) for content width
 
 var themePopupSize = popupSize{margin: 10, minW: 20, maxW: 50}
 
@@ -46,26 +43,10 @@ func (t *themeSelectOverlay) applyFilter() {
 }
 
 func (t *themeSelectOverlay) render(ctx RenderCtx, mgr *Manager) string {
-	t.popupWidth = themePopupSize.width(ctx.Width)
-	t.SetSize(len(t.entries), ctx.Height)
-	contentWidth := t.popupWidth - themePopupBorderPad
-
-	rows := []string{t.renderFilter(contentWidth, ctx.Resolver), ""}
-	if len(t.entries) == 0 {
-		rows = append(rows, noMatchesLine(ctx.Resolver))
-	}
-
-	first, last := t.Window()
-	for i := first; i < last; i++ {
-		rows = append(rows, t.formatEntry(t.entries[i], contentWidth, i == t.cursor, ctx.Resolver))
-	}
-
-	title := fmt.Sprintf("themes (%d)", len(t.all))
-	if t.filter != "" {
-		title = fmt.Sprintf("themes (%d/%d)", len(t.entries), len(t.all))
-	}
-
-	return mgr.frame(ctx, style.StyleKeyThemeSelectBox, t.popupWidth, title, rows)
+	return mgr.filterPopup(ctx, &t.ListNav, &t.listFilter, filterPopupSpec{
+		box: style.StyleKeyThemeSelectBox, noun: "themes", size: themePopupSize, shown: len(t.entries), total: len(t.all),
+		entry: func(i, width int) string { return t.formatEntry(t.entries[i], width, i == t.cursor, ctx.Resolver) },
+	})
 }
 
 func (t *themeSelectOverlay) formatEntry(item ThemeItem, width int, selected bool, resolver Resolver) string {

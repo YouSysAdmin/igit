@@ -118,7 +118,7 @@ func (g *Git) rangesDiff(ctx context.Context, path, oldPath string, isUntracked 
 
 	raw, err := git.NewGit(g.WorkDir()).UntrackedRenameDiff(oldPath, path, "--no-textconv", contextLinesArg(0))
 	if err != nil {
-		return "", err //nolint:wrapcheck // the message already names the file
+		return "", err
 	}
 
 	if !strings.Contains(raw, "\nrename from ") {

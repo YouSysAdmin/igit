@@ -657,7 +657,7 @@ func (m Model) handleDiffAction(action keymap.Action) (tea.Model, tea.Cmd) {
 // whichever pane has the focus. It reports false for any other action.
 func (m *Model) handleDiffScroll(action keymap.Action) bool {
 	var delta int
-	switch action { //nolint:exhaustive // only the scroll actions are handled here
+	switch action {
 	case keymap.ActionScrollDiffDown:
 		delta = wheelStep
 	case keymap.ActionScrollDiffUp:

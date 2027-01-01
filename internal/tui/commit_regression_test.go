@@ -483,7 +483,7 @@ func TestCommitModel_ThemeChangeRepaintsListsAndEntryDiff(t *testing.T) {
 	c.setStyle(c.styleGen+1, res, style.NewRenderer(res), style.SGR{}, rec)
 
 	require.GreaterOrEqual(t, len(rec.names), len(files))
-	var want []string
+	want := make([]string, 0, len(files))
 	for _, f := range files {
 		want = append(want, f.path)
 	}

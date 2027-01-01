@@ -417,7 +417,8 @@ func (g *GitLab) createDraft(ctx context.Context, drafts string, note draftNote)
 	var v struct {
 		ID int64 `json:"id"`
 	}
-	if json.Unmarshal([]byte(out), &v) != nil || v.ID == 0 {
+	_ = json.Unmarshal([]byte(out), &v) // the note is posted, an answer that does not parse only hides its id
+	if v.ID == 0 {
 		return "", nil
 	}
 
@@ -429,7 +430,7 @@ func (g *GitLab) createDraft(ctx context.Context, drafts string, note draftNote)
 // to its own copies. The ones that could not be deleted are counted in the
 // error, they show in the web UI.
 func (g *GitLab) discardDrafts(ctx context.Context, drafts string, ids []string, cause error) error {
-	// a cancelled submit still has to clean up
+	// a canceled submit still has to clean up
 	ctx = context.WithoutCancel(ctx)
 
 	left := 0

@@ -191,7 +191,8 @@ func TestTruncateRight_CountsEmojiWidth(t *testing.T) {
 
 func TestList_SetRowsInSectionPrefersANeighbor(t *testing.T) {
 	rows := func(staged, unstaged string) []ListRow {
-		out := []ListRow{{Text: "Staged", Section: true}}
+		out := make([]ListRow, 0, len(staged)+len(unstaged)+2)
+		out = append(out, ListRow{Text: "Staged", Section: true})
 		for _, k := range staged {
 			out = append(out, ListRow{Key: "s:" + string(k)})
 		}

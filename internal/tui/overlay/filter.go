@@ -1,6 +1,7 @@
 package overlay
 
 import (
+	"fmt"
 	"strings"
 	"unicode"
 
@@ -14,6 +15,9 @@ import (
 const (
 	filterListTop    = 4
 	filterListChrome = 10
+
+	// filterPopupBorderPad is what the border and the side padding take.
+	filterPopupBorderPad = 4
 )
 
 // listFilter is the type-to-filter line of a list popup.
@@ -67,6 +71,42 @@ func (f *listFilter) renderFilter(width int, resolver Resolver) string {
 	shown := style.TruncateLeftToWidth(f.filter, max(width-3, 0)) // 2-cell indent and the cursor
 
 	return "  " + shown + string(resolver.Color(style.ColorKeyAccentFg)) + "│" + string(style.ResetFg)
+}
+
+// filterPopupSpec is what differs between the popups with a filter line.
+type filterPopupSpec struct {
+	box          style.StyleKey
+	noun         string // what the title counts
+	size         popupSize
+	shown, total int // entries the filter lets through, and all of them
+	entry        func(i, width int) string
+}
+
+// filterPopup draws the filter line, a blank row and the visible entries. The
+// title counts the entries: "files (12)", or "files (3/12)" while the filter
+// hides some.
+func (m *Manager) filterPopup(ctx RenderCtx, nav *ListNav, filter *listFilter, spec filterPopupSpec) string {
+	nav.popupWidth = spec.size.width(ctx.Width)
+	nav.SetSize(spec.shown, ctx.Height)
+	contentWidth := nav.popupWidth - filterPopupBorderPad
+	first, last := nav.Window()
+
+	rows := make([]string, 0, last-first+3)
+	rows = append(rows, filter.renderFilter(contentWidth, ctx.Resolver), "")
+	if spec.shown == 0 {
+		rows = append(rows, noMatchesLine(ctx.Resolver))
+	}
+
+	for i := first; i < last; i++ {
+		rows = append(rows, spec.entry(i, contentWidth))
+	}
+
+	title := fmt.Sprintf("%s (%d)", spec.noun, spec.total)
+	if filter.filter != "" {
+		title = fmt.Sprintf("%s (%d/%d)", spec.noun, spec.shown, spec.total)
+	}
+
+	return m.frame(ctx, spec.box, nav.popupWidth, title, rows)
 }
 
 // noMatchesLine is what a filtered list shows when nothing is left.
