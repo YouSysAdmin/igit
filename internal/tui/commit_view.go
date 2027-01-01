@@ -97,7 +97,7 @@ func (c *CommitModel) View() string {
 	if c.noStatusBar {
 		return main
 	}
-	status := res.Style(style.StyleKeyStatusBar).Width(c.width).Render(c.statusBarText())
+	status := res.Style(style.StyleKeyStatusBar).Width(c.width).Render(fitStatusBar(c.statusBarText(), c.width))
 	return lipgloss.JoinVertical(lipgloss.Left, main, status)
 }
 

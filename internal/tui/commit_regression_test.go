@@ -12,6 +12,7 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -552,4 +553,18 @@ func TestApp_QuitFromCommitModeAsksAboutPendingMarks(t *testing.T) {
 	_, cmd := updateApp(t, app, keyRunes("y"))
 	require.NotNil(t, cmd)
 	assert.Equal(t, tea.Quit(), cmd())
+}
+
+func TestCommitModel_StatusBarStaysOnOneRow(t *testing.T) {
+	c := newTestCommit(t, newRepoMock(worktreeFiles("a")))
+	loadAll(t, c)
+
+	for _, width := range []int{40, 60, 80, 91, 120} {
+		c.Update(tea.WindowSizeMsg{Width: width, Height: 30})
+		c.hint = ""
+		assert.Equal(t, 30, lipgloss.Height(c.View()), "idle bar at %d columns", width)
+
+		c.hint = strings.Repeat("long hint ", 30)
+		assert.Equal(t, 30, lipgloss.Height(c.View()), "long hint at %d columns", width)
+	}
 }

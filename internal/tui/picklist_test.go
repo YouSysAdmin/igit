@@ -42,7 +42,6 @@ func TestPickList_NavigateAndPick(t *testing.T) {
 	require.NotNil(t, cmd)
 	assert.IsType(t, tea.QuitMsg{}, cmd())
 	assert.Equal(t, "10", p.Chosen())
-	assert.False(t, p.Canceled())
 }
 
 func TestPickList_FilterAndCancel(t *testing.T) {
@@ -65,7 +64,6 @@ func TestPickList_FilterAndCancel(t *testing.T) {
 	assert.Nil(t, cmd, "enter with no match does nothing")
 	p, cmd = step(t, p, tea.KeyMsg{Type: tea.KeyEsc})
 	require.NotNil(t, cmd)
-	assert.True(t, p.Canceled())
 	assert.Empty(t, p.Chosen())
 }
 
@@ -76,6 +74,6 @@ func TestPickList_EmptyAndNarrow(t *testing.T) {
 	assert.Contains(t, view, "no matches")
 	p, cmd := step(t, p, tea.KeyMsg{Type: tea.KeyDown})
 	assert.Nil(t, cmd)
-	assert.Equal(t, 0, p.cursor)
+	assert.Equal(t, 0, p.nav.Cursor())
 	assert.NotNil(t, p.Init())
 }

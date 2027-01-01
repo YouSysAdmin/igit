@@ -6,10 +6,10 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/yousysadmin/igit/internal/git"
 	"github.com/yousysadmin/igit/internal/keymap"
+	"github.com/yousysadmin/igit/internal/textutil"
 	"github.com/yousysadmin/igit/internal/tui/style"
 )
 
@@ -37,9 +37,9 @@ const (
 )
 
 type infoOverlay struct {
-	spec   InfoSpec
-	offset int
-	height int // last known terminal height, updated on render
+	scroller
+
+	spec InfoSpec
 }
 
 // renderedRow is the post-sanitize, post-truncate label/value pair built by
@@ -56,39 +56,24 @@ func (c *infoOverlay) open(spec InfoSpec) {
 }
 
 func (c *infoOverlay) render(ctx RenderCtx, mgr *Manager) string {
-	c.height = ctx.Height
-
 	popupWidth := c.popupWidth(ctx.Width)
 	innerWidth := popupWidth - infoPopupBorderPad
 	viewportHeight := c.viewportHeight(ctx.Height)
 
 	content := c.buildContent(innerWidth, ctx.Resolver)
 
-	if maxOffset := max(len(content)-viewportHeight, 0); c.offset > maxOffset {
-		c.offset = maxOffset
-	}
-	if c.offset < 0 {
-		c.offset = 0
-	}
+	first, last := c.window(len(content), viewportHeight)
 
-	visible := c.applyScroll(content, viewportHeight)
-
-	boxStyle := ctx.Resolver.Style(style.StyleKeyInfoBox).Width(popupWidth)
-	box := boxStyle.Render(strings.Join(visible, "\n"))
-
-	accentFg := string(ctx.Resolver.Color(style.ColorKeyAccentFg))
-	paneBg := string(ctx.Resolver.Color(style.ColorKeyDiffPaneBg))
-
-	title := " info "
+	title := "info"
 	if h := strings.TrimSpace(c.spec.HeaderText); h != "" {
-		title = " " + c.sanitizeInfoText(c.spec.HeaderText) + " "
+		title = c.sanitizeInfoText(c.spec.HeaderText)
 	}
-	edge := borderEdgeText{popupWidth: popupWidth, accentFg: accentFg, paneBg: paneBg}
-	box = mgr.injectBorderTitle(box, title, edge)
+	box := mgr.frame(ctx, style.StyleKeyInfoBox, popupWidth, title, content[first:last])
 
 	if f := strings.TrimSpace(c.spec.FooterText); f != "" {
-		box = mgr.injectBorderFooter(box, " "+c.sanitizeInfoText(c.spec.FooterText)+" ", edge)
+		box = mgr.injectBorderFooter(box, " "+c.sanitizeInfoText(c.spec.FooterText)+" ", edgeText(ctx, popupWidth))
 	}
+
 	return box
 }
 
@@ -117,7 +102,7 @@ func (c *infoOverlay) buildContent(innerWidth int, resolver Resolver) []string {
 			return
 		}
 		if len(out) > 0 {
-			out = append(out, c.padLine("", innerWidth))
+			out = append(out, style.PadRight("", innerWidth))
 		}
 		out = append(out, section...)
 	}
@@ -128,7 +113,7 @@ func (c *infoOverlay) buildContent(innerWidth int, resolver Resolver) []string {
 		// is fine when both are populated (e.g. working-tree mode with no
 		// filters, no commits applicable). A single padded
 		// blank row keeps the box from collapsing visually.
-		return []string{c.padLine("", innerWidth)}
+		return []string{style.PadRight("", innerWidth)}
 	}
 	return out
 }
@@ -199,17 +184,17 @@ type detailRowLayout struct {
 // with whitespace of the same total width. Caller is responsible for upstream
 // label-width computation across the rendered rows.
 func (c *infoOverlay) renderDetailRow(row renderedRow, layout detailRowLayout) []string {
-	prefix := layout.muted + c.padPlain(row.label, layout.labelW) + layout.reset + "  "
+	prefix := layout.muted + style.PadRight(row.label, layout.labelW) + layout.reset + "  "
 	contPrefix := strings.Repeat(" ", layout.labelW+2)
 	valueWidth := max(layout.innerWidth-layout.labelW-2, 1)
 	wrapped := c.wrapLine(row.value, valueWidth)
 	out := make([]string, 0, len(wrapped))
 	for i, line := range wrapped {
 		if i == 0 {
-			out = append(out, c.padLine(prefix+line, layout.innerWidth))
+			out = append(out, style.PadRight(prefix+line, layout.innerWidth))
 			continue
 		}
-		out = append(out, c.padLine(contPrefix+line, layout.innerWidth))
+		out = append(out, style.PadRight(contPrefix+line, layout.innerWidth))
 	}
 	return out
 }
@@ -244,7 +229,7 @@ func (c *infoOverlay) buildCommitsSection(innerWidth int, resolver Resolver) []s
 	}
 	for i, commit := range c.spec.Commits {
 		if i > 0 {
-			out = append(out, c.padLine("", innerWidth))
+			out = append(out, style.PadRight("", innerWidth))
 		}
 		out = append(out, c.renderCommit(commit, innerWidth, resolver)...)
 	}
@@ -273,7 +258,7 @@ func (c *infoOverlay) commitsHeaderText() string {
 func (c *infoOverlay) sectionHeader(label string, innerWidth int, resolver Resolver) string {
 	accent := string(resolver.Color(style.ColorKeyAccentFg))
 	reset := string(style.ResetFg)
-	return c.padLine(accent+ansiBoldOn+label+ansiBoldOff+reset, innerWidth)
+	return style.PadRight(accent+ansiBoldOn+label+ansiBoldOff+reset, innerWidth)
 }
 
 // renderCommit produces all wrapped, padded lines for a single commit.
@@ -294,27 +279,27 @@ func (c *infoOverlay) renderCommit(commit git.CommitInfo, innerWidth int, resolv
 		meta += " " + muted + date + reset
 	}
 	for _, line := range c.wrapLine(meta, innerWidth) {
-		out = append(out, c.padLine(line, innerWidth))
+		out = append(out, style.PadRight(line, innerWidth))
 	}
 
 	if subject := strings.TrimSpace(commit.Subject); subject != "" {
 		// wrap plain subject first, then re-emit bold on each continuation line
 		// since ansi.Wrap does not preserve SGR attributes across inserted newlines.
 		for _, line := range c.wrapLine(subject, innerWidth) {
-			out = append(out, c.padLine(ansiBoldOn+line+ansiBoldOff, innerWidth))
+			out = append(out, style.PadRight(ansiBoldOn+line+ansiBoldOff, innerWidth))
 		}
 	}
 
 	if body := strings.TrimSpace(commit.Body); body != "" {
-		out = append(out, c.padLine("", innerWidth))
+		out = append(out, style.PadRight("", innerWidth))
 		bodyInner := max(innerWidth-len(infoBodyIndent), 1)
 		for _, rawLine := range c.splitBodyLines(body) {
 			if rawLine == "" {
-				out = append(out, c.padLine("", innerWidth))
+				out = append(out, style.PadRight("", innerWidth))
 				continue
 			}
 			for _, wrapped := range c.wrapLine(rawLine, bodyInner) {
-				out = append(out, c.padLine(infoBodyIndent+wrapped, innerWidth))
+				out = append(out, style.PadRight(infoBodyIndent+wrapped, innerWidth))
 			}
 		}
 	}
@@ -330,45 +315,13 @@ func (c *infoOverlay) centeredMessage(text string, innerWidth int, italic bool) 
 	visual := lipgloss.Width(text)
 	pad := max((innerWidth-visual)/2, 0)
 	line := strings.Repeat(" ", pad) + text
-	return []string{c.padLine(line, innerWidth)}
+	return []string{style.PadRight(line, innerWidth)}
 }
 
-// wrapLine wraps s to width using ANSI-aware soft wrap and re-emits active SGR
-// state on each continuation line. ansi.Wrap can split between an SGR opening
-// and its paired reset (e.g. inside a muted author/date span in meta). without
-// re-emit, continuation lines would lose the active color. style.SGR.Reemit
-// scans each line for active attributes and prepends them to the next.
+// wrapLine wraps s to width and keeps its styling on every row. Lipgloss paints a
+// tab as four cells but measures it as none, so tabs become spaces first.
 func (c *infoOverlay) wrapLine(s string, width int) []string {
-	if width <= 0 {
-		return []string{s}
-	}
-	wrapped := ansi.Wrap(s, width, "")
-	lines := strings.Split(wrapped, "\n")
-	return style.SGR{}.Reemit(lines)
-}
-
-// padLine right-pads line with spaces up to width so an optional box background
-// fills the whole line. no-op when line already meets or exceeds width.
-func (c *infoOverlay) padLine(line string, width int) string {
-	w := lipgloss.Width(line)
-	if w >= width {
-		return line
-	}
-	return line + strings.Repeat(" ", width-w)
-}
-
-// applyScroll returns the slice of lines currently visible given the viewport
-// height and the overlay's offset. returns content as-is when it fits. the
-// outer lipgloss box sizes to content so no padding is needed.
-func (c *infoOverlay) applyScroll(content []string, viewportHeight int) []string {
-	if viewportHeight <= 0 {
-		return nil
-	}
-	if len(content) <= viewportHeight {
-		return content
-	}
-	end := min(c.offset+viewportHeight, len(content))
-	return content[c.offset:end]
+	return style.SGR{}.Wrap(strings.ReplaceAll(s, "\t", "    "), width)
 }
 
 // handleKey dispatches overlay keys: navigation updates offset, dismissal keys
@@ -381,96 +334,15 @@ func (c *infoOverlay) handleKey(msg tea.KeyMsg, action keymap.Action) Outcome {
 		return Outcome{Kind: OutcomeClosed}
 	}
 
-	full := c.viewportHeight(c.height)
-	half := max(full/2, 1)
-	switch action { //nolint:exhaustive // navigation subset, other actions fall through to rune handling
-	case keymap.ActionDown:
-		c.offset++
-		return Outcome{Kind: OutcomeNone}
-	case keymap.ActionUp:
-		if c.offset > 0 {
-			c.offset--
-		}
-		return Outcome{Kind: OutcomeNone}
-	case keymap.ActionPageDown:
-		c.offset += full
-		return Outcome{Kind: OutcomeNone}
-	case keymap.ActionPageUp:
-		c.offset -= full
-		if c.offset < 0 {
-			c.offset = 0
-		}
-		return Outcome{Kind: OutcomeNone}
-	case keymap.ActionHalfPageDown:
-		c.offset += half
-		return Outcome{Kind: OutcomeNone}
-	case keymap.ActionHalfPageUp:
-		c.offset -= half
-		if c.offset < 0 {
-			c.offset = 0
-		}
-		return Outcome{Kind: OutcomeNone}
-	case keymap.ActionHome:
-		c.offset = 0
-		return Outcome{Kind: OutcomeNone}
-	case keymap.ActionEnd:
-		c.offset = scrollEndSentinel // clamped in render
-		return Outcome{Kind: OutcomeNone}
-	}
+	c.handleScrollKey(msg, action)
 
-	// vim-style g / G accepted without requiring a keymap binding.
-	if msg.Type == tea.KeyRunes && len(msg.Runes) == 1 {
-		switch msg.Runes[0] {
-		case 'g':
-			c.offset = 0
-			return Outcome{Kind: OutcomeNone}
-		case 'G':
-			c.offset = scrollEndSentinel
-			return Outcome{Kind: OutcomeNone}
-		}
-	}
-	return Outcome{Kind: OutcomeNone}
-}
-
-// scrollEndSentinel is a large offset value that render clamps to the last page.
-const scrollEndSentinel = 1 << 30
-
-// WheelStep is the offset delta applied per plain wheel notch inside overlay
-// popups. exported so the tui package can reuse the same constant for diff-pane wheel
-// scrolling - keeps the feel consistent across overlay and non-overlay panes.
-const WheelStep = 3
-
-// handleMouse scrolls the popup in response to wheel events. plain wheel moves
-// by WheelStep lines. shift+wheel moves by half the viewport height.
-// non-wheel buttons and non-press actions are ignored - clicks outside the box
-// do not dismiss the overlay (symmetric with the other overlays). render
-// clamps the resulting offset, so only the lower bound is enforced here.
-func (c *infoOverlay) handleMouse(msg tea.MouseMsg) Outcome {
-	if msg.Action != tea.MouseActionPress {
-		return Outcome{Kind: OutcomeNone}
-	}
-	step := WheelStep
-	if msg.Shift {
-		step = max(c.viewportHeight(c.height)/2, 1)
-	}
-	switch msg.Button {
-	case tea.MouseButtonWheelDown:
-		c.offset += step
-	case tea.MouseButtonWheelUp:
-		c.offset -= step
-		if c.offset < 0 {
-			c.offset = 0
-		}
-	default:
-		return Outcome{Kind: OutcomeNone}
-	}
 	return Outcome{Kind: OutcomeNone}
 }
 
 // splitBodyLines splits the commit body into individual lines, normalizing CR/LF
 // endings. trailing blank lines are dropped so we don't emit dangling padding.
 func (c *infoOverlay) splitBodyLines(body string) []string {
-	lines := strings.Split(normalizeNewlines(body), "\n")
+	lines := strings.Split(textutil.NormalizeNewlines(body), "\n")
 	for len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) == "" {
 		lines = lines[:len(lines)-1]
 	}
@@ -485,23 +357,6 @@ func (c *infoOverlay) shortHash(hash string) string {
 		return string(runes)
 	}
 	return string(runes[:infoShortHashLen])
-}
-
-// normalizeNewlines converts CRLF and lone CR to LF.
-func normalizeNewlines(s string) string {
-	s = strings.ReplaceAll(s, "\r\n", "\n")
-	return strings.ReplaceAll(s, "\r", "\n")
-}
-
-// padPlain right-pads s with spaces up to width using lipgloss.Width for the
-// measurement so wide-rune labels (CJK etc.) line up. no-op when s already
-// meets or exceeds width.
-func (c *infoOverlay) padPlain(s string, width int) string {
-	w := lipgloss.Width(s)
-	if w >= width {
-		return s
-	}
-	return s + strings.Repeat(" ", width-w)
 }
 
 // truncateForDisplay caps s at limit runes, appending an ellipsis sentinel

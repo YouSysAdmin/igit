@@ -5,7 +5,6 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/yousysadmin/igit/internal/git"
 	"github.com/yousysadmin/igit/internal/keymap"
 	"github.com/yousysadmin/igit/internal/stageplan"
 )
@@ -47,7 +46,7 @@ func (m Model) stageMarked(idx int) bool {
 		return false
 	}
 	dl := m.file.lines[idx]
-	if dl.ChangeType != git.ChangeAdd && dl.ChangeType != git.ChangeRemove {
+	if !isChangeRow(dl) {
 		return false
 	}
 	return m.stage.plan.Covers(m.file.name, dl.OldNum, dl.NewNum)
@@ -63,7 +62,7 @@ func (m Model) inVisualRange(idx int) bool {
 }
 
 func (m Model) visualRange() (first, last int) {
-	return min(m.stage.rangeAnchor, m.nav.diffCursor), max(m.stage.rangeAnchor, m.nav.diffCursor)
+	return selectionRows(m.stage.rangeAnchor, m.nav.diffCursor, len(m.file.lines))
 }
 
 // stageUnavailable sets the hint explaining why stage marks are off.
@@ -87,7 +86,9 @@ func (m Model) handleVisualRange() (tea.Model, tea.Cmd) {
 	if m.stage.rangeAnchor >= 0 {
 		m.stage.rangeAnchor = -1
 	} else {
-		m.stage.rangeAnchor = m.nav.diffCursor
+		// the cursor is on -1 while it sits on the file-level annotation, which
+		// the anchor would read as "no range"
+		m.stage.rangeAnchor = max(m.nav.diffCursor, 0)
 	}
 	m.invalidateRenderCaches()
 	m.syncViewportToCursor()
@@ -110,7 +111,7 @@ func (m Model) handleStageMark() (tea.Model, tea.Cmd) {
 		m.stage.rangeAnchor = -1
 	default:
 		var ok bool
-		first, last, ok = m.changeBlockAt(m.nav.diffCursor)
+		first, last, ok = changeBlock(m.file.lines, m.nav.diffCursor)
 		if !ok {
 			m.stage.hint = "move the cursor onto a change (or select a range with V)"
 			return m, nil
@@ -155,22 +156,6 @@ func (m Model) handleStageMarkFile() (tea.Model, tea.Cmd) {
 		m.syncViewportToCursor()
 	}
 	return m, nil
-}
-
-// changeBlockAt returns the contiguous added/removed rows around idx.
-func (m Model) changeBlockAt(idx int) (first, last int, ok bool) {
-	lines := m.file.lines
-	if idx < 0 || idx >= len(lines) || !isChangeRow(lines[idx]) {
-		return 0, 0, false
-	}
-	first, last = idx, idx
-	for first > 0 && isChangeRow(lines[first-1]) {
-		first--
-	}
-	for last+1 < len(lines) && isChangeRow(lines[last+1]) {
-		last++
-	}
-	return first, last, true
 }
 
 // handleCommitWithPlan hands the plan to the App, which applies it and opens

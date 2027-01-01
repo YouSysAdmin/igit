@@ -1397,32 +1397,6 @@ func TestModel_DeleteFileAnnotationFilterShiftsSelection(t *testing.T) {
 	assert.NotNil(t, cmd, "should return a command to load the new file")
 }
 
-func TestModel_CursorLineHasAnnotationExcludesFileLevel(t *testing.T) {
-	m := testModel(nil, nil)
-	m.file.name = "a.go"
-	m.file.lines = []git.DiffLine{
-		{NewNum: 1, Content: "line1", ChangeType: git.ChangeContext},
-	}
-	m.store.Add(annot.Annotation{File: "a.go", Line: 0, Type: "", Comment: "file note"})
-	m.nav.diffCursor = 0 // on line 1, not on file annotation
-	m.layout.focus = paneDiff
-
-	// line 1 has no line-level annotation, only file-level exists
-	assert.False(t, m.cursorLineHasAnnotation(), "should not report file-level annotation as line annotation")
-}
-
-func TestModel_CursorOnFileAnnotationLineReportsAnnotation(t *testing.T) {
-	m := testModel(nil, nil)
-	m.file.name = "a.go"
-	m.file.lines = []git.DiffLine{
-		{NewNum: 1, Content: "line1", ChangeType: git.ChangeContext},
-	}
-	m.store.Add(annot.Annotation{File: "a.go", Line: 0, Type: "", Comment: "file note"})
-	m.nav.diffCursor = -1
-
-	assert.True(t, m.cursorLineHasAnnotation(), "cursor on file annotation line should report annotation")
-}
-
 func TestModel_CursorNavigatesToFileAnnotation(t *testing.T) {
 	lines := []git.DiffLine{
 		{NewNum: 1, Content: "line1", ChangeType: git.ChangeContext},
@@ -3377,7 +3351,7 @@ func TestModel_AnnotationInputCursorIsStatic(t *testing.T) {
 	// a blinking cursor is invisible here anyway (the input is painted inside renderDiff)
 	// but its timer would drive a full re-render twice a second
 	m := testModel([]string{"a.go"}, nil)
-	ti, cmd := m.newAnnotationInput("annotation...", 4)
+	ti, cmd := m.newAnnotationInput("annotation...", "", 4)
 	assert.Equal(t, bubblecursor.CursorStatic, ti.Cursor.Mode(), "cursor must not blink")
 	assert.Nil(t, cmd, "focus must not schedule a blink command")
 }

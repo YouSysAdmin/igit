@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
@@ -31,103 +32,97 @@ func (m Model) renderCollapsedDiff() string {
 
 	var b strings.Builder
 	m.renderFileAnnotationHeader(&b, dec)
+	m.renderCache.rebase(m.globalRenderKey(dec), len(m.file.lines))
+	b.Grow(m.renderCache.lastLen)
 
 	hasVisibleContent := false
-	hunkIdx := 0
 	for i, dl := range m.file.lines {
-		// advance hunk tracker to the last hunk that starts at or before i
-		for hunkIdx+1 < len(hunks) && hunks[hunkIdx+1] <= i {
-			hunkIdx++
-		}
-		hunkStart := -1
-		isChange := dl.ChangeType == git.ChangeAdd || dl.ChangeType == git.ChangeRemove
-		if isChange && len(hunks) > 0 && hunks[hunkIdx] <= i {
-			hunkStart = hunks[hunkIdx]
-		}
-		expanded := hunkStart >= 0 && m.modes.collapsed.expandedHunks[hunkStart]
-
-		switch dl.ChangeType {
-		case git.ChangeRemove:
-			switch {
-			case expanded:
-				m.renderDiffLine(&b, i, dl, dec)
-			case i == hunkStart && hunkStart >= 0 && m.isDeleteOnlyHunk(hunkStart):
-				m.renderDeletePlaceholder(&b, i, hunkStart)
-				hasVisibleContent = true
-				continue // placeholder is synthetic, skip annotation rendering
-			default:
-				continue // hide removed lines in collapsed mode
-			}
-
-		case git.ChangeAdd:
-			if expanded {
-				m.renderDiffLine(&b, i, dl, dec) // use standard add styling when hunk is expanded
-			} else {
-				m.renderCollapsedAddLine(&b, i, dl, modifiedSet[i])
-			}
-
-		default: // context and divider lines render normally
-			m.renderDiffLine(&b, i, dl, dec)
+		if m.isCollapsedHidden(i, hunks) {
+			continue
 		}
 		hasVisibleContent = true
 
-		m.renderAnnotationOrInput(&b, i, dec)
+		flags := m.lineRenderFlags(i, dec)
+		flags.kind = m.collapsedRowKind(i, hunks, modifiedSet)
+		if block, ok := m.renderCache.get(i, flags); ok {
+			b.WriteString(block)
+
+			continue
+		}
+
+		var row strings.Builder
+		switch flags.kind {
+		case rowDeletePlaceholder:
+			m.renderDeletePlaceholder(&row, i, i, dec)
+		case rowCollapsedAdd, rowCollapsedModify:
+			m.renderCollapsedAddLine(&row, i, dl, flags.kind == rowCollapsedModify, dec)
+		case rowPlain:
+			m.renderDiffLine(&row, i, dl, dec)
+		}
+
+		if flags.kind != rowDeletePlaceholder { // synthetic, it has no line to annotate
+			m.renderAnnotationOrInput(&row, i, dec)
+		}
+		m.renderCache.put(i, flags, row.String())
+		b.WriteString(row.String())
 	}
 
 	if !hasVisibleContent {
 		b.WriteString("  (file deleted)\n")
 	}
+	m.renderCache.lastLen = b.Len()
+
 	return b.String()
+}
+
+// collapsedRowKind returns how collapsed mode draws the visible row idx. Context,
+// dividers and the rows of an expanded hunk look the same as in expanded mode.
+func (m Model) collapsedRowKind(idx int, hunks []int, modified map[int]bool) rowKind {
+	switch {
+	case m.isDeleteOnlyPlaceholder(idx, hunks):
+		return rowDeletePlaceholder
+	case m.file.lines[idx].ChangeType != git.ChangeAdd || m.modes.collapsed.expandedHunks[m.hunkStartFor(idx, hunks)]:
+		return rowPlain
+	case modified[idx]:
+		return rowCollapsedModify
+	}
+
+	return rowCollapsedAdd
 }
 
 // maxRenderedContentWidth returns the widest display width among the rows the diff pane
 // currently renders, measured on the same content applyHorizontalScroll cuts (change prefix
-// plus tab-expanded text, gutters excluded). it walks the same visibility rules as
-// renderCollapsedDiff above - keep the two in step, a row counted here but not rendered
-// there lets the horizontal scroll bound exceed the visible document.
+// plus tab-expanded text, gutters excluded). it asks the same visibility questions as
+// renderCollapsedDiff above, so the scroll bound cannot exceed the visible document.
 // returns 0 when no file is loaded.
 func (m Model) maxRenderedContentWidth() int {
 	if len(m.file.lineWidths) == 0 {
 		return 0
 	}
 	if !m.modes.collapsed.enabled {
-		maxW := 0
-		for _, w := range m.file.lineWidths {
-			maxW = max(maxW, w)
-		}
-		return maxW
+		return slices.Max(m.file.lineWidths)
 	}
 
 	hunks := m.findHunks()
 	maxW := 0
-	hunkIdx := 0
-	for i, dl := range m.file.lines {
-		// moving index rather than hunkStartFor: that helper rescans the whole hunk
-		// slice per line, making this walk O(lines*hunks).
-		for hunkIdx+1 < len(hunks) && hunks[hunkIdx+1] <= i {
-			hunkIdx++
+	for i := range m.file.lines {
+		switch {
+		case m.isCollapsedHidden(i, hunks):
+			// contributes no width
+		case m.isDeleteOnlyPlaceholder(i, hunks):
+			maxW = max(maxW, changePrefixWidth+lipgloss.Width(m.deletePlaceholderText(i)))
+		default:
+			maxW = max(maxW, m.file.lineWidths[i])
 		}
-		hunkStart := -1
-		if (dl.ChangeType == git.ChangeAdd || dl.ChangeType == git.ChangeRemove) && len(hunks) > 0 && hunks[hunkIdx] <= i {
-			hunkStart = hunks[hunkIdx]
-		}
-		expanded := hunkStart >= 0 && m.modes.collapsed.expandedHunks[hunkStart]
-
-		if dl.ChangeType == git.ChangeRemove && !expanded {
-			if i == hunkStart && m.isDeleteOnlyHunk(hunkStart) {
-				maxW = max(maxW, changePrefixWidth+lipgloss.Width(m.deletePlaceholderText(hunkStart)))
-			}
-			continue // hidden in collapsed mode, contributes no width
-		}
-		maxW = max(maxW, m.file.lineWidths[i])
 	}
+
 	return maxW
 }
 
 // renderCollapsedAddLine renders an add line in collapsed mode with modify or add styling.
 // when search is active, matching lines use search highlight instead of add/modify styling.
-func (m Model) renderCollapsedAddLine(b *strings.Builder, idx int, dl git.DiffLine, modified bool) {
-	lineContent, textContent, hasHighlight := m.prepareLineContent(idx, dl)
+func (m Model) renderCollapsedAddLine(b *strings.Builder, idx int, dl git.DiffLine, modified bool, dec decorations) {
+	_, textContent, hasHighlight := m.prepareLineContent(idx, dl)
 	isSearchMatch := m.search.matchSet[idx]
 
 	lineStyle := m.resolver.Style(style.StyleKeyLineAdd)
@@ -144,9 +139,7 @@ func (m Model) renderCollapsedAddLine(b *strings.Builder, idx int, dl git.DiffLi
 		lineHlStyle = sm.UnsetForeground()
 	}
 
-	isCursor := m.isCursorLine(idx)
-
-	numGutter, blGutter := m.lineGutters(dl)
+	gutters := m.rowGutters(idx, dl, dec)
 
 	bgColor := m.resolver.Color(style.ColorKeyAddLineBg)
 	prefixFg := m.resolver.LineFg(git.ChangeAdd)
@@ -167,81 +160,30 @@ func (m Model) renderCollapsedAddLine(b *strings.Builder, idx int, dl git.DiffLi
 		bgColor = m.resolver.Color(style.ColorKeySearchBg)
 	}
 
+	// paint styles the row, or one visual row of it. chroma owns the foreground
+	// of highlighted text, so the change marker brings its own there
+	paint := func(text string, first bool) string {
+		prefix := ""
+		if first {
+			prefix = gutter
+		}
+
+		if hasHighlight {
+			return lineHlStyle.Render(m.wrapPrefixForHighlight(prefix, prefixFg, true) + text)
+		}
+
+		return lineStyle.Render(prefix + text)
+	}
+
 	// wrap mode: break long lines at word boundaries with continuation markers
 	if m.modes.wrap {
-		m.renderWrappedCollapsedLine(b, textContent, wrappedLineCtx{
-			gutter: gutter, numGutter: numGutter, blGutter: blGutter,
-			isCursor: isCursor, hasHighlight: hasHighlight,
-			isSearchMatch: isSearchMatch,
-			lineStyle:     lineStyle, hlStyle: lineHlStyle, bgColor: bgColor,
-			prefixFg: prefixFg,
-		})
+		m.renderWrappedRows(b, textContent, gutters, bgColor, isSearchMatch, paint)
+
 		return
 	}
 
-	content := lineStyle.Render(gutter + lineContent)
-	if hasHighlight {
-		content = lineHlStyle.Render(m.wrapPrefixForHighlight(gutter, prefixFg, true) + textContent)
-	}
-	content = m.applyHorizontalScroll(content, bgColor)
-	content = m.extendLineBg(content, bgColor)
-
-	cursor := " "
-	if isCursor {
-		cursor = m.renderer.DiffCursor(m.cfg.noColors)
-	}
-	b.WriteString(cursor + numGutter + blGutter + content + "\n")
-}
-
-// wrappedLineCtx holds rendering context for a wrapped collapsed line,
-// reducing the parameter count of renderWrappedCollapsedLine.
-type wrappedLineCtx struct {
-	gutter, numGutter, blGutter string
-	isCursor, hasHighlight      bool
-	isSearchMatch               bool // true when the row is search-matched, drives no-colors marker fallback
-	lineStyle, hlStyle          lipgloss.Style
-	bgColor, prefixFg           style.Color
-}
-
-// renderWrappedCollapsedLine renders a collapsed add line with word wrapping, producing continuation lines with a wrap markers.
-func (m Model) renderWrappedCollapsedLine(b *strings.Builder, textContent string, ctx wrappedLineCtx) {
-	numBlank, blBlank := m.gutterBlanks()
-	visualLines := m.wrapContent(textContent, m.wrapWidth())
-	for i, vl := range visualLines {
-		isFirst := i == 0
-		ng := numBlank
-		bg := blBlank
-		if isFirst {
-			ng = ctx.numGutter
-			bg = ctx.blGutter
-		}
-
-		styled := m.styleCollapsedWrapVisual(ctx, vl, isFirst)
-		styled = m.extendLineBg(styled, ctx.bgColor)
-
-		cursor := " "
-		if isFirst && ctx.isCursor {
-			cursor = m.renderer.DiffCursor(m.cfg.noColors)
-		}
-		b.WriteString(cursor + ng + bg + styled + "\n")
-	}
-}
-
-// styleCollapsedWrapVisual styles a single visual row of a wrapped collapsed line.
-// the first row uses ctx.gutter. continuation rows prepend a muted wrap marker so it
-// reads as gutter chrome rather than inheriting the line foreground.
-func (m Model) styleCollapsedWrapVisual(ctx wrappedLineCtx, vl string, isFirst bool) string {
-	if isFirst {
-		if ctx.hasHighlight {
-			return ctx.hlStyle.Render(m.wrapPrefixForHighlight(ctx.gutter, ctx.prefixFg, true) + vl)
-		}
-		return ctx.lineStyle.Render(ctx.gutter + vl)
-	}
-	marker := m.styledWrapMarker(ctx.bgColor, ctx.isSearchMatch)
-	if ctx.hasHighlight {
-		return marker + ctx.hlStyle.Render(vl)
-	}
-	return marker + ctx.lineStyle.Render(vl)
+	content := m.applyHorizontalScroll(paint(textContent, true), bgColor)
+	b.WriteString(gutters.first + m.extendLineBg(content, bgColor) + "\n")
 }
 
 // deletePlaceholderText returns the text shown for a delete-only hunk placeholder starting at hunkStart.
@@ -276,7 +218,7 @@ func (m Model) deletePlaceholderVisualHeight(hunkStart int) int {
 // renderDeletePlaceholder renders a placeholder line for a delete-only hunk in collapsed mode.
 // shows the "N lines deleted" placeholder with remove styling so users know deletions exist and can expand with '.'.
 // when search is active, matching placeholders use search highlight instead of remove styling.
-func (m Model) renderDeletePlaceholder(b *strings.Builder, idx, hunkStart int) {
+func (m Model) renderDeletePlaceholder(b *strings.Builder, idx, hunkStart int, dec decorations) {
 	text := m.deletePlaceholderText(hunkStart)
 
 	lineStyle := m.resolver.Style(style.StyleKeyLineRemove)
@@ -291,46 +233,24 @@ func (m Model) renderDeletePlaceholder(b *strings.Builder, idx, hunkStart int) {
 		bgColor = m.resolver.Color(style.ColorKeySearchBg)
 	}
 
-	isCursor := m.isCursorLine(idx)
-
-	divider := git.DiffLine{ChangeType: git.ChangeDivider}
-	numGutter, blGutter := m.lineGutters(divider)
+	// the placeholder stands for several lines, so it has no number of its own
+	gutters := m.rowGutters(idx, git.DiffLine{ChangeType: git.ChangeDivider}, dec)
 
 	// wrap mode: break long placeholder at word boundaries
 	if m.modes.wrap {
-		numBlank, blBlank := m.gutterBlanks()
-		visualLines := m.wrapContent(text, m.wrapWidth())
-		for i, vl := range visualLines {
-			ng := numBlank
-			bg := blBlank
-			var styled string
-			if i == 0 {
-				ng = numGutter
-				bg = blGutter
-				styled = lineStyle.Render(" - " + vl)
-			} else {
-				styled = m.styledWrapMarker(bgColor, isSearchMatch) + lineStyle.Render(vl)
+		m.renderWrappedRows(b, text, gutters, bgColor, isSearchMatch, func(text string, first bool) string {
+			if first {
+				text = " - " + text
 			}
-			styled = m.extendLineBg(styled, bgColor)
 
-			cursor := " "
-			if i == 0 && isCursor {
-				cursor = m.renderer.DiffCursor(m.cfg.noColors)
-			}
-			b.WriteString(cursor + ng + bg + styled + "\n")
-		}
+			return lineStyle.Render(text)
+		})
+
 		return
 	}
 
-	content := lineStyle.Render(" - " + text)
-	content = m.applyHorizontalScroll(content, bgColor)
-	content = m.extendLineBg(content, bgColor)
-
-	cursor := " "
-	if isCursor {
-		cursor = m.renderer.DiffCursor(m.cfg.noColors)
-	}
-	b.WriteString(cursor + numGutter + blGutter + content + "\n")
+	content := m.applyHorizontalScroll(lineStyle.Render(" - "+text), bgColor)
+	b.WriteString(gutters.first + m.extendLineBg(content, bgColor) + "\n")
 }
 
 // hunkStartFor returns the findHunks() start index for the hunk containing diffLines[idx].
@@ -339,55 +259,46 @@ func (m Model) hunkStartFor(idx int, hunks []int) int {
 	if len(hunks) == 0 || idx < 0 || idx >= len(m.file.lines) {
 		return -1
 	}
-	dl := m.file.lines[idx]
-	if dl.ChangeType != git.ChangeAdd && dl.ChangeType != git.ChangeRemove {
+	if !isChangeRow(m.file.lines[idx]) {
 		return -1
 	}
-	best := -1
-	for _, start := range hunks {
-		if start <= idx {
-			best = start
-		}
+
+	pos := hunkBefore(hunks, idx)
+	if pos < 0 {
+		return -1
 	}
-	return best
+
+	return hunks[pos]
 }
 
 // buildModifiedSet returns a set of diffLines indices for add lines that are "modified"
 // (paired with removes in the same hunk). pure-add lines (hunk has no removes) are not included.
 func (m Model) buildModifiedSet(hunks []int) map[int]bool {
 	result := make(map[int]bool)
-	n := len(m.file.lines)
-
-	for hi, start := range hunks {
-		// find the end of this hunk: next hunk start or first non-change line
-		end := n
-		if hi+1 < len(hunks) {
-			end = hunks[hi+1]
-		}
-		// scan only contiguous change lines from start
-		for end > start && (m.file.lines[end-1].ChangeType != git.ChangeAdd &&
-			m.file.lines[end-1].ChangeType != git.ChangeRemove) {
-			end--
+	for _, start := range hunks {
+		_, end, ok := changeBlock(m.file.lines, start)
+		if !ok {
+			continue
 		}
 
-		// build LinePair slice and use PairLines to detect mixed hunks.
-		// if pairs exist, mark all add lines in the block as modified.
-		block := make([]worddiff.LinePair, end-start)
-		for j := start; j < end; j++ {
-			block[j-start] = worddiff.LinePair{
-				Content:  m.file.lines[j].Content,
-				IsRemove: m.file.lines[j].ChangeType == git.ChangeRemove,
-			}
+		// PairLines detects a mixed hunk: when it finds pairs, every add line of
+		// the block counts as modified
+		block := make([]worddiff.LinePair, 0, end-start+1)
+		for _, dl := range m.file.lines[start : end+1] {
+			block = append(block, worddiff.LinePair{Content: dl.Content, IsRemove: dl.ChangeType == git.ChangeRemove})
 		}
-		pairs := m.differ.PairLines(block)
-		if len(pairs) > 0 {
-			for i := start; i < end; i++ {
-				if m.file.lines[i].ChangeType == git.ChangeAdd {
-					result[i] = true
-				}
+
+		if len(m.differ.PairLines(block)) == 0 {
+			continue
+		}
+
+		for i := start; i <= end; i++ {
+			if m.file.lines[i].ChangeType == git.ChangeAdd {
+				result[i] = true
 			}
 		}
 	}
+
 	return result
 }
 

@@ -17,32 +17,14 @@ func (m Model) handleTreeAction(action keymap.Action) (tea.Model, tea.Cmd) {
 	// focus. Handled first and returned early so the
 	// tree-navigation tail (EnsureVisible, loadSelectedIfChanged) does not run -
 	// the tree selection is unchanged.
-	switch action {
-	case keymap.ActionScrollDiffDown:
-		m.scrollDiffViewportLine(wheelStep)
+	if m.handleDiffScroll(action) {
 		return m, nil
-	case keymap.ActionScrollDiffUp:
-		m.scrollDiffViewportLine(-wheelStep)
-		return m, nil
-	case keymap.ActionScrollDiffPageDown:
-		m.scrollDiffViewportLine(m.pageRows())
-		return m, nil
-	case keymap.ActionScrollDiffPageUp:
-		m.scrollDiffViewportLine(-m.pageRows())
-		return m, nil
-	case keymap.ActionScrollDiffHalfPageDown:
-		m.scrollDiffViewportLine(m.halfPageRows())
-		return m, nil
-	case keymap.ActionScrollDiffHalfPageUp:
-		m.scrollDiffViewportLine(-m.halfPageRows())
-		return m, nil
-	default: // all other actions fall through to tree navigation below
 	}
 
 	if motion, count, ok := listMotion(action, m.treePageSize()); ok {
 		m.tree.Move(motion, count)
 	} else if (action == keymap.ActionFocusDiff || action == keymap.ActionScrollRight) && m.file.name != "" {
-		m.layout.focus = paneDiff
+		m.setFocus(paneDiff)
 	}
 
 	m.pendingAnnotJump = nil    // clear pending annotation jump on manual navigation
@@ -55,7 +37,7 @@ func (m Model) handleTreeAction(action keymap.Action) (tea.Model, tea.Cmd) {
 // hidden and not a single-file review.
 func (m Model) handleSwitchToTree() (tea.Model, tea.Cmd) {
 	if !m.treePaneHidden() {
-		m.layout.focus = paneTree
+		m.setFocus(paneTree)
 	}
 	return m, nil
 }

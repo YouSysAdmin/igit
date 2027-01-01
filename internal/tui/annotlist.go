@@ -22,6 +22,11 @@ type annotListItem struct {
 	side   string // LEFT or RIGHT for a request comment, empty for our own
 }
 
+// target is the jump destination of the item.
+func (it annotListItem) target() overlay.AnnotationTarget {
+	return overlay.AnnotationTarget{File: it.File, ChangeType: it.Type, Line: it.Line, Side: it.side}
+}
+
 // buildAnnotListItems builds a flat list of everything attached to the review:
 // the session's annotations and the comments the request already carries.
 // Items are ordered by file name then line number, with file-level entries
@@ -67,7 +72,7 @@ func (m Model) buildAnnotListSpec() overlay.AnnotListSpec {
 	items := make([]overlay.AnnotationItem, len(annots))
 	for i, a := range annots {
 		items[i] = overlay.AnnotationItem{
-			AnnotationTarget: overlay.AnnotationTarget{File: a.File, ChangeType: a.Type, Line: a.Line, Side: a.side},
+			AnnotationTarget: a.target(),
 			Comment:          a.Comment,
 		}
 	}
@@ -100,7 +105,7 @@ func (m Model) tryJumpToAnnotationTarget(target *overlay.AnnotationTarget) (tea.
 	}
 
 	if j.File == m.file.name {
-		if j.Line != 0 && m.resolveJumpIndex(j) < 0 {
+		if _, ok := m.jumpRow(j); !ok {
 			return m, nil, false
 		}
 		m.positionOnAnnotation(j)
@@ -123,6 +128,22 @@ func (m Model) tryJumpToAnnotationTarget(target *overlay.AnnotationTarget) (tea.
 type annotJump struct {
 	annot.Annotation
 	side string // LEFT or RIGHT for a request comment, empty for our own
+}
+
+// jumpRow is where a jump lands: a diff row, or -1 for the file row. A request
+// comment whose line the loaded diff does not show is drawn in the file block,
+// so the jump goes there. ok is false for an annotation of our own whose line is
+// not in the loaded diff.
+func (m Model) jumpRow(j annotJump) (row int, ok bool) {
+	if j.Line == 0 {
+		return -1, true
+	}
+
+	if idx := m.resolveJumpIndex(j); idx >= 0 {
+		return idx, true
+	}
+
+	return -1, j.side != ""
 }
 
 // resolveJumpIndex is the diff row a jump target points at. Our own
@@ -155,21 +176,15 @@ func (m Model) resolveJumpIndex(j annotJump) int {
 // cursor would land on the diff line above the comment, leaving navigation visually one row off the target.
 func (m *Model) positionOnAnnotation(a annotJump) {
 	m.nav.onAnnotationRow = false
-	if a.Line == 0 {
-		m.nav.diffCursor = -1
-	} else {
-		idx := m.resolveJumpIndex(a)
-		if idx >= 0 {
-			m.nav.diffCursor = idx
-			m.ensureHunkExpanded(idx)
+	if row, ok := m.jumpRow(a); ok {
+		m.nav.diffCursor = row
+		if row >= 0 {
+			m.ensureHunkExpanded(row)
 			hunks := m.findHunks()
-			if !m.isCollapsedHidden(idx, hunks) && !m.isDeleteOnlyPlaceholder(idx, hunks) {
-				m.nav.onAnnotationRow = true
-			}
+			m.nav.onAnnotationRow = !m.isCollapsedHidden(row, hunks) && !m.isDeleteOnlyPlaceholder(row, hunks)
 		}
 	}
 	m.layout.focus = paneDiff
-	m.layout.viewport.SetContent(m.renderDiff())
 	m.centerViewportOnCursor()
 }
 

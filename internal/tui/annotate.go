@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/charmbracelet/bubbles/cursor"
 	"github.com/charmbracelet/bubbles/textarea"
@@ -14,6 +15,7 @@ import (
 	"github.com/yousysadmin/igit/internal/annot"
 	"github.com/yousysadmin/igit/internal/git"
 	"github.com/yousysadmin/igit/internal/keymap"
+	"github.com/yousysadmin/igit/internal/textutil"
 	"github.com/yousysadmin/igit/internal/tui/style"
 )
 
@@ -31,7 +33,8 @@ func (m Model) annotFilePrefix() string {
 }
 
 // annotCharLimit caps annotation text length. sized for multi-item lists and
-// small pasted data slices, not for full-document content.
+// small pasted data slices, not for full-document content. A longer annotation,
+// written in the external editor or loaded from a file, is edited without a cap.
 const annotCharLimit = 8000
 
 // hunkKeywordRe matches whole-word "hunk" (case-insensitive). Looser words
@@ -47,7 +50,8 @@ const annotInputMaxRows = 8
 
 // newAnnotationInput creates and focuses a text area for annotation editing.
 // prefixWidth accounts for the visible prefix characters (cursor col + emoji + label + margin).
-func (m *Model) newAnnotationInput(placeholder string, prefixWidth int) (textarea.Model, tea.Cmd) {
+// preFill is the annotation being edited, empty for a new one.
+func (m *Model) newAnnotationInput(placeholder, preFill string, prefixWidth int) (textarea.Model, tea.Cmd) {
 	ta := textarea.New()
 	ta.Placeholder = placeholder
 	ta.ShowLineNumbers = false
@@ -59,6 +63,9 @@ func (m *Model) newAnnotationInput(placeholder string, prefixWidth int) (textare
 	ta.Cursor.SetMode(cursor.CursorStatic)
 	cmd := ta.Focus()
 	ta.CharLimit = annotCharLimit
+	if utf8.RuneCountInString(preFill) >= annotCharLimit {
+		ta.CharLimit = 0 // the limit would cut the text on the way in
+	}
 	ta.MaxHeight = annotInputMaxRows
 	// the prompt marks the editor row, continuation rows keep its width as
 	// indent so wrapped text lines up under the first row. set before SetWidth,
@@ -87,28 +94,63 @@ func (m *Model) newAnnotationInput(placeholder string, prefixWidth int) (textare
 	ta.Cursor.Style = cursorStyle
 	ta.FocusedStyle.Placeholder = m.resolver.Style(style.StyleKeyAnnotInputPlaceholder)
 
+	if preFill != "" {
+		ta.SetValue(preFill)
+	}
+
 	return ta, cmd
 }
 
-// annotationInputRows returns how many rows the annotation editor occupies:
-// every logical line wrapped at the editor width, capped at annotInputMaxRows.
-// Both SetHeight and the viewport height math read this, so the painted rows
-// and the scroll arithmetic cannot drift apart.
+// annotationInputRows returns how many rows the annotation editor occupies at
+// the given width, capped at annotInputMaxRows. Both SetHeight and the viewport
+// height math read this, so the painted rows and the scroll arithmetic cannot
+// drift apart. The text area does the counting: its wrapping differs from
+// ansi.Wrap, it gives a full row one more for the cursor to stand on.
 func (m Model) annotationInputRows(value string, width int) int {
+	probe := textarea.New()
+	probe.CharLimit = 0
+	probe.ShowLineNumbers = false
+	probe.Prompt = ""
+	probe.SetWidth(width)
+
 	rows := 0
 	for seg := range strings.SplitSeq(value, "\n") {
-		if width > 0 && lipgloss.Width(seg) > width {
-			rows += len(m.wrapContent(seg, width))
-			continue
+		probe.SetValue(seg)
+		rows += probe.LineInfo().Height
+		if rows >= annotInputMaxRows {
+			return annotInputMaxRows
 		}
-		rows++
 	}
-	return min(max(rows, 1), annotInputMaxRows)
+
+	return max(rows, 1)
 }
 
 // syncAnnotationInputHeight resizes the editor to its current content.
 func (m *Model) syncAnnotationInputHeight() {
-	m.annot.input.SetHeight(m.annotationInputRows(m.annot.input.Value(), m.annot.input.Width()))
+	rows := m.annotationInputRows(m.annot.input.Value(), m.annot.input.Width())
+	m.annot.input.SetHeight(rows)
+	if rows == annotInputMaxRows {
+		return
+	}
+
+	// the text area scrolled for the height it had before the change and never
+	// scrolls back on its own, which hides the first rows of text that now fits.
+	// A wheel message is the only way to reach its viewport.
+	for range annotInputMaxRows {
+		m.annot.input, _ = m.annot.input.Update(tea.MouseMsg{Button: tea.MouseButtonWheelUp, Action: tea.MouseActionPress})
+	}
+}
+
+// storedComment returns the text of the loaded file's annotation on the given
+// line, empty when there is none. Line 0 is the file itself.
+func (m Model) storedComment(line int, changeType string) string {
+	for _, a := range m.store.Get(m.file.name) {
+		if a.Line == line && (line == 0 || a.Type == changeType) {
+			return a.Comment
+		}
+	}
+
+	return ""
 }
 
 // startAnnotation enters annotation input mode for the current cursor line.
@@ -130,23 +172,13 @@ func (m *Model) startAnnotation() tea.Cmd {
 	// pre-fill with the existing annotation if one exists. multi-line comments
 	// survive SetValue because the editor is a text area.
 	lineNum := m.diffLineNum(dl)
-	var preFill string
-	for _, a := range m.store.Get(m.file.name) {
-		if a.Line != lineNum || a.Type != string(dl.ChangeType) {
-			continue
-		}
-		preFill = a.Comment
-		break
-	}
+	preFill := m.storedComment(lineNum, string(dl.ChangeType))
 
-	ta, cmd := m.newAnnotationInput(m.annotationPlaceholder("annotation..."), 3+lipgloss.Width(m.annotPrefix())) // cursor col + annotation prefix + border margin
-	if preFill != "" {
-		ta.SetValue(preFill)
-	}
-
+	ta, cmd := m.newAnnotationInput(m.annotationPlaceholder("annotation..."), preFill, 3+lipgloss.Width(m.annotPrefix())) // cursor col + annotation prefix + border margin
 	m.annot.input = ta
 	m.annot.annotating = true
 	m.annot.fileAnnotating = false
+	m.annot.target = annotTarget{fileName: m.file.name, line: lineNum, changeType: string(dl.ChangeType)}
 	m.syncAnnotationInputHeight()
 	m.ensureLineAnnotationInputVisible()
 	return cmd
@@ -183,109 +215,130 @@ func (m *Model) startFileAnnotation() tea.Cmd {
 	}
 
 	// pre-fill with the existing file-level annotation if one exists
-	var preFill string
-	for _, a := range m.store.Get(m.file.name) {
-		if a.Line != 0 {
-			continue
-		}
-		preFill = a.Comment
-		break
-	}
+	preFill := m.storedComment(0, "")
 
-	ta, cmd := m.newAnnotationInput(m.annotationPlaceholder("file-level annotation..."), 3+lipgloss.Width(m.annotFilePrefix())) // cursor col + file annotation prefix + border margin
-	if preFill != "" {
-		ta.SetValue(preFill)
-	}
-
+	ta, cmd := m.newAnnotationInput(m.annotationPlaceholder("file-level annotation..."), preFill, 3+lipgloss.Width(m.annotFilePrefix())) // cursor col + file annotation prefix + border margin
 	m.annot.input = ta
 	m.annot.annotating = true
 	m.annot.fileAnnotating = true
+	m.annot.target = annotTarget{fileName: m.file.name, fileLevel: true}
+	m.annot.origin = panePosition{
+		diffCursor: m.nav.diffCursor, onAnnotationRow: m.nav.onAnnotationRow, yOffset: m.layout.viewport.YOffset,
+	}
 	m.syncAnnotationInputHeight()
 	m.nav.diffCursor = -1 // position cursor on the file annotation line
 	m.layout.viewport.GotoTop()
 	return cmd
 }
 
-// saveAnnotation saves the current text input as an annotation on the cursor line.
-// Thin wrapper around saveComment that reads model state for the current target.
+// saveAnnotation saves the typed text on the target captured when the input opened.
 func (m *Model) saveAnnotation() {
-	text := m.annot.input.Value()
-	if text == "" {
-		m.cancelAnnotation()
-		return
-	}
-
-	if m.annot.fileAnnotating {
-		m.saveComment(text, m.file.name, true, 0, "")
-		return
-	}
-
-	dl, ok := m.cursorDiffLine()
-	if !ok {
-		m.cancelAnnotation()
-		return
-	}
-	m.saveComment(text, m.file.name, false, m.diffLineNum(dl), string(dl.ChangeType))
+	m.saveComment(m.annot.input.Value(), m.annot.target)
 }
 
-// saveComment persists the annotation text for the explicitly provided target.
-// Target fields are taken as arguments (not read from model state) so the
-// Enter-key path and the editor-finished path can both use it without
-// temporal coupling on cursor position or current file. Hunk-end detection for
-// line-level saves re-derives the diffLines index from the (line, changeType)
-// pair so cursor movement during an external editor session does not skew the
-// range. when fileName matches the currently loaded file, m.file.lines is
-// scanned, otherwise EndLine expansion is skipped (no hunk context available).
-func (m *Model) saveComment(text, fileName string, fileLevel bool, line int, changeType string) {
-	if text == "" {
+// saveComment persists the annotation text for the given target, which both the
+// Enter-key path and the editor-finished path captured when the input opened.
+// Hunk-end detection re-derives the row from the target's line and change type,
+// and is skipped when another file is loaded by now: its rows say nothing about
+// the target.
+func (m *Model) saveComment(text string, target annotTarget) {
+	if text == "" || target.fileName == "" {
 		m.cancelAnnotation()
+
 		return
 	}
 
-	if fileLevel {
-		m.store.Add(annot.Annotation{File: fileName, Line: 0, Type: "", Comment: text})
-		m.annot.annotating = false
-		m.annot.fileAnnotating = false
-		m.nav.diffCursor = -1 // position cursor on the file annotation line
+	m.annot.annotating = false
+	m.annot.fileAnnotating = false
+	loaded := target.fileName == m.file.name
+
+	if target.fileLevel {
+		m.store.Add(annot.Annotation{File: target.fileName, Comment: text})
 		m.tree.RefreshFilter(m.annotatedFiles())
+		if !loaded {
+			m.syncViewportToCursor()
+
+			return
+		}
+
+		m.nav.diffCursor = -1 // position cursor on the file annotation line
+		m.nav.onAnnotationRow = false
 		m.layout.viewport.SetContent(m.renderDiff())
 		m.layout.viewport.GotoTop()
+
 		return
 	}
 
-	a := annot.Annotation{File: fileName, Line: line, Type: changeType, Comment: text}
-	if hunkKeywordRe.MatchString(text) && fileName == m.file.name {
-		// re-derive the diff-line index from (line, changeType) so hunk-end
-		// detection survives cursor drift during an external editor session.
-		// only scan when the captured file still matches the loaded one -
-		// otherwise m.file.lines describes a different file and would mislead.
-		for i, dl := range m.file.lines {
-			if string(dl.ChangeType) != changeType {
-				continue
-			}
-			if m.diffLineNum(dl) != line {
-				continue
-			}
-			if endLine := m.hunkEndLine(i); endLine > line {
-				a.EndLine = endLine
-			}
-			break
+	a := annot.Annotation{File: target.fileName, Line: target.line, Type: target.changeType, Comment: text}
+	if loaded && hunkKeywordRe.MatchString(text) {
+		if endLine := m.hunkEndLine(m.findDiffLineIndex(target.line, target.changeType)); endLine > target.line {
+			a.EndLine = endLine
 		}
 	}
+
 	m.store.Add(a)
-	m.annot.annotating = false
-	m.annot.fileAnnotating = false // defensive hygiene: parity with file-level branch
 	m.tree.RefreshFilter(m.annotatedFiles())
 	// sync scroll so a newly added multi-row annotation stays visible when the
 	// cursor sits near the bottom of the viewport.
 	m.syncViewportToCursor()
 }
 
-// cancelAnnotation exits annotation input mode without saving.
+// cancelAnnotation exits annotation input mode without saving. Opening the
+// file-level input moved the cursor to the top of the file, so canceling puts it
+// back where it was.
 func (m *Model) cancelAnnotation() {
+	restore := m.annot.fileAnnotating && m.annot.target.fileName == m.file.name
 	m.annot.annotating = false
 	m.annot.fileAnnotating = false
+	if !restore {
+		m.layout.viewport.SetContent(m.renderDiff())
+
+		return
+	}
+
+	origin := m.annot.origin
+	m.nav.diffCursor = origin.diffCursor
+	m.nav.onAnnotationRow = origin.onAnnotationRow
 	m.layout.viewport.SetContent(m.renderDiff())
+	m.layout.viewport.SetYOffset(origin.yOffset)
+}
+
+// holdLoad keeps a load result back while the annotation input is open and
+// reports whether it did. See annotationState.heldLoads.
+func (m *Model) holdLoad(msg tea.Msg) bool {
+	if !m.annot.annotating {
+		return false
+	}
+
+	switch msg.(type) {
+	case filesLoadedMsg, fileLoadedMsg:
+		m.annot.heldLoads = append(m.annot.heldLoads, msg)
+
+		return true
+	}
+
+	return false
+}
+
+// replayHeldLoads applies the load results that waited for the annotation input
+// to close. Each one still passes its own sequence check, so a result that was
+// superseded in the meantime is dropped as usual. cmd runs alongside.
+func (m Model) replayHeldLoads(cmd tea.Cmd) (tea.Model, tea.Cmd) {
+	held := m.annot.heldLoads
+	m.annot.heldLoads = nil
+	if len(held) == 0 {
+		return m, cmd
+	}
+
+	var model tea.Model = m
+	cmds := []tea.Cmd{cmd}
+	for _, msg := range held {
+		var next tea.Cmd
+		model, next = model.Update(msg)
+		cmds = append(cmds, next)
+	}
+
+	return model, tea.Batch(cmds...)
 }
 
 // deleteFileAnnotation removes the file-level annotation and adjusts cursor position.
@@ -408,10 +461,12 @@ func (m Model) handleAnnotateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.Type {
 	case tea.KeyEnter:
 		m.saveAnnotation()
-		return m, nil
+
+		return m.replayHeldLoads(nil)
 	case tea.KeyEsc:
 		m.cancelAnnotation()
-		return m, nil
+
+		return m.replayHeldLoads(nil)
 	default:
 		var cmd tea.Cmd
 		m.annot.input, cmd = m.annot.input.Update(msg)
@@ -420,12 +475,6 @@ func (m Model) handleAnnotateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.ensureLineAnnotationInputVisible()
 		return m, cmd
 	}
-}
-
-// cursorLineHasAnnotation checks if the cursor is on a deletable annotation line.
-// returns true only when cursor is on the file annotation line or on an annotation sub-line.
-func (m Model) cursorLineHasAnnotation() bool {
-	return m.cursorOnFileAnnotationLine() || m.nav.onAnnotationRow
 }
 
 // clearAnnotationRows drops the memo of wrapped annotation rows. The render
@@ -484,7 +533,7 @@ func (m Model) hunkEndLine(idx int) int {
 		return 0
 	}
 	dl := m.file.lines[idx]
-	if dl.ChangeType != git.ChangeAdd && dl.ChangeType != git.ChangeRemove {
+	if !isChangeRow(dl) {
 		return 0
 	}
 
@@ -581,13 +630,13 @@ func (m *Model) annotationVisualRows(prefix, body string) []string {
 // applyTheme is load-bearing. anyone adding a runtime color toggle that affects
 // AnnotationInline MUST also invalidate the cache.
 func (m Model) composeAnnotationRows(prefix, body string, wrapW int) []string {
-	// a bare carriage return returns the terminal cursor to the start of the
-	// line and overwrites what was drawn there, so no body reaches the painter
-	// carrying one. CRLF text arrives from request comments and from files
-	// loaded with --annotations
-	first := strings.ReplaceAll(prefix+body, "\r\n", "\n")
-	first = strings.ReplaceAll(first, "\r", "\n")
-	logical := strings.Split(first, "\n")
+	// the body may come from a request comment or an --annotations file, so it is
+	// neutralized like any other outside text. tabs are expanded here because
+	// lipgloss measures a tab as zero cells and then paints it as four
+	var logical []string
+	for line := range strings.SplitSeq(textutil.NormalizeNewlines(prefix+body), "\n") {
+		logical = append(logical, displayText(line, m.cfg.tabSpaces))
+	}
 	indent := strings.Repeat(" ", lipgloss.Width(prefix))
 
 	var rows []string
@@ -837,7 +886,13 @@ func (m Model) cursorVisualHeight(hunks []int, annotationSet map[string]bool) in
 
 // buildAnnotationSet returns a set of annotation keys for the current file.
 // excludes file-level annotations (Line=0) since they are rendered separately.
+// Empty when the host hides annotations: no row is painted for them, so none may
+// be counted either.
 func (m Model) buildAnnotationSet() map[string]bool {
+	if m.host.annotationsHidden {
+		return nil
+	}
+
 	annotations := m.store.Get(m.file.name)
 	set := make(map[string]bool, len(annotations))
 	for _, a := range annotations {

@@ -228,14 +228,8 @@ func buildStyles(c Colors) map[StyleKey]lipgloss.Style {
 	m[StyleKeyFileSelected] = lipgloss.NewStyle().
 		Foreground(lipgloss.Color(c.SelectedFg)).
 		Background(lipgloss.Color(c.SelectedBg))
-	m[StyleKeyAnnotationMark] = c.treeItemStyle(c.Annotation)
-	m[StyleKeyReviewedMark] = c.treeItemStyle(c.AddFg)
 
 	// file status styles
-	m[StyleKeyStatusAdded] = c.treeItemStyle(c.AddFg)
-	m[StyleKeyStatusDeleted] = c.treeItemStyle(c.RemoveFg)
-	m[StyleKeyStatusUntracked] = c.treeItemStyle(c.AddFg)
-	m[StyleKeyStatusDefault] = c.treeItemStyle(c.Muted)
 
 	// status bar
 	statusFg := c.Muted
@@ -309,10 +303,6 @@ func buildStyles(c Colors) map[StyleKey]lipgloss.Style {
 	}
 	m[StyleKeyThemeSelectBox] = themeBox
 
-	// theme selector focused state - same as default for now.
-	// differentiation happens at the call site via width/focus logic
-	m[StyleKeyThemeSelectBoxFocused] = themeBox
-
 	m[StyleKeyFilePickerBox] = themeBox
 
 	// info overlay box (accent border matches help/annot/theme overlays, optional DiffBg background)
@@ -343,13 +333,6 @@ func buildPlainStyles() map[StyleKey]lipgloss.Style {
 	m[StyleKeyDirEntry] = lipgloss.NewStyle().Bold(true)
 	m[StyleKeyFileEntry] = lipgloss.NewStyle()
 	m[StyleKeyFileSelected] = lipgloss.NewStyle().Reverse(true)
-	m[StyleKeyAnnotationMark] = lipgloss.NewStyle()
-	m[StyleKeyReviewedMark] = lipgloss.NewStyle()
-
-	m[StyleKeyStatusAdded] = lipgloss.NewStyle()
-	m[StyleKeyStatusDeleted] = lipgloss.NewStyle()
-	m[StyleKeyStatusUntracked] = lipgloss.NewStyle()
-	m[StyleKeyStatusDefault] = lipgloss.NewStyle()
 
 	m[StyleKeyLineAdd] = lipgloss.NewStyle()
 	m[StyleKeyLineRemove] = lipgloss.NewStyle()
@@ -374,8 +357,6 @@ func buildPlainStyles() map[StyleKey]lipgloss.Style {
 	m[StyleKeyHelpBox] = lipgloss.NewStyle().
 		Border(border).Padding(1, 2)
 	m[StyleKeyThemeSelectBox] = lipgloss.NewStyle().
-		Border(border).Padding(1, 1)
-	m[StyleKeyThemeSelectBoxFocused] = lipgloss.NewStyle().
 		Border(border).Padding(1, 1)
 	m[StyleKeyFilePickerBox] = lipgloss.NewStyle().
 		Border(border).Padding(1, 1)
@@ -406,15 +387,6 @@ func (c Colors) dirEntryStyle() lipgloss.Style {
 // fileEntryStyle builds the file entry style, applying TreeBg as background when set.
 func (c Colors) fileEntryStyle() lipgloss.Style {
 	s := lipgloss.NewStyle().Foreground(lipgloss.Color(c.Normal))
-	if c.TreeBg != "" {
-		s = s.Background(lipgloss.Color(c.TreeBg))
-	}
-	return s
-}
-
-// treeItemStyle builds a tree item style with the given foreground, applying TreeBg when set.
-func (c Colors) treeItemStyle(fg string) lipgloss.Style {
-	s := lipgloss.NewStyle().Foreground(lipgloss.Color(fg))
 	if c.TreeBg != "" {
 		s = s.Background(lipgloss.Color(c.TreeBg))
 	}

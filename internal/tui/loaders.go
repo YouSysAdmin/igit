@@ -1,12 +1,12 @@
 package tui
 
 import (
+	"cmp"
 	"fmt"
 	"log"
 	"maps"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/mattn/go-runewidth"
@@ -318,15 +318,18 @@ func (m Model) currentContextLines() int {
 	return 0
 }
 
-// reloadCurrentFile re-fetches the diff for the currently displayed file and
-// invalidates any in-flight load for it via a loadSeq bump. Used by the compact
+// reloadCurrentFile re-fetches the diff for the currently displayed file, or for
+// the one already on its way when the user has moved on, and invalidates the
+// in-flight load via a loadSeq bump. Used by the compact
 // toggle to pick up the new context size without re-fetching the full file list
 // or commit log (unlike triggerReload). Returns nil when no file is loaded.
 func (m *Model) reloadCurrentFile() tea.Cmd {
-	if m.file.name == "" {
+	file := cmp.Or(m.file.requestedPath, m.file.name)
+	if file == "" {
 		return nil
 	}
-	return m.requestFileDiff(m.file.name)
+
+	return m.requestFileDiff(file)
 }
 
 // captureCompactAnchor records the cursor's semantic position before a compact
@@ -443,7 +446,8 @@ func (m Model) handleFilesLoaded(msg filesLoadedMsg) (tea.Model, tea.Cmd) {
 	}
 	m.filesLoaded = true
 	if msg.err != nil {
-		m.layout.viewport.SetContent(fmt.Sprintf("error loading files: %v", msg.err))
+		m.clearLoadedFile(fmt.Sprintf("error loading files: %v", msg.err))
+
 		return m, nil
 	}
 	for _, w := range msg.warnings {
@@ -457,10 +461,6 @@ func (m Model) handleFilesLoaded(msg filesLoadedMsg) (tea.Model, tea.Cmd) {
 		statsCmd = m.triggerReviewStats()
 	}
 	m.refreshInfoOverlay()
-	if len(entries) == 0 && len(m.session.only) > 0 {
-		m.layout.viewport.SetContent("no files match --only filter")
-		return m, statsCmd
-	}
 	// Pending marks were started against the previous tree. Keep requests for
 	// surviving paths, but cancel removed ones so a late fingerprint cannot
 	// reintroduce an invisible reviewed entry.
@@ -488,13 +488,12 @@ func (m Model) handleFilesLoaded(msg filesLoadedMsg) (tea.Model, tea.Cmd) {
 	}
 	m.file.singleFile = m.tree.TotalFiles() == 1
 	if len(entries) == 0 {
-		m.file.name = ""
-		m.file.oldName = ""
-		m.file.lines = nil
-		m.remoteByKey = nil
-		m.file.highlighted = nil
-		m.file.lineWidths = nil
-		m.layout.viewport.SetContent("")
+		notice := ""
+		if len(m.session.only) > 0 {
+			notice = "no files match --only filter"
+		}
+		m.clearLoadedFile(notice)
+
 		return m, statsCmd
 	}
 	if m.file.singleFile {
@@ -532,6 +531,26 @@ func (m Model) handleCommitsLoaded(msg commitsLoadedMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// clearLoadedFile empties the diff pane, with notice shown in place of the rows,
+// and drops everything tied to the file that was loaded: a load still in flight,
+// the pending jumps, the search and the visual range.
+func (m *Model) clearLoadedFile(notice string) {
+	m.file = loadedFileState{
+		notice: notice, loadSeq: m.file.loadSeq + 1, singleFile: m.file.singleFile,
+	}
+	m.remoteByKey = nil
+	m.nav = navigationState{}
+	m.pendingAnnotJump = nil
+	m.compact.pendingAnchor = nil
+	m.stage.rangeAnchor = -1
+	m.modes.collapsed.expandedHunks = make(map[int]bool)
+	m.layout.scrollX = 0
+	m.clearSearch()
+	m.invalidateRenderCaches()
+	m.layout.viewport.SetContent(notice)
+	m.layout.viewport.GotoTop()
+}
+
 func (m Model) handleFileLoaded(msg fileLoadedMsg) (tea.Model, tea.Cmd) {
 	// discard stale responses. only the latest load request (by sequence) is accepted
 	if msg.seq != m.file.loadSeq {
@@ -545,9 +564,16 @@ func (m Model) handleFileLoaded(msg fileLoadedMsg) (tea.Model, tea.Cmd) {
 	}
 	m.file.requestedPath = ""
 	if msg.err != nil {
-		m.layout.viewport.SetContent(fmt.Sprintf("error loading diff: %v", msg.err))
+		// the pane is about to show the error, so it has to stop being the
+		// previous file: its rows would come back on the next render, and a key
+		// pressed meanwhile would act on lines nobody sees
+		m.clearLoadedFile(fmt.Sprintf("error loading diff: %v", msg.err))
+		m.file.name = msg.file
+		m.file.oldName = msg.oldName
+
 		return m, nil
 	}
+	m.file.notice = ""
 	m.file.name = msg.file
 	m.file.oldName = msg.oldName
 	m.file.lines = msg.lines
@@ -559,13 +585,14 @@ func (m Model) handleFileLoaded(msg fileLoadedMsg) (tea.Model, tea.Cmd) {
 	m.invalidateRenderCaches()
 	m.clearSearch()
 	m.computeFileStats()
-	m.file.highlighted = m.highlighter.HighlightLines(msg.file, m.file.lines)
+	m.file.highlighted = m.highlighter.HighlightLines(msg.file, displayRows(m.file.lines))
 	m.recomputeIntraRanges()
 	m.file.lineWidths = m.computeLineWidths()
 	if m.modes.lineNumbers {
 		m.file.lineNumWidth = m.computeLineNumWidth()
 	}
 	m.nav.onAnnotationRow = false
+	m.stage.rangeAnchor = -1 // the anchor is a row of the previous rows
 	m.layout.scrollX = 0
 	m.modes.collapsed.expandedHunks = make(map[int]bool)
 
@@ -764,24 +791,20 @@ func (m *Model) recomputeIntraRanges() {
 	n := len(m.file.lines)
 	m.file.intraRanges = make([][]worddiff.Range, n)
 
-	i := 0
-	for i < n {
-		if m.file.lines[i].ChangeType != git.ChangeAdd && m.file.lines[i].ChangeType != git.ChangeRemove {
-			i++
+	for i := 0; i < n; i++ {
+		blockStart, blockEnd, ok := changeBlock(m.file.lines, i)
+		if !ok {
 			continue
 		}
-		blockStart := i
-		for i < n && (m.file.lines[i].ChangeType == git.ChangeAdd || m.file.lines[i].ChangeType == git.ChangeRemove) {
-			i++
-		}
+		i = blockEnd
 
-		// build LinePair slice for the block
-		block := make([]worddiff.LinePair, i-blockStart)
-		for j := blockStart; j < i; j++ {
-			block[j-blockStart] = worddiff.LinePair{
-				Content:  strings.ReplaceAll(m.file.lines[j].Content, "\t", m.cfg.tabSpaces),
-				IsRemove: m.file.lines[j].ChangeType == git.ChangeRemove,
-			}
+		// the ranges are byte offsets into the text the pane paints
+		block := make([]worddiff.LinePair, 0, blockEnd-blockStart+1)
+		for _, dl := range m.file.lines[blockStart : blockEnd+1] {
+			block = append(block, worddiff.LinePair{
+				Content:  displayText(dl.Content, m.cfg.tabSpaces),
+				IsRemove: dl.ChangeType == git.ChangeRemove,
+			})
 		}
 
 		pairs := m.differ.PairLines(block)

@@ -2,7 +2,6 @@ package tui
 
 import (
 	"slices"
-	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -313,8 +312,8 @@ func (m *Model) centerHunkInViewport() {
 	if m.nav.diffCursor < 0 || m.nav.diffCursor >= len(m.file.lines) {
 		return
 	}
-	ct := m.file.lines[m.nav.diffCursor].ChangeType
-	if ct != git.ChangeAdd && ct != git.ChangeRemove {
+	_, hunkEnd, ok := changeBlock(m.file.lines, m.nav.diffCursor)
+	if !ok {
 		return
 	}
 
@@ -327,19 +326,8 @@ func (m *Model) centerHunkInViewport() {
 
 	cursorY := m.cursorViewportYUsing(hunks, annotationSet)
 
-	// find hunk end: scan forward from cursor while lines are changed.
-	// hidden ChangeRemove lines (collapsed mode) are included in the range because
-	// hunkLineHeight returns 0 for them, so over-extending hunkEnd is harmless.
-	hunkEnd := m.nav.diffCursor
-	for i := m.nav.diffCursor + 1; i < len(m.file.lines); i++ {
-		ct := m.file.lines[i].ChangeType
-		if ct != git.ChangeAdd && ct != git.ChangeRemove {
-			break
-		}
-		hunkEnd = i
-	}
-
-	// calculate visual height of the hunk
+	// visual height of the hunk from the cursor down. hidden removed lines
+	// (collapsed mode) are 0 rows high, so counting them in is harmless
 	hunkVisualHeight := 0
 	for i := m.nav.diffCursor; i <= hunkEnd; i++ {
 		hunkVisualHeight += m.hunkLineHeight(i, hunks, annotationSet)
@@ -375,139 +363,6 @@ func (m *Model) bottomAlignViewportOnCursor() {
 	m.layout.viewport.SetYOffset(max(0, cursorY-m.layout.viewport.Height+1))
 }
 
-// clampViewportRow clamps an absolute content row to the currently visible
-// window [YOffset, YOffset+Height-1] so screen-position motions never target a
-// row outside the screen (which would force a scroll). Height 0 collapses the
-// window to the single YOffset row.
-func (m *Model) clampViewportRow(row int) int {
-	top := m.layout.viewport.YOffset
-	bottom := top + max(m.layout.viewport.Height-1, 0)
-	return min(max(row, top), bottom)
-}
-
-// nudgeOffDividerTowardViewportInterior nudges the cursor off a divider toward
-// the interior of the visible window relative to targetRow. screen-position
-// motions clamp their target into the window, but a divider sitting on the
-// clamped row would otherwise nudge in a fixed direction that can leave the
-// window (e.g. a large-count H clamped to the bottom row nudging further down).
-// preferring the side with more room keeps the cursor on-screen.
-func (m *Model) nudgeOffDividerTowardViewportInterior(targetRow int) {
-	top := m.layout.viewport.YOffset
-	bottom := top + max(m.layout.viewport.Height-1, 0)
-	m.nudgeCursorOffDivider(targetRow-top <= bottom-targetRow)
-}
-
-// moveDiffCursorToScreenTop moves the cursor to the Nth visible line from the
-// top of the viewport. n=0 or n=1 targets the first visible line. counts past
-// the bottom of the screen clamp to the last visible line. Matches vim H.
-func (m *Model) moveDiffCursorToScreenTop(n int) {
-	if len(m.file.lines) == 0 {
-		return
-	}
-	offset := max(0, n-1)
-	row := m.clampViewportRow(m.layout.viewport.YOffset + offset)
-	idx, onAnn := m.visualRowToDiffLine(row)
-	m.nav.onAnnotationRow = onAnn
-	m.nav.diffCursor = idx
-	m.nudgeOffDividerTowardViewportInterior(row)
-	m.adjustCursorIfHidden()
-	m.syncViewportToCursor()
-}
-
-// moveDiffCursorToScreenMiddle moves the cursor to the middle visible line
-// of the viewport. Matches vim M.
-func (m *Model) moveDiffCursorToScreenMiddle() {
-	if len(m.file.lines) == 0 {
-		return
-	}
-	row := m.clampViewportRow(m.layout.viewport.YOffset + m.layout.viewport.Height/2)
-	idx, onAnn := m.visualRowToDiffLine(row)
-	m.nav.onAnnotationRow = onAnn
-	m.nav.diffCursor = idx
-	m.nudgeOffDividerTowardViewportInterior(row)
-	m.adjustCursorIfHidden()
-	m.syncViewportToCursor()
-}
-
-// moveDiffCursorToScreenBottom moves the cursor to the Nth visible line from the
-// bottom of the viewport. n=0 or n=1 targets the last visible line. Matches vim L.
-func (m *Model) moveDiffCursorToScreenBottom(n int) {
-	if len(m.file.lines) == 0 {
-		return
-	}
-	offset := max(0, n-1)
-	row := m.clampViewportRow(m.layout.viewport.YOffset + m.layout.viewport.Height - 1 - offset)
-	idx, onAnn := m.visualRowToDiffLine(row)
-	m.nav.onAnnotationRow = onAnn
-	m.nav.diffCursor = idx
-	m.nudgeOffDividerTowardViewportInterior(row)
-	m.adjustCursorIfHidden()
-	m.syncViewportToCursor()
-}
-
-// nudgeCursorOffDivider pushes the cursor off a ChangeDivider row to the nearest
-// non-divider line, since dividers cannot host cursor actions. preferForward
-// searches forward (down) first so screen-position motions keep the cursor inside
-// the viewport (forward from the top, backward from the bottom), otherwise it
-// searches backward first. The opposite direction is the fallback, so the cursor
-// still moves off a divider when the preferred side has no plain line.
-func (m *Model) nudgeCursorOffDivider(preferForward bool) {
-	if m.nav.diffCursor < 0 || m.nav.diffCursor >= len(m.file.lines) {
-		return
-	}
-	if m.file.lines[m.nav.diffCursor].ChangeType != git.ChangeDivider {
-		return
-	}
-	first, second := -1, 1 // backward first, forward fallback
-	if preferForward {
-		first, second = 1, -1
-	}
-	if m.scanForNonDivider(first) {
-		return
-	}
-	m.scanForNonDivider(second)
-}
-
-// scanForNonDivider walks the diff lines from the current cursor in the given
-// step direction (+1 forward, -1 backward) and moves the cursor to the first
-// non-divider line found, returning true when one is found.
-func (m *Model) scanForNonDivider(step int) bool {
-	for i := m.nav.diffCursor + step; i >= 0 && i < len(m.file.lines); i += step {
-		if m.file.lines[i].ChangeType != git.ChangeDivider {
-			m.nav.diffCursor = i
-			return true
-		}
-	}
-	return false
-}
-
-// jumpToLineN moves the diff cursor to line n (1-indexed), clamped to [1, total],
-// then centers the viewport on the new cursor position. no-op when the diff is empty.
-// in collapsed mode, the cursor is nudged to the nearest visible line so it
-// cannot land on a hidden removed line. if the target lands on a ChangeDivider row
-// (e.g. G on a file with a trailing gap divider), the cursor nudges to the nearest
-// non-divider line (backward first, then forward) so users can act on the landing.
-func (m *Model) jumpToLineN(n int) {
-	total := len(m.file.lines)
-	if total == 0 {
-		return
-	}
-	if n < 1 {
-		n = 1
-	}
-	if n > total {
-		n = total
-	}
-	m.nav.onAnnotationRow = false
-	m.nav.diffCursor = n - 1
-	// nudge off ChangeDivider rows before resolving hidden lines so the final
-	// landing is both actionable and visible (collapsed mode may hide the
-	// nudged-to line). backward first matches the centered feel of G / <N>G.
-	m.nudgeCursorOffDivider(false)
-	m.adjustCursorIfHidden()
-	m.centerViewportOnCursor()
-}
-
 // findHunks scans diffLines and returns a slice of hunk start indices.
 // a hunk is a contiguous group of added/removed lines. the returned index
 // is the first line of each such group.
@@ -515,14 +370,11 @@ func (m Model) findHunks() []int {
 	var hunks []int
 	inHunk := false
 	for i, dl := range m.file.lines {
-		isChange := dl.ChangeType == git.ChangeAdd || dl.ChangeType == git.ChangeRemove
-		switch {
-		case isChange && !inHunk:
+		isChange := isChangeRow(dl)
+		if isChange && !inHunk {
 			hunks = append(hunks, i)
-			inHunk = true
-		case !isChange:
-			inHunk = false
 		}
+		inHunk = isChange
 	}
 	return hunks
 }
@@ -538,18 +390,22 @@ func (m Model) currentHunk() (int, int) {
 	if m.nav.diffCursor < 0 || m.nav.diffCursor >= len(m.file.lines) {
 		return 0, len(hunks)
 	}
-	dl := m.file.lines[m.nav.diffCursor]
-	if dl.ChangeType != git.ChangeAdd && dl.ChangeType != git.ChangeRemove {
+	if !isChangeRow(m.file.lines[m.nav.diffCursor]) {
 		return 0, len(hunks)
 	}
-	// cursor is on a changed line, find which hunk
-	cur := 0
-	for i, start := range hunks {
-		if m.nav.diffCursor >= start {
-			cur = i + 1
-		}
+
+	return hunkBefore(hunks, m.nav.diffCursor) + 1, len(hunks)
+}
+
+// hunkBefore returns the position in hunks of the last hunk starting at or
+// before idx, -1 when idx precedes them all. hunks holds start rows in order.
+func hunkBefore(hunks []int, idx int) int {
+	pos, found := slices.BinarySearch(hunks, idx)
+	if found {
+		return pos
 	}
-	return cur, len(hunks)
+
+	return pos - 1
 }
 
 // nearestHunkIndex returns the 0-based index of the change hunk starting at or
@@ -561,19 +417,14 @@ func (m Model) nearestHunkIndex(idx int) int {
 	if len(hunks) == 0 {
 		return -1
 	}
-	nearest := 0
-	for i, start := range hunks {
-		if start <= idx {
-			nearest = i
-		}
-	}
-	return nearest
+
+	return max(hunkBefore(hunks, idx), 0)
 }
 
 // moveToNextHunk moves the diff cursor to the start of the next change hunk.
 // in collapsed mode, advances past hidden removed lines to the first visible line in the hunk.
+// with no hunk to move to the cursor stays put, on its annotation row too.
 func (m *Model) moveToNextHunk() {
-	m.nav.onAnnotationRow = false
 	hunks := m.findHunks()
 	for _, start := range hunks {
 		if start <= m.nav.diffCursor {
@@ -584,6 +435,7 @@ func (m *Model) moveToNextHunk() {
 			continue // skip delete-only hunks in collapsed mode
 		}
 		m.nav.diffCursor = target
+		m.nav.onAnnotationRow = false
 		m.centerHunkInViewport()
 		return
 	}
@@ -591,8 +443,8 @@ func (m *Model) moveToNextHunk() {
 
 // moveToPrevHunk moves the diff cursor to the start of the previous change hunk.
 // in collapsed mode, advances past hidden removed lines to the first visible line in the hunk.
+// with no hunk to move to the cursor stays put, on its annotation row too.
 func (m *Model) moveToPrevHunk() {
-	m.nav.onAnnotationRow = false
 	hunks := m.findHunks()
 	for _, h := range slices.Backward(hunks) {
 		target := m.firstVisibleInHunk(h, hunks)
@@ -601,6 +453,7 @@ func (m *Model) moveToPrevHunk() {
 		}
 		if target < m.nav.diffCursor {
 			m.nav.diffCursor = target
+			m.nav.onAnnotationRow = false
 			m.centerHunkInViewport()
 			return
 		}
@@ -616,7 +469,7 @@ func (m Model) handleHunkNav(forward bool) (tea.Model, tea.Cmd) {
 	if m.file.name == "" {
 		return m, nil
 	}
-	m.layout.focus = paneDiff
+	m.setFocus(paneDiff)
 	prevCursor := m.nav.diffCursor
 	if forward {
 		m.moveToNextHunk()
@@ -644,7 +497,7 @@ func (m Model) computeLineWidths() []int {
 		if dl.ChangeType == git.ChangeDivider {
 			prefix = dividerPrefixWidth
 		}
-		widths[i] = prefix + lipgloss.Width(strings.ReplaceAll(dl.Content, "\t", m.cfg.tabSpaces))
+		widths[i] = prefix + lipgloss.Width(displayText(dl.Content, m.cfg.tabSpaces))
 	}
 	return widths
 }
@@ -752,7 +605,37 @@ func (m Model) handleDiffAction(action keymap.Action) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// handleDiffScroll runs the scroll_diff_* actions, which scroll the diff pane
+// whichever pane has the focus. It reports false for any other action.
+func (m *Model) handleDiffScroll(action keymap.Action) bool {
+	var delta int
+	switch action { //nolint:exhaustive // only the scroll actions are handled here
+	case keymap.ActionScrollDiffDown:
+		delta = wheelStep
+	case keymap.ActionScrollDiffUp:
+		delta = -wheelStep
+	case keymap.ActionScrollDiffPageDown:
+		delta = m.pageRows()
+	case keymap.ActionScrollDiffPageUp:
+		delta = -m.pageRows()
+	case keymap.ActionScrollDiffHalfPageDown:
+		delta = m.halfPageRows()
+	case keymap.ActionScrollDiffHalfPageUp:
+		delta = -m.halfPageRows()
+	default:
+		return false
+	}
+
+	m.scrollDiffViewportLine(delta)
+
+	return true
+}
+
 func (m *Model) handleDiffMovement(action keymap.Action) bool {
+	if m.handleDiffScroll(action) {
+		return true
+	}
+
 	switch action {
 	case keymap.ActionDown:
 		m.moveDiffCursorDown()
@@ -768,18 +651,6 @@ func (m *Model) handleDiffMovement(action keymap.Action) bool {
 		m.moveDiffCursorPageUp()
 	case keymap.ActionHalfPageUp:
 		m.moveDiffCursorHalfPageUp()
-	case keymap.ActionScrollDiffDown:
-		m.scrollDiffViewportLine(wheelStep)
-	case keymap.ActionScrollDiffUp:
-		m.scrollDiffViewportLine(-wheelStep)
-	case keymap.ActionScrollDiffPageDown:
-		m.scrollDiffViewportLine(m.pageRows())
-	case keymap.ActionScrollDiffPageUp:
-		m.scrollDiffViewportLine(-m.pageRows())
-	case keymap.ActionScrollDiffHalfPageDown:
-		m.scrollDiffViewportLine(m.halfPageRows())
-	case keymap.ActionScrollDiffHalfPageUp:
-		m.scrollDiffViewportLine(-m.halfPageRows())
 	case keymap.ActionHome:
 		m.moveDiffCursorToStart()
 	case keymap.ActionEnd:

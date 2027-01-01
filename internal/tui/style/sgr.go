@@ -1,12 +1,27 @@
 package style
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/charmbracelet/x/ansi"
+)
 
 // SGR handles re-emission of ANSI SGR (Select Graphic Rendition) state
 // across line boundaries. it is stateless and zero-value usable - the type
 // exists to provide a method namespace for the consumer-side sgrProcessor
 // interface contract.
 type SGR struct{}
+
+// Wrap breaks text into lines of at most width cells at word boundaries. Unlike
+// ansi.Wrap alone it carries the active styling over to the continuation lines.
+// A width that is not positive leaves the text whole.
+func (g SGR) Wrap(text string, width int) []string {
+	if width <= 0 {
+		return []string{text}
+	}
+
+	return g.Reemit(strings.Split(ansi.Wrap(text, width, ""), "\n"))
+}
 
 // Reemit scans each line for active SGR attributes (foreground color,
 // background color, bold, italic, reverse video) and prepends the

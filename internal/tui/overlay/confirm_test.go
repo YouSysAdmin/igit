@@ -69,14 +69,6 @@ func TestConfirmOverlay_renderAndMouse(t *testing.T) {
 	assert.Contains(t, view, "[y] confirm")
 }
 
-func TestWrapLines(t *testing.T) {
-	assert.Equal(t, []string{"aaa bbb", "ccc"}, wrapLines("aaa bbb ccc", 8))
-	assert.Equal(t, []string{"one", "two"}, wrapLines("one\ntwo", 20))
-	assert.Equal(t, []string{"toolongword", "x"}, wrapLines("toolongword x", 5))
-	assert.Equal(t, []string{"a b"}, wrapLines("a b", 0))
-	assert.Equal(t, []string{""}, wrapLines("", 10))
-}
-
 func TestMenuOverlay(t *testing.T) {
 	spec := MenuSpec{Title: "Discard", Items: []MenuItem{
 		{Key: 'u', Label: "discard unstaged changes", ID: "unstaged"},

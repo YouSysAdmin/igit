@@ -33,6 +33,35 @@ func SanitizeFilenameForDisplay(s string) string {
 	}, s)
 }
 
+// VisibleControls replaces every control character except the tab with a visible
+// one-cell glyph, so text from a file or a service can be painted without the
+// terminal acting on it. Tabs are left to the caller, which knows their width.
+func VisibleControls(s string) string {
+	if !strings.ContainsFunc(s, isControl) {
+		return s
+	}
+
+	return strings.Map(func(r rune) rune {
+		switch {
+		case !isControl(r):
+			return r
+		case r < 0x20:
+			return 0x2400 + r // the control pictures block mirrors C0
+		case r == 0x7F:
+			return 0x2421
+		}
+
+		return utf8.RuneError
+	}, s)
+}
+
+// isControl reports whether a terminal may act on r. A byte that is not valid
+// UTF-8 decodes to RuneError and counts as one: a terminal in an 8-bit mode
+// reads 0x9B as the start of an escape sequence.
+func isControl(r rune) bool {
+	return (r < 0x20 && r != '\t') || (r >= 0x7F && r <= 0x9F) || r == utf8.RuneError
+}
+
 // TruncateLeftToWidth left-truncates s with a leading "..." so it fits in
 // budget visual columns, preserving the meaningful end.
 func TruncateLeftToWidth(s string, budget int) string {
@@ -51,4 +80,38 @@ func TruncateLeftToWidth(s string, budget int) string {
 			return "…" + tail
 		}
 	}
+}
+
+// PadRight fills s with spaces up to width cells. Text that is already as wide
+// is returned unchanged.
+func PadRight(s string, width int) string {
+	return s + strings.Repeat(" ", max(width-lipgloss.Width(s), 0))
+}
+
+// WrapWords breaks text into lines of at most width cells at word boundaries,
+// keeping its own line breaks. A word longer than width stays whole on a line of
+// its own. At least one line is returned.
+func WrapWords(text string, width int) []string {
+	if width <= 0 {
+		return []string{text}
+	}
+
+	var out []string
+	for para := range strings.SplitSeq(text, "\n") {
+		line := ""
+		for word := range strings.FieldsSeq(para) {
+			switch {
+			case line == "":
+				line = word
+			case lipgloss.Width(line)+1+lipgloss.Width(word) <= width:
+				line += " " + word
+			default:
+				out = append(out, line)
+				line = word
+			}
+		}
+		out = append(out, line)
+	}
+
+	return out
 }

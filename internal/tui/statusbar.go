@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 
@@ -14,11 +15,14 @@ import (
 // its own bar (view.go for review, commit_view.go for commit) out of them, so
 // spacing, the view-toggle strip and the key legend stay identical.
 
+// statusBarPadding is the horizontal padding the status bar style adds.
+const statusBarPadding = 2
+
 // joinStatusSections right-aligns right against width, keeping left where it is.
 // Shared so both modes space their status bar the same way.
 func joinStatusSections(width int, left, right, sep string) string {
 	sepWidth := lipgloss.Width(sep)
-	padding := width - lipgloss.Width(left) - lipgloss.Width(right) - 2 // 2 for status bar padding
+	padding := width - lipgloss.Width(left) - lipgloss.Width(right) - statusBarPadding
 	if left != "" && padding > sepWidth {
 		return left + sep + strings.Repeat(" ", padding-sepWidth) + right
 	}
@@ -78,16 +82,12 @@ func renderStatusIcons(res styleResolver, indicators []statusIndicator) string {
 // statusHelpHint names the key that opens the help popup. Both status bars end
 // with it, and the name comes from the keymap so a rebind is reflected.
 func statusHelpHint(km *keymap.Keymap) string {
-	var best string
-	for _, k := range km.KeysFor(keymap.ActionHelp) {
-		if best == "" || len(k) < len(best) {
-			best = k
-		}
-	}
-	if best == "" {
+	key := legendKey(km, keymap.ActionHelp)
+	if key == "" {
 		return ""
 	}
-	return keymap.DisplayKey(best) + " help"
+
+	return key + " help"
 }
 
 // legendItem pairs an action with the short label the status bar shows for it.
@@ -133,17 +133,13 @@ func legendKey(km *keymap.Keymap, action keymap.Action) string {
 // legendKeyPreferring returns prefer's display name when it is still bound to
 // action, otherwise the shortest binding.
 func legendKeyPreferring(km *keymap.Keymap, action keymap.Action, prefer string) string {
-	var best string
-	if prefer != "" && slices.Contains(km.KeysFor(action), prefer) {
+	keys := km.KeysFor(action)
+	switch {
+	case len(keys) == 0:
+		return ""
+	case slices.Contains(keys, prefer):
 		return keymap.DisplayKey(prefer)
 	}
-	for _, k := range km.KeysFor(action) {
-		if best == "" || len(k) < len(best) {
-			best = k
-		}
-	}
-	if best == "" {
-		return ""
-	}
-	return keymap.DisplayKey(best)
+
+	return keymap.DisplayKey(slices.MinFunc(keys, func(a, b string) int { return cmp.Compare(len(a), len(b)) }))
 }

@@ -83,10 +83,10 @@ type styleRenderer interface {
 	FileAnnotationMark() string
 }
 
-// sgrProcessor is what Model needs for ANSI SGR stream processing.
+// sgrProcessor is what Model needs to wrap text that carries ANSI styling.
 // Implemented by style.SGR.
 type sgrProcessor interface {
-	Reemit(lines []string) []string
+	Wrap(text string, width int) []string
 }
 
 // wordDiffer is what Model needs for intra-line word-diff and highlight insertion.
@@ -291,6 +291,7 @@ type loadedFileState struct {
 	canceledLoadSeq  uint64                // same-sequence request canceled by returning to the displayed file
 	canceledLoadPath string                // path rejected for canceledLoadSeq
 	singleFile       bool                  // true when diff contains exactly one file
+	notice           string                // shown in place of the rows when there are none, a load error for one
 }
 
 // modelConfigState holds immutable or near-immutable session configuration.
@@ -477,11 +478,36 @@ type keyState struct {
 	hint         string // transient status-bar message, cleared on next key press
 }
 
+// annotTarget is what an annotation is attached to. It is captured when the
+// input opens, so nothing that moves the cursor or swaps the loaded file while
+// the user types can redirect the text to another line.
+type annotTarget struct {
+	fileName   string
+	fileLevel  bool   // the annotation belongs to the file, line and changeType are unset
+	line       int    // diffLineNum of the annotated row
+	changeType string // change type of the annotated row
+}
+
+// panePosition is a place in the diff to come back to.
+type panePosition struct {
+	diffCursor      int
+	onAnnotationRow bool
+	yOffset         int
+}
+
 // annotationState holds annotation input lifecycle state.
 type annotationState struct {
 	annotating     bool           // true when annotation text input is active
 	fileAnnotating bool           // true when annotating at file level (Line=0)
 	input          textarea.Model // multi-line text editor for annotations
+	target         annotTarget    // what the text being typed will be attached to
+	origin         panePosition   // where the file-level input was opened from, restored on cancel
+
+	// heldLoads are the file and file-list results that arrived while the input
+	// was open. Applying one would replace the rows the input is drawn under, so
+	// they wait until the annotation is saved or canceled.
+	heldLoads []tea.Msg
+
 	// rowCache memoizes annotationVisualRows results keyed by (prefix, body, width).
 	// invalidated by handleFileLoaded (memory hygiene - the cache is content-keyed
 	// so cross-file collisions are correct, but a fresh file has a fresh working
@@ -633,7 +659,7 @@ type ModelConfig struct {
 	// --- Style dependencies (required, caller-constructed) ---
 	StyleResolver styleResolver // color/style lookups
 	StyleRenderer styleRenderer // compound ANSI rendering
-	SGR           sgrProcessor  // SGR stream reemit
+	SGR           sgrProcessor  // styling-aware text wrapping
 
 	// --- Word-diff dependency (required, caller-constructed) ---
 	WordDiffer wordDiffer // intra-line diff and highlight insertion
@@ -910,6 +936,10 @@ func (m Model) Init() tea.Cmd {
 
 // Update handles messages and updates the model state.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if m.holdLoad(msg) {
+		return m, nil
+	}
+
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
 		if m.inConfirmDiscard {
@@ -975,12 +1005,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	// transient hints persist for exactly one render cycle. any key that reaches
 	// this point dismisses the last hint before the new action runs.
-	m.reload.hint = ""
-	m.output.hint = ""
-	m.stage.hint = ""
-	m.compact.hint = ""
-	m.editorState.hint = ""
-	m.keys.hint = ""
+	m.clearTransientHints()
 	if m.pr.submitting {
 		return m, nil // a review post is in flight, the result decides what happens next
 	}
@@ -1025,6 +1050,17 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 
 	return m.dispatchAction(action)
+}
+
+// clearTransientHints drops the status-bar hints that live until the next input.
+// The pull-request hint is not one of them, it stands until the post reports back.
+func (m *Model) clearTransientHints() {
+	m.reload.hint = ""
+	m.output.hint = ""
+	m.stage.hint = ""
+	m.compact.hint = ""
+	m.editorState.hint = ""
+	m.keys.hint = ""
 }
 
 // dispatchAction routes a resolved keymap action through overlay-open, the
@@ -1101,7 +1137,7 @@ func (m Model) handleSessionAction(action keymap.Action) (tea.Model, tea.Cmd) {
 
 func (m Model) handleOverlayOpen(action keymap.Action) (tea.Model, tea.Cmd, bool) {
 	// clear pending input state on any overlay-opening action so a pending chord
-	// or vim-motion count/leader never coexists with an active overlay. the
+	// never coexists with an active overlay. the
 	// non-overlay default case short-circuits below without touching state.
 	switch action {
 	case keymap.ActionHelp:
@@ -1129,12 +1165,10 @@ func (m Model) handleOverlayOpen(action keymap.Action) (tea.Model, tea.Cmd, bool
 	}
 }
 
-// clearPendingInputState clears all pending key-dispatch state: chord-pending,
-// chord hint, and vim-motion (count, leader, hint). Enforces the invariant
-// that these fields never coexist with an active modal. Called by modal-entry
-// paths (startSearch, startAnnotation, handleOverlayOpen) so a pending chord
-// or vim count never survives into a modal session - the early chord-second
-// guard in handleKey is defense-in-depth against accidental coexistence.
+// clearPendingInputState drops a pending chord and its hint. The paths that open
+// a modal (startSearch, startAnnotation, handleOverlayOpen) call it, so a chord
+// never survives into a modal session. The chord-second guard in handleKey is
+// the second line of defense.
 func (m *Model) clearPendingInputState() {
 	m.keys.chordPending = ""
 	m.keys.hint = ""
@@ -1286,11 +1320,26 @@ func (m *Model) togglePane() {
 		return
 	}
 	if m.layout.focus != paneTree {
-		m.layout.focus = paneTree
+		m.setFocus(paneTree)
+
 		return
 	}
+
 	if m.file.name != "" {
-		m.layout.focus = paneDiff
+		m.setFocus(paneDiff)
+	}
+}
+
+// setFocus moves the focus and repaints the diff when it changed: the cursor row
+// and the visual range are drawn only while the diff has the focus.
+func (m *Model) setFocus(p pane) {
+	if m.layout.focus == p {
+		return
+	}
+
+	m.layout.focus = p
+	if len(m.file.lines) > 0 {
+		m.layout.viewport.SetContent(m.renderDiff())
 	}
 }
 
@@ -1397,7 +1446,12 @@ func (m *Model) toggleCompactMode() tea.Cmd {
 		m.compact.hint = "compact not applicable in this mode"
 		return nil
 	}
-	anchor := m.captureCompactAnchor()
+	var anchor *compactAnchor
+	if m.file.requestedPath == "" || m.file.requestedPath == m.file.name {
+		// with another file on its way the cursor says nothing about its rows
+		anchor = m.captureCompactAnchor()
+	}
+
 	m.modes.compact = !m.modes.compact
 	cmd := m.reloadCurrentFile()
 	if cmd != nil && anchor != nil {

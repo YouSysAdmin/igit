@@ -6,7 +6,6 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/yousysadmin/igit/internal/git"
 	"github.com/yousysadmin/igit/internal/gitops"
 	"github.com/yousysadmin/igit/internal/keymap"
 	"github.com/yousysadmin/igit/internal/tui/overlay"
@@ -27,34 +26,14 @@ func (c *CommitModel) selectedRows() (first, last int) {
 	cur := c.diff.paneCursor()
 	switch c.staging.mode {
 	case selectRange:
-		return min(c.staging.anchor, cur), max(c.staging.anchor, cur)
+		return selectionRows(c.staging.anchor, cur, c.diff.paneRowCount())
 	case selectHunk:
-		if f, l, ok := c.changeBlock(cur); ok {
+		if f, l, ok := changeBlock(c.diff.paneLines(), cur); ok {
 			return f, l
 		}
 	case selectLine:
 	}
 	return cur, cur
-}
-
-// changeBlock returns the contiguous run of added/removed rows containing idx.
-func (c *CommitModel) changeBlock(idx int) (first, last int, ok bool) {
-	lines := c.diff.paneLines()
-	if idx < 0 || idx >= len(lines) || !isChangeRow(lines[idx]) {
-		return 0, 0, false
-	}
-	first, last = idx, idx
-	for first > 0 && isChangeRow(lines[first-1]) {
-		first--
-	}
-	for last+1 < len(lines) && isChangeRow(lines[last+1]) {
-		last++
-	}
-	return first, last, true
-}
-
-func isChangeRow(dl git.DiffLine) bool {
-	return dl.ChangeType == git.ChangeAdd || dl.ChangeType == git.ChangeRemove
 }
 
 // isRowSelected is the review model's selection hook: true for rows in the

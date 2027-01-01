@@ -1,21 +1,17 @@
 package overlay
 
 import (
-	"strings"
+	"cmp"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 
 	"github.com/yousysadmin/igit/internal/keymap"
 	"github.com/yousysadmin/igit/internal/tui/style"
 )
 
-const (
-	confirmMaxWidth  = 70
-	confirmMinWidth  = 30
-	confirmMargin    = 10
-	confirmBorderPad = 4
-)
+const confirmBorderPad = 4
+
+var confirmSize = popupSize{margin: 10, minW: 30, maxW: 70}
 
 // ConfirmSpec describes a yes/no confirmation popup. ID is echoed back in the
 // outcome so the caller knows which pending action was confirmed.
@@ -64,56 +60,20 @@ func (c *confirmOverlay) handleMouse(_ tea.MouseMsg) Outcome {
 }
 
 func (c *confirmOverlay) render(ctx RenderCtx, mgr *Manager) string {
-	c.popupWidth = max(min(ctx.Width-confirmMargin, confirmMaxWidth), confirmMinWidth)
+	c.popupWidth = confirmSize.width(ctx.Width)
 	contentWidth := c.popupWidth - confirmBorderPad
 	bodyColor := string(ctx.Resolver.Color(style.ColorKeyNormalFg))
 	if c.spec.Danger {
 		bodyColor = string(ctx.Resolver.Color(style.ColorKeyRemoveLineFg))
 	}
-	body := wrapLines(c.spec.Body, contentWidth)
+	body := style.WrapWords(c.spec.Body, contentWidth)
 	parts := make([]string, 0, len(body)+2)
 	for _, line := range body {
 		parts = append(parts, bodyColor+line+string(style.ResetFg))
 	}
-	yes := c.spec.Yes
-	if yes == "" {
-		yes = "y"
-	}
-	muted := string(ctx.Resolver.Color(style.ColorKeyMutedFg))
-	parts = append(parts, "", muted+"["+yes+"] confirm   [n/esc] cancel"+string(style.ResetFg))
-	box := ctx.Resolver.Style(style.StyleKeyInfoBox).Width(c.popupWidth).Render(strings.Join(parts, "\n"))
-	title := c.spec.Title
-	if title == "" {
-		title = "confirm"
-	}
-	return mgr.injectBorderTitle(box, " "+title+" ", borderEdgeText{
-		popupWidth: c.popupWidth,
-		accentFg:   string(ctx.Resolver.Color(style.ColorKeyAccentFg)),
-		paneBg:     string(ctx.Resolver.Color(style.ColorKeyDiffPaneBg)),
-	})
-}
 
-// wrapLines breaks text into lines of at most width cells at word boundaries,
-// keeping explicit newlines.
-func wrapLines(text string, width int) []string {
-	if width <= 0 {
-		return []string{text}
-	}
-	var out []string
-	for para := range strings.SplitSeq(text, "\n") {
-		line := ""
-		for word := range strings.FieldsSeq(para) {
-			switch {
-			case line == "":
-				line = word
-			case lipgloss.Width(line)+1+lipgloss.Width(word) <= width:
-				line += " " + word
-			default:
-				out = append(out, line)
-				line = word
-			}
-		}
-		out = append(out, line)
-	}
-	return out
+	muted := string(ctx.Resolver.Color(style.ColorKeyMutedFg))
+	parts = append(parts, "", muted+"["+cmp.Or(c.spec.Yes, "y")+"] confirm   [n/esc] cancel"+string(style.ResetFg))
+
+	return mgr.frame(ctx, style.StyleKeyInfoBox, c.popupWidth, cmp.Or(c.spec.Title, "confirm"), parts)
 }

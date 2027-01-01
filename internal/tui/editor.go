@@ -32,21 +32,19 @@ type ExternalEditor interface {
 }
 
 // editorFinishedMsg is dispatched after the external editor spawned via Ctrl+E
-// exits. The target fields (fileName, fileLevel, line, changeType) are
-// captured when the editor is opened so subsequent cursor movement or file
-// navigation during editing does not misroute the saved annotation. The seed
+// exits. The embedded target was captured when the annotation input opened, so
+// cursor movement or file navigation in the meantime does not misroute the
+// saved annotation. The seed
 // is the content written into the temp file before the editor started. it is
 // used to distinguish a launch-time failure (where the temp file is untouched
 // and the read-back returns the seed verbatim) from a post-save soft failure
 // (where the read-back returns the user's actual edits).
 type editorFinishedMsg struct {
-	content    string
-	seed       string
-	err        error
-	fileName   string
-	fileLevel  bool
-	line       int
-	changeType string
+	annotTarget
+
+	content string
+	seed    string
+	err     error
 
 	// restoreMouse requests mouse tracking after the editor returns.
 	// Bubble Tea disables mouse modes while the child process owns the terminal.
@@ -56,29 +54,19 @@ type editorFinishedMsg struct {
 
 // openEditor returns a tea.Cmd that suspends the program, launches the user's
 // editor on a temp file seeded with the current annotation input value, and
-// emits an editorFinishedMsg on exit. Target annotation fields (fileName,
-// fileLevel, line, changeType) are captured now so subsequent cursor movement
-// or file navigation during editing does not misroute the saved annotation.
+// emits an editorFinishedMsg on exit. The message carries the target captured
+// when the annotation input opened.
 func (m *Model) openEditor() tea.Cmd {
 	content := m.annot.input.Value()
-	fileName := m.file.name
-	fileLevel := m.annot.fileAnnotating
-
-	var line int
-	var changeType string
-	if !fileLevel {
-		dl, ok := m.cursorDiffLine()
-		if !ok {
-			return nil
-		}
-		line = m.diffLineNum(dl)
-		changeType = string(dl.ChangeType)
+	target := m.annot.target
+	if target.fileName == "" {
+		return nil
 	}
 
 	cmd, complete, err := m.editor.Command(content)
 	if err != nil {
 		return func() tea.Msg {
-			return editorFinishedMsg{err: err, seed: content, fileName: fileName, fileLevel: fileLevel, line: line, changeType: changeType}
+			return editorFinishedMsg{err: err, seed: content, annotTarget: target}
 		}
 	}
 
@@ -93,10 +81,7 @@ func (m *Model) openEditor() tea.Cmd {
 			seed:         seed,
 			err:          finalErr,
 			restoreMouse: m.session.mouseTracking,
-			fileName:     fileName,
-			fileLevel:    fileLevel,
-			line:         line,
-			changeType:   changeType,
+			annotTarget:  target,
 		}
 	})
 }
@@ -317,10 +302,13 @@ func (m Model) handleEditorFinished(msg editorFinishedMsg) (tea.Model, tea.Cmd) 
 	}
 	if msg.content == "" {
 		m.cancelAnnotation()
-		return m, cmd
+
+		return m.replayHeldLoads(cmd)
 	}
-	m.saveComment(msg.content, msg.fileName, msg.fileLevel, msg.line, msg.changeType)
-	return m, cmd
+
+	m.saveComment(msg.content, msg.annotTarget)
+
+	return m.replayHeldLoads(cmd)
 }
 
 func (m Model) handleSourceEditorFinished(msg sourceEditorFinishedMsg) (tea.Model, tea.Cmd) {

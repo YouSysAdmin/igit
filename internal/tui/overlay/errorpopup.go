@@ -1,6 +1,8 @@
 package overlay
 
 import (
+	"cmp"
+	"slices"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -11,12 +13,11 @@ import (
 )
 
 const (
-	errorMaxWidth    = 100
-	errorMinWidth    = 30
-	errorMargin      = 6
 	errorBorderPad   = 4
-	errorChromeLines = 6
+	errorChromeLines = 7 // border (2) + padding (2) + blank (1) + footer (1) + the status bar below the popup (1)
 )
+
+var errorSize = popupSize{margin: 6, minW: 30, maxW: 100}
 
 // ErrorSpec describes a scrollable message popup: Summary is the headline,
 // Detail the full text (a git command's stderr, for example).
@@ -27,9 +28,9 @@ type ErrorSpec struct {
 }
 
 type errorOverlay struct {
+	scroller
+
 	spec       ErrorSpec
-	offset     int
-	viewport   int
 	popupWidth int
 }
 
@@ -40,45 +41,11 @@ func (e *errorOverlay) open(spec ErrorSpec) {
 
 // handleKey scrolls with the navigation actions and closes on any other key.
 func (e *errorOverlay) handleKey(msg tea.KeyMsg, action keymap.Action) Outcome {
-	page := max(e.viewport, 1)
-	switch action {
-	case keymap.ActionDown:
-		e.offset++
-	case keymap.ActionUp:
-		e.offset = max(e.offset-1, 0)
-	case keymap.ActionPageDown, keymap.ActionHalfPageDown:
-		e.offset += page
-	case keymap.ActionPageUp, keymap.ActionHalfPageUp:
-		e.offset = max(e.offset-page, 0)
-	case keymap.ActionHome:
-		e.offset = 0
-	case keymap.ActionEnd:
-		e.offset = scrollEndSentinel
-	default:
-		if msg.Type == tea.KeyDown {
-			e.offset++
-			break
-		}
-		if msg.Type == tea.KeyUp {
-			e.offset = max(e.offset-1, 0)
-			break
-		}
-		return Outcome{Kind: OutcomeClosed}
-	}
-	return Outcome{Kind: OutcomeNone}
-}
-
-func (e *errorOverlay) handleMouse(msg tea.MouseMsg) Outcome {
-	if msg.Action != tea.MouseActionPress {
+	if e.handleScrollKey(msg, action) {
 		return Outcome{Kind: OutcomeNone}
 	}
-	switch msg.Button { //nolint:exhaustive // only the wheel scrolls
-	case tea.MouseButtonWheelDown:
-		e.offset += WheelStep
-	case tea.MouseButtonWheelUp:
-		e.offset = max(e.offset-WheelStep, 0)
-	}
-	return Outcome{Kind: OutcomeNone}
+
+	return Outcome{Kind: OutcomeClosed}
 }
 
 // plainOutput prepares process output for the popup: colors are stripped,
@@ -102,35 +69,35 @@ func plainOutput(s string) string {
 }
 
 func (e *errorOverlay) render(ctx RenderCtx, mgr *Manager) string {
-	e.popupWidth = max(min(ctx.Width-errorMargin, errorMaxWidth), errorMinWidth)
+	e.popupWidth = errorSize.width(ctx.Width)
 	width := e.popupWidth - errorBorderPad
+
 	var body []string
 	if e.spec.Summary != "" {
-		body = append(body, string(ctx.Resolver.Color(style.ColorKeyRemoveLineFg))+e.spec.Summary+string(style.ResetFg), "")
+		removed := string(ctx.Resolver.Color(style.ColorKeyRemoveLineFg))
+		for _, line := range e.wrapBody(e.spec.Summary, width) {
+			body = append(body, removed+line+string(style.ResetFg))
+		}
+		body = append(body, "")
 	}
-	for line := range strings.SplitSeq(plainOutput(e.spec.Detail), "\n") {
-		body = append(body, strings.Split(ansi.Hardwrap(line, width, true), "\n")...)
-	}
-	e.viewport = max(ctx.Height-errorChromeLines, 1)
-	if maxOffset := max(len(body)-e.viewport, 0); e.offset > maxOffset {
-		e.offset = maxOffset
-	}
-	end := min(e.offset+e.viewport, len(body))
-	parts := append([]string{}, body[e.offset:end]...)
+	body = append(body, e.wrapBody(e.spec.Detail, width)...)
+
+	first, last := e.window(len(body), max(ctx.Height-errorChromeLines, 1))
+	parts := slices.Clone(body[first:last])
 	muted := string(ctx.Resolver.Color(style.ColorKeyMutedFg))
 	footer := "[any key] close"
 	if len(body) > e.viewport {
 		footer = "↑/↓ scroll · [esc] close"
 	}
 	parts = append(parts, "", muted+footer+string(style.ResetFg))
-	box := ctx.Resolver.Style(style.StyleKeyInfoBox).Width(e.popupWidth).Render(strings.Join(parts, "\n"))
-	title := e.spec.Title
-	if title == "" {
-		title = "error"
-	}
-	return mgr.injectBorderTitle(box, " "+title+" ", borderEdgeText{
-		popupWidth: e.popupWidth,
-		accentFg:   string(ctx.Resolver.Color(style.ColorKeyAccentFg)),
-		paneBg:     string(ctx.Resolver.Color(style.ColorKeyDiffPaneBg)),
-	})
+
+	return mgr.frame(ctx, style.StyleKeyInfoBox, e.popupWidth, cmp.Or(e.spec.Title, "error"), parts)
+}
+
+// wrapBody cuts process output into rows of at most width cells. Lipgloss paints
+// a tab as four cells but measures it as none, so tabs become spaces first.
+func (e *errorOverlay) wrapBody(text string, width int) []string {
+	text = strings.ReplaceAll(plainOutput(text), "\t", "    ")
+
+	return strings.Split(ansi.Hardwrap(text, width, true), "\n")
 }

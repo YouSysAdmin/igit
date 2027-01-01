@@ -3,8 +3,6 @@ package tui
 import (
 	"strings"
 
-	"github.com/charmbracelet/lipgloss"
-
 	"github.com/yousysadmin/igit/internal/tui/style"
 )
 
@@ -46,11 +44,10 @@ func (m Model) headerNoteLines() []string {
 	}
 	width := max(m.diffPaneInnerWidth()-3, 8)
 	lines := []string{""}
-	for para := range strings.SplitSeq(m.headerNote, "\n") {
-		for _, l := range wrapWords(strings.TrimRight(para, " \t"), width) {
-			lines = append(lines, "  "+l)
-		}
+	for _, l := range style.WrapWords(m.headerNote, width) {
+		lines = append(lines, "  "+l)
 	}
+
 	if len(lines) > headerNoteMaxRows-1 {
 		lines = append(lines[:headerNoteMaxRows-2], "  …")
 	}
@@ -78,26 +75,4 @@ func (m Model) renderHeaderNote(width int) []string {
 		}
 	}
 	return out
-}
-
-// wrapWords breaks text into lines of at most width cells at word boundaries.
-// a single word longer than width stays on its own line.
-func wrapWords(text string, width int) []string {
-	if strings.TrimSpace(text) == "" {
-		return []string{""}
-	}
-	var out []string
-	line := ""
-	for word := range strings.FieldsSeq(text) {
-		switch {
-		case line == "":
-			line = word
-		case lipgloss.Width(line)+1+lipgloss.Width(word) <= width:
-			line += " " + word
-		default:
-			out = append(out, line)
-			line = word
-		}
-	}
-	return append(out, line)
 }

@@ -31,7 +31,7 @@ type diffPane struct {
 	// what it draws with
 	resolver    styleResolver     // color and style lookups
 	renderer    styleRenderer     // compound ANSI rendering
-	sgr         sgrProcessor      // SGR stream reemit
+	sgr         sgrProcessor      // styling-aware text wrapping
 	differ      wordDiffer        // intra-line diff and highlight insertion
 	highlighter SyntaxHighlighter // syntax highlighting of the loaded rows
 	styleGen    uint64            // bumped whenever resolver/renderer/sgr are replaced (theme change), lets App sync styles cheaply

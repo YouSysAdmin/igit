@@ -48,12 +48,6 @@ var _styleKeyParseMap = map[string]StyleKey{
 	"direntry":              StyleKeyDirEntry,
 	"fileentry":             StyleKeyFileEntry,
 	"fileselected":          StyleKeyFileSelected,
-	"annotationmark":        StyleKeyAnnotationMark,
-	"reviewedmark":          StyleKeyReviewedMark,
-	"statusadded":           StyleKeyStatusAdded,
-	"statusdeleted":         StyleKeyStatusDeleted,
-	"statusuntracked":       StyleKeyStatusUntracked,
-	"statusdefault":         StyleKeyStatusDefault,
 	"statusbar":             StyleKeyStatusBar,
 	"searchmatch":           StyleKeySearchMatch,
 	"annotinputtext":        StyleKeyAnnotInputText,
@@ -62,7 +56,6 @@ var _styleKeyParseMap = map[string]StyleKey{
 	"annotlistborder":       StyleKeyAnnotListBorder,
 	"helpbox":               StyleKeyHelpBox,
 	"themeselectbox":        StyleKeyThemeSelectBox,
-	"themeselectboxfocused": StyleKeyThemeSelectBoxFocused,
 	"filepickerbox":         StyleKeyFilePickerBox,
 	"infobox":               StyleKeyInfoBox,
 }
@@ -104,37 +97,28 @@ var (
 	StyleKeyDiffPane       = StyleKey{name: "DiffPane", value: 12}
 	StyleKeyDiffPaneActive = StyleKey{name: "DiffPaneActive", value: 13}
 	// file tree entry styles
-	StyleKeyDirEntry       = StyleKey{name: "DirEntry", value: 14}
-	StyleKeyFileEntry      = StyleKey{name: "FileEntry", value: 15}
-	StyleKeyFileSelected   = StyleKey{name: "FileSelected", value: 16}
-	StyleKeyAnnotationMark = StyleKey{name: "AnnotationMark", value: 17}
-	StyleKeyReviewedMark   = StyleKey{name: "ReviewedMark", value: 18}
-	// file status styles
-	StyleKeyStatusAdded     = StyleKey{name: "StatusAdded", value: 19}
-	StyleKeyStatusDeleted   = StyleKey{name: "StatusDeleted", value: 20}
-	StyleKeyStatusUntracked = StyleKey{name: "StatusUntracked", value: 21}
-	StyleKeyStatusDefault   = StyleKey{name: "StatusDefault", value: 22}
+	StyleKeyDirEntry     = StyleKey{name: "DirEntry", value: 14}
+	StyleKeyFileEntry    = StyleKey{name: "FileEntry", value: 15}
+	StyleKeyFileSelected = StyleKey{name: "FileSelected", value: 16}
 	// chrome styles
-	StyleKeyStatusBar   = StyleKey{name: "StatusBar", value: 23}
-	StyleKeySearchMatch = StyleKey{name: "SearchMatch", value: 24}
+	StyleKeyStatusBar   = StyleKey{name: "StatusBar", value: 17}
+	StyleKeySearchMatch = StyleKey{name: "SearchMatch", value: 18}
 	// ti.TextStyle / ti.PromptStyle in newAnnotationInput
-	StyleKeyAnnotInputText = StyleKey{name: "AnnotInputText", value: 25}
+	StyleKeyAnnotInputText = StyleKey{name: "AnnotInputText", value: 19}
 	// ti.PlaceholderStyle
-	StyleKeyAnnotInputPlaceholder = StyleKey{name: "AnnotInputPlaceholder", value: 26}
+	StyleKeyAnnotInputPlaceholder = StyleKey{name: "AnnotInputPlaceholder", value: 20}
 	// ti.Cursor.Style / ti.Cursor.TextStyle
-	StyleKeyAnnotInputCursor = StyleKey{name: "AnnotInputCursor", value: 27}
+	StyleKeyAnnotInputCursor = StyleKey{name: "AnnotInputCursor", value: 21}
 	// annotation list popup border
-	StyleKeyAnnotListBorder = StyleKey{name: "AnnotListBorder", value: 28}
+	StyleKeyAnnotListBorder = StyleKey{name: "AnnotListBorder", value: 22}
 	// help overlay box
-	StyleKeyHelpBox = StyleKey{name: "HelpBox", value: 29}
+	StyleKeyHelpBox = StyleKey{name: "HelpBox", value: 23}
 	// theme selector box
-	StyleKeyThemeSelectBox = StyleKey{name: "ThemeSelectBox", value: 30}
-	// theme selector focused state
-	StyleKeyThemeSelectBoxFocused = StyleKey{name: "ThemeSelectBoxFocused", value: 31}
+	StyleKeyThemeSelectBox = StyleKey{name: "ThemeSelectBox", value: 24}
 	// file picker box
-	StyleKeyFilePickerBox = StyleKey{name: "FilePickerBox", value: 32}
+	StyleKeyFilePickerBox = StyleKey{name: "FilePickerBox", value: 25}
 	// info overlay box (description + session metadata + commits)
-	StyleKeyInfoBox = StyleKey{name: "InfoBox", value: 33}
+	StyleKeyInfoBox = StyleKey{name: "InfoBox", value: 26}
 )
 
 // StyleKeyValues contains all possible enum values
@@ -156,12 +140,6 @@ var StyleKeyValues = []StyleKey{
 	StyleKeyDirEntry,
 	StyleKeyFileEntry,
 	StyleKeyFileSelected,
-	StyleKeyAnnotationMark,
-	StyleKeyReviewedMark,
-	StyleKeyStatusAdded,
-	StyleKeyStatusDeleted,
-	StyleKeyStatusUntracked,
-	StyleKeyStatusDefault,
 	StyleKeyStatusBar,
 	StyleKeySearchMatch,
 	StyleKeyAnnotInputText,
@@ -170,7 +148,6 @@ var StyleKeyValues = []StyleKey{
 	StyleKeyAnnotListBorder,
 	StyleKeyHelpBox,
 	StyleKeyThemeSelectBox,
-	StyleKeyThemeSelectBoxFocused,
 	StyleKeyFilePickerBox,
 	StyleKeyInfoBox,
 }
@@ -194,12 +171,6 @@ var StyleKeyNames = []string{
 	"DirEntry",
 	"FileEntry",
 	"FileSelected",
-	"AnnotationMark",
-	"ReviewedMark",
-	"StatusAdded",
-	"StatusDeleted",
-	"StatusUntracked",
-	"StatusDefault",
 	"StatusBar",
 	"SearchMatch",
 	"AnnotInputText",
@@ -208,7 +179,6 @@ var StyleKeyNames = []string{
 	"AnnotListBorder",
 	"HelpBox",
 	"ThemeSelectBox",
-	"ThemeSelectBoxFocused",
 	"FilePickerBox",
 	"InfoBox",
 }
@@ -268,18 +238,6 @@ var _ = func() bool {
 	var _ styleKey = styleKeyFileEntry
 	// This avoids "defined but not used" linter error for styleKeyFileSelected
 	var _ styleKey = styleKeyFileSelected
-	// This avoids "defined but not used" linter error for styleKeyAnnotationMark
-	var _ styleKey = styleKeyAnnotationMark
-	// This avoids "defined but not used" linter error for styleKeyReviewedMark
-	var _ styleKey = styleKeyReviewedMark
-	// This avoids "defined but not used" linter error for styleKeyStatusAdded
-	var _ styleKey = styleKeyStatusAdded
-	// This avoids "defined but not used" linter error for styleKeyStatusDeleted
-	var _ styleKey = styleKeyStatusDeleted
-	// This avoids "defined but not used" linter error for styleKeyStatusUntracked
-	var _ styleKey = styleKeyStatusUntracked
-	// This avoids "defined but not used" linter error for styleKeyStatusDefault
-	var _ styleKey = styleKeyStatusDefault
 	// This avoids "defined but not used" linter error for styleKeyStatusBar
 	var _ styleKey = styleKeyStatusBar
 	// This avoids "defined but not used" linter error for styleKeySearchMatch
@@ -296,8 +254,6 @@ var _ = func() bool {
 	var _ styleKey = styleKeyHelpBox
 	// This avoids "defined but not used" linter error for styleKeyThemeSelectBox
 	var _ styleKey = styleKeyThemeSelectBox
-	// This avoids "defined but not used" linter error for styleKeyThemeSelectBoxFocused
-	var _ styleKey = styleKeyThemeSelectBoxFocused
 	// This avoids "defined but not used" linter error for styleKeyFilePickerBox
 	var _ styleKey = styleKeyFilePickerBox
 	// This avoids "defined but not used" linter error for styleKeyInfoBox

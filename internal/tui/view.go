@@ -5,9 +5,11 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/yousysadmin/igit/internal/git"
 	"github.com/yousysadmin/igit/internal/keymap"
+	"github.com/yousysadmin/igit/internal/textutil"
 	"github.com/yousysadmin/igit/internal/tui/overlay"
 	"github.com/yousysadmin/igit/internal/tui/sidepane"
 	"github.com/yousysadmin/igit/internal/tui/style"
@@ -33,12 +35,7 @@ func (m Model) View() string {
 	// long filename causes lipgloss to soft-wrap the header onto multiple
 	// rows, which would push viewport rows past applyScrollbar's hardcoded
 	// diffScrollbarFirstViewportRow offset.
-	var diffPaneW int
-	if m.treePaneHidden() {
-		diffPaneW = m.layout.width - 2
-	} else {
-		diffPaneW = m.layout.width - m.layout.treeWidth - 4
-	}
+	diffPaneW := m.diffPaneInnerWidth()
 
 	// diff pane title
 	diffTitle := "no file selected"
@@ -85,9 +82,19 @@ func (m Model) View() string {
 		return mainView
 	}
 
-	status := m.resolver.Style(style.StyleKeyStatusBar).Width(m.layout.width).Render(m.statusBarText())
+	status := m.resolver.Style(style.StyleKeyStatusBar).Width(m.layout.width).Render(fitStatusBar(m.statusBarText(), m.layout.width))
 	return lipgloss.JoinVertical(lipgloss.Left, mainView, status)
 }
+
+// fitStatusBar cuts the status text to the one row the layout reserves for it.
+// A second row would push the top of the window off the screen. Width is the bar's
+// full width. Both modes use it.
+func fitStatusBar(text string, width int) string {
+	return ansi.Truncate(text, max(width-statusBarPadding, 0), "…")
+}
+
+// statusBarWidth is the room for text in the status bar, inside its padding.
+func (m Model) statusBarWidth() int { return m.layout.width - statusBarPadding }
 
 // renderTwoPaneLayout renders a two-pane layout with the tree on the left and the diff on the right.
 // applies focus-based pane styles, background padding, scrollbars, and joins horizontally.
@@ -142,13 +149,10 @@ func (m Model) truncateHeaderTitle(title string, paneW int) string {
 	return " " + style.TruncateLeftToWidth(clean, paneW-1)
 }
 
-// transientHint returns the first non-empty transient status-bar hint. hints
-// are cleared on the next key press (see handleKey). priority matches the
-// display order: reload > output > compact > editor > keys > vim. returns ""
-// when no hint is set. chord (keys) hints and vim-motion hints are lowest
-// priority - an in-flight reload or a mode/action hint wins, since those hints
-// are user-driven and recoverable. vim hints sit below keys since vim-motion
-// feedback is the most recoverable of the group.
+// transientHint returns the first non-empty transient status-bar hint, "" when
+// none is set. Hints are cleared on the next key press or mouse event. The
+// order is the priority: a review being posted first, the chord hint last,
+// because that one is the easiest to get back.
 func (m Model) transientHint() string {
 	switch {
 	case m.pr.hint != "":
@@ -178,7 +182,9 @@ func (m Model) statusBarText() string {
 	}
 
 	if m.output.saving {
-		return "save to: " + m.output.input.Value() + "  [enter] write  [esc] cancel"
+		const label, keys = "save to: ", "  [enter] write  [esc] cancel"
+
+		return label + m.fitTypedText(m.output.input.Value(), lipgloss.Width(label+keys)) + keys
 	}
 
 	if m.inConfirmDiscard {
@@ -190,29 +196,14 @@ func (m Model) statusBarText() string {
 	}
 
 	if hint := m.transientHint(); hint != "" {
-		return hint
+		return style.VisibleControls(textutil.FirstLine(hint)) // an error text may span lines
 	}
 
-	// build left-side segments
-	var segments []string
-
-	// filename and diff stats segments. sanitize the filename so crafted
-	// paths (newline/ESC/bidi controls) cannot break or spoof status-bar
-	// layout - same defense-in-depth applied to the diff header.
+	// sanitize the filename so crafted paths (newline/ESC/bidi controls) cannot
+	// break or spoof status-bar layout - same defense-in-depth applied to the
+	// diff header.
 	cleanName := style.SanitizeFilenameForDisplay(m.file.name)
-	if cleanName != "" {
-		segments = append(segments, cleanName, m.fileStatsText())
-	}
-
-	// hunk position (always shown in diff pane when there are hunks)
-	if hs := m.hunkSegment(); hs != "" {
-		segments = append(segments, hs)
-	}
-
-	// line number position
-	if ls := m.lineNumberSegment(); ls != "" {
-		segments = append(segments, ls)
-	}
+	segments := m.statusSegmentsNoSearch()
 
 	// search match position
 	if ss := m.searchSegment(); ss != "" {
@@ -225,11 +216,7 @@ func (m Model) statusBarText() string {
 		rightParts = append(rightParts, fmt.Sprintf("✓ %d/%d", rc, m.tree.TotalFiles()))
 	}
 	if cnt := m.store.Count(); cnt > 0 {
-		suffix := "annotations"
-		if cnt == 1 {
-			suffix = "annotation"
-		}
-		rightParts = append(rightParts, fmt.Sprintf("%d %s", cnt, suffix))
+		rightParts = append(rightParts, fmt.Sprintf("%d %s", cnt, pluralAnnotations(cnt)))
 	}
 	if n := m.stage.plan.Count(); n > 0 {
 		rightParts = append(rightParts, fmt.Sprintf("stage: %d", n))
@@ -269,10 +256,12 @@ func (m Model) statusBarText() string {
 	}
 
 	// the legend fills what the segments and the right block leave, so a narrow
-	// bar drops hints instead of wrapping
-	budget := m.layout.width - lipgloss.Width(left) - lipgloss.Width(right) - 4
+	// bar drops hints instead of wrapping. the separator and one cell of space
+	// that joinStatusSections puts before the right block count as taken
+	const gap = "  "
+	budget := m.statusBarWidth() - lipgloss.Width(left+gap) - lipgloss.Width(sep+right) - 1
 	if legend := renderLegend(m.keymap, budget, m.legendItems()...); legend != "" {
-		left += "  " + legend
+		left += gap + legend
 	}
 
 	return m.joinStatusSections(left, right, sep)
@@ -316,10 +305,8 @@ func (m Model) hunkSegment() string {
 	if cur > 0 {
 		return fmt.Sprintf("hunk %d/%d", cur, total)
 	}
-	if total == 1 {
-		return "1 hunk"
-	}
-	return fmt.Sprintf("%d hunks", total)
+
+	return fmt.Sprintf("%d %s", total, textutil.Plural(total, "hunk", "hunks"))
 }
 
 // lineNumberSegment returns a formatted line number string like "L:42/380" for the status line.
@@ -367,7 +354,18 @@ func (m Model) joinStatusSections(left, right, sep string) string {
 
 // searchBarText returns the status bar content during search input mode.
 func (m Model) searchBarText() string {
-	return "/" + m.search.input.Value()
+	return "/" + m.fitTypedText(m.search.input.Value(), 1)
+}
+
+// fitTypedText shortens the text of a status-bar prompt from the left, so the
+// end, where the typing happens, stays in view. taken is the width the rest of
+// the prompt uses.
+func (m Model) fitTypedText(text string, taken int) string {
+	if !m.ready {
+		return text
+	}
+
+	return style.TruncateLeftToWidth(text, max(m.statusBarWidth()-taken, 0))
 }
 
 // searchSegment returns a formatted search position string like "X/Y" for the status line.
@@ -441,10 +439,7 @@ func (m Model) statusIndicators() []statusIndicator {
 
 // statusSegmentsNoSearch returns left segments without search position (for narrow terminals).
 func (m Model) statusSegmentsNoSearch() []string {
-	var segments []string
-	if name := style.SanitizeFilenameForDisplay(m.file.name); name != "" {
-		segments = append(segments, name, m.fileStatsText())
-	}
+	segments := m.statusSegmentsMinimal()
 	if hs := m.hunkSegment(); hs != "" {
 		segments = append(segments, hs)
 	}

@@ -1,8 +1,6 @@
 package style
 
 import (
-	"bytes"
-	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -289,44 +287,4 @@ func TestAnsiColor(t *testing.T) {
 			assert.Equal(t, tc.want, ansiColor(tc.hex, tc.code))
 		})
 	}
-}
-
-func TestWrite_EmptyColor(t *testing.T) {
-	var buf bytes.Buffer
-	n, err := Write(&buf, "")
-	require.NoError(t, err)
-	assert.Equal(t, 0, n)
-	assert.Empty(t, buf.String())
-}
-
-func TestWrite_NonEmptyColor(t *testing.T) {
-	var buf bytes.Buffer
-	c := Color("\033[38;2;255;0;0m")
-	n, err := Write(&buf, c)
-	require.NoError(t, err)
-	assert.Equal(t, len(string(c)), n)
-	assert.Equal(t, string(c), buf.String())
-}
-
-func TestWrite_PlainText(t *testing.T) {
-	var buf bytes.Buffer
-	c := Color("hello")
-	n, err := Write(&buf, c)
-	require.NoError(t, err)
-	assert.Equal(t, 5, n)
-	assert.Equal(t, "hello", buf.String())
-}
-
-// errWriter is a writer that always returns an error.
-type errWriter struct{ err error }
-
-func (w errWriter) Write([]byte) (int, error) { return 0, w.err }
-
-func TestWrite_WriterError(t *testing.T) {
-	testErr := errors.New("write failed")
-	w := errWriter{err: testErr}
-	n, err := Write(w, Color("data"))
-	assert.Equal(t, 0, n)
-	require.ErrorIs(t, err, testErr)
-	assert.Contains(t, err.Error(), "write color")
 }

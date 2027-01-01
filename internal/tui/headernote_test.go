@@ -8,10 +8,8 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 
 	"github.com/yousysadmin/igit/internal/annot"
-	"github.com/yousysadmin/igit/internal/git"
 )
 
 func TestModel_HeaderNote(t *testing.T) {
@@ -60,14 +58,6 @@ func TestModel_HeaderNote_beforeReady(t *testing.T) {
 	m.setHeaderNote("x")
 	assert.Equal(t, "x", m.headerNote)
 	assert.False(t, m.ready)
-}
-
-func TestWrapWords(t *testing.T) {
-	assert.Equal(t, []string{"aaa bbb", "ccc"}, wrapWords("aaa bbb ccc", 8))
-	assert.Equal(t, []string{"averyveryverylongword", "x"}, wrapWords("averyveryverylongword x", 5))
-	assert.Equal(t, []string{""}, wrapWords("   ", 10))
-	_ = git.ChangeAdd
-	require.Len(t, wrapWords("a b c d", 3), 2)
 }
 
 func TestTruncateTail(t *testing.T) {

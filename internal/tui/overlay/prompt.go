@@ -1,22 +1,23 @@
 package overlay
 
 import (
+	"cmp"
 	"strings"
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/yousysadmin/igit/internal/keymap"
+	"github.com/yousysadmin/igit/internal/textutil"
 	"github.com/yousysadmin/igit/internal/tui/style"
 )
 
 const (
-	promptMaxWidth  = 90
-	promptMinWidth  = 30
-	promptMargin    = 8
 	promptBorderPad = 4
 	promptCharLimit = 4000
 )
+
+var promptSize = popupSize{margin: 8, minW: 30, maxW: 90}
 
 // PromptSpec describes a single-line text prompt. History entries are
 // recalled with up/down (ctrl+p/ctrl+n). Editor labels the ctrl+o key that
@@ -102,21 +103,16 @@ func (p *promptOverlay) recall(step int) {
 	if next == 0 {
 		p.input.SetValue(p.draft)
 	} else {
-		p.input.SetValue(firstLine(p.spec.History[next-1]))
+		p.input.SetValue(textutil.FirstLine(p.spec.History[next-1]))
 	}
 	p.input.CursorEnd()
-}
-
-func firstLine(s string) string {
-	head, _, _ := strings.Cut(s, "\n")
-	return head
 }
 
 // handleMouse swallows events. the prompt is keyboard only.
 func (p *promptOverlay) handleMouse(_ tea.MouseMsg) Outcome { return Outcome{Kind: OutcomeNone} }
 
 func (p *promptOverlay) render(ctx RenderCtx, mgr *Manager) string {
-	p.popupWidth = max(min(ctx.Width-promptMargin, promptMaxWidth), promptMinWidth)
+	p.popupWidth = promptSize.width(ctx.Width)
 	p.input.Width = max(p.popupWidth-promptBorderPad-4, 10)
 	muted := string(ctx.Resolver.Color(style.ColorKeyMutedFg))
 	reset := string(style.ResetFg)
@@ -128,14 +124,6 @@ func (p *promptOverlay) render(ctx RenderCtx, mgr *Manager) string {
 		hints = append(hints, "[ctrl+o] "+p.spec.Editor)
 	}
 	parts := []string{p.input.View(), "", muted + strings.Join(hints, "  ") + reset}
-	box := ctx.Resolver.Style(style.StyleKeyInfoBox).Width(p.popupWidth).Render(strings.Join(parts, "\n"))
-	title := p.spec.Title
-	if title == "" {
-		title = "input"
-	}
-	return mgr.injectBorderTitle(box, " "+title+" ", borderEdgeText{
-		popupWidth: p.popupWidth,
-		accentFg:   string(ctx.Resolver.Color(style.ColorKeyAccentFg)),
-		paneBg:     string(ctx.Resolver.Color(style.ColorKeyDiffPaneBg)),
-	})
+
+	return mgr.frame(ctx, style.StyleKeyInfoBox, p.popupWidth, cmp.Or(p.spec.Title, "input"), parts)
 }

@@ -62,14 +62,6 @@ const (
 	styleKeyDirEntry
 	styleKeyFileEntry
 	styleKeyFileSelected
-	styleKeyAnnotationMark
-	styleKeyReviewedMark
-
-	// file status styles
-	styleKeyStatusAdded
-	styleKeyStatusDeleted
-	styleKeyStatusUntracked
-	styleKeyStatusDefault
 
 	// chrome styles
 	styleKeyStatusBar
@@ -82,7 +74,6 @@ const (
 	styleKeyAnnotListBorder       // annotation list popup border
 	styleKeyHelpBox               // help overlay box
 	styleKeyThemeSelectBox        // theme selector box
-	styleKeyThemeSelectBoxFocused // theme selector focused state
 	styleKeyFilePickerBox         // file picker box
 	styleKeyInfoBox               // info overlay box (description + session metadata + commits)
 )

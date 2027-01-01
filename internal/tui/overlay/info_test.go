@@ -484,7 +484,7 @@ func TestInfoOverlay_HandleMouse_WheelScrollsOffset(t *testing.T) {
 	t.Run("shift+wheel uses half viewport step", func(t *testing.T) {
 		mgr.info.offset = 0
 		mgr.HandleMouse(tea.MouseMsg{Button: tea.MouseButtonWheelDown, Action: tea.MouseActionPress, Shift: true})
-		want := max(mgr.info.viewportHeight(mgr.info.height)/2, 1)
+		want := max(mgr.info.viewport/2, 1)
 		assert.Equal(t, want, mgr.info.offset)
 	})
 

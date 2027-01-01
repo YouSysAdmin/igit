@@ -268,6 +268,12 @@ items as the window narrows, and never truncates one in half.
 - inside the annotation editor `alt+enter` inserts a line break, `enter` saves
   and `ctrl+e` hands the text to `$EDITOR`. Terminals that send `\x1b\r` for
   `shift+enter` get that chord for free, see [CONFIGURATION.md](CONFIGURATION.md)
+- while that editor is open the pane keeps its file: a diff that finishes loading
+  in the meantime appears once the note is saved or canceled
+- `T` closes the theme selector again as long as its filter is empty. After that
+  every printable key, `T` and `space` included, goes to the filter
+- control characters in a diff are drawn as `␛` `␍` `␇` and the like instead of
+  being sent to the terminal. Search matches the text as drawn
 - `s`, `S`, `V` and `c` in review mode only work on a git working-tree review,
   they cannot stage lines out of a two-ref or pull-request diff
 - a conflict is settled at two levels. `space` on the **file** in the list

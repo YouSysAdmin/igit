@@ -119,7 +119,7 @@ func (m *Model) applyTheme(spec ThemeSpec) {
 	m.invalidateRenderCaches()
 	if m.file.name != "" && len(m.file.lines) > 0 {
 		if chromaChanged {
-			m.file.highlighted = m.highlighter.HighlightLines(m.file.name, m.file.lines)
+			m.file.highlighted = m.highlighter.HighlightLines(m.file.name, displayRows(m.file.lines))
 		}
 		m.layout.viewport.SetContent(m.renderDiff())
 	}
@@ -143,7 +143,7 @@ func (m *Model) adoptStyle(from Model) {
 // built from the previous highlighting.
 func (m *Model) refreshDiff() {
 	if m.file.name != "" && len(m.file.lines) > 0 {
-		m.file.highlighted = m.highlighter.HighlightLines(m.file.name, m.file.lines)
+		m.file.highlighted = m.highlighter.HighlightLines(m.file.name, displayRows(m.file.lines))
 		m.invalidateRenderCaches()
 		m.layout.viewport.SetContent(m.renderDiff())
 	}

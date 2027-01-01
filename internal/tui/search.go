@@ -2,9 +2,13 @@ package tui
 
 import (
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/yousysadmin/igit/internal/tui/worddiff"
 )
 
 // searchHistoryMax bounds the retained per-session search-query history.
@@ -42,7 +46,7 @@ func (m *Model) submitSearch() {
 	m.search.cursor = 0
 
 	for i, dl := range m.file.lines {
-		if strings.Contains(strings.ToLower(dl.Content), m.search.term) {
+		if strings.Contains(strings.ToLower(displayText(dl.Content, m.cfg.tabSpaces)), m.search.term) {
 			m.search.matches = append(m.search.matches, i)
 		}
 	}
@@ -186,6 +190,40 @@ func (m *Model) clearSearch() {
 	m.search.matches = nil
 	m.search.cursor = 0
 	m.search.matchSet = nil
+}
+
+// foldMatches returns the byte ranges of every case-insensitive occurrence of
+// term in text. term is already lowercase. Lowercasing can change how many bytes
+// a letter takes, so the offsets are mapped back to text.
+func foldMatches(text, term string) []worddiff.Range {
+	lower := strings.ToLower(text)
+	if term == "" || !strings.Contains(lower, term) {
+		return nil
+	}
+
+	origin := func(i int) int { return i }
+	if strings.ContainsFunc(text, func(r rune) bool { return r >= utf8.RuneSelf }) {
+		offsets := make([]int, 0, len(lower)+1)
+		for i, r := range text {
+			for range utf8.RuneLen(unicode.ToLower(r)) {
+				offsets = append(offsets, i)
+			}
+		}
+		offsets = append(offsets, len(text))
+		origin = func(i int) int { return offsets[i] }
+	}
+
+	var matches []worddiff.Range
+	for from := 0; ; {
+		idx := strings.Index(lower[from:], term)
+		if idx < 0 {
+			return matches
+		}
+
+		start := from + idx
+		from = start + len(term)
+		matches = append(matches, worddiff.Range{Start: origin(start), End: origin(from)})
+	}
 }
 
 // buildSearchMatchSet converts searchMatches slice into a map for O(1) lookup during rendering.

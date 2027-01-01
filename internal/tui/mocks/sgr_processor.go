@@ -13,8 +13,8 @@ import (
 //
 //		// make and configure a mocked ui.sgrProcessor
 //		mockedsgrProcessor := &sgrProcessorMock{
-//			ReemitFunc: func(lines []string) []string {
-//				panic("mock out the Reemit method")
+//			WrapFunc: func(text string, width int) []string {
+//				panic("mock out the Wrap method")
 //			},
 //		}
 //
@@ -23,48 +23,54 @@ import (
 //
 //	}
 type sgrProcessorMock struct {
-	// ReemitFunc mocks the Reemit method.
-	ReemitFunc func(lines []string) []string
+	// WrapFunc mocks the Wrap method.
+	WrapFunc func(text string, width int) []string
 
 	// calls tracks calls to the methods.
 	calls struct {
-		// Reemit holds details about calls to the Reemit method.
-		Reemit []struct {
-			// Lines is the lines argument value.
-			Lines []string
+		// Wrap holds details about calls to the Wrap method.
+		Wrap []struct {
+			// Text is the text argument value.
+			Text string
+			// Width is the width argument value.
+			Width int
 		}
 	}
-	lockReemit sync.RWMutex
+	lockWrap sync.RWMutex
 }
 
-// Reemit calls ReemitFunc.
-func (mock *sgrProcessorMock) Reemit(lines []string) []string {
-	if mock.ReemitFunc == nil {
-		panic("sgrProcessorMock.ReemitFunc: method is nil but sgrProcessor.Reemit was just called")
+// Wrap calls WrapFunc.
+func (mock *sgrProcessorMock) Wrap(text string, width int) []string {
+	if mock.WrapFunc == nil {
+		panic("sgrProcessorMock.WrapFunc: method is nil but sgrProcessor.Wrap was just called")
 	}
 	callInfo := struct {
-		Lines []string
+		Text  string
+		Width int
 	}{
-		Lines: lines,
+		Text:  text,
+		Width: width,
 	}
-	mock.lockReemit.Lock()
-	mock.calls.Reemit = append(mock.calls.Reemit, callInfo)
-	mock.lockReemit.Unlock()
-	return mock.ReemitFunc(lines)
+	mock.lockWrap.Lock()
+	mock.calls.Wrap = append(mock.calls.Wrap, callInfo)
+	mock.lockWrap.Unlock()
+	return mock.WrapFunc(text, width)
 }
 
-// ReemitCalls gets all the calls that were made to Reemit.
+// WrapCalls gets all the calls that were made to Wrap.
 // Check the length with:
 //
-//	len(mockedsgrProcessor.ReemitCalls())
-func (mock *sgrProcessorMock) ReemitCalls() []struct {
-	Lines []string
+//	len(mockedsgrProcessor.WrapCalls())
+func (mock *sgrProcessorMock) WrapCalls() []struct {
+	Text  string
+	Width int
 } {
 	var calls []struct {
-		Lines []string
+		Text  string
+		Width int
 	}
-	mock.lockReemit.RLock()
-	calls = mock.calls.Reemit
-	mock.lockReemit.RUnlock()
+	mock.lockWrap.RLock()
+	calls = mock.calls.Wrap
+	mock.lockWrap.RUnlock()
 	return calls
 }

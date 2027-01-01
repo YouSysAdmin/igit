@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 	"time"
@@ -11,7 +12,6 @@ import (
 
 	"github.com/yousysadmin/igit/internal/git"
 	"github.com/yousysadmin/igit/internal/tui/style"
-	"github.com/yousysadmin/igit/internal/tui/worddiff"
 )
 
 // lineNumGutterWidth returns the total character width of the line number gutter.
@@ -264,7 +264,7 @@ func (m Model) scrollIndicatorANSI(glyph string, spaceBg, glyphBg style.Color, l
 // and injected annotation lines.
 func (m Model) renderDiff() string {
 	if len(m.file.lines) == 0 {
-		return "  no changes"
+		return cmp.Or(m.file.notice, "  no changes")
 	}
 
 	m.blameNow = time.Now()
@@ -351,6 +351,9 @@ func (m Model) lineRenderFlags(idx int, dec decorations) lineRenderFlags {
 	if has {
 		f.comment = comment
 		f.hasComment = true
+	}
+
+	if has || len(remotes) > 0 {
 		f.annotCursor = idx == m.nav.diffCursor && dec.editor.onCursor && m.layout.focus == paneDiff
 	}
 	f.remotes = len(remotes)
@@ -364,16 +367,13 @@ func (m Model) renderDiffLine(b *strings.Builder, idx int, dl git.DiffLine, dec 
 	textContent = m.applyIntraLineHighlight(idx, dl.ChangeType, textContent)
 	isSearchMatch := m.search.matchSet[idx]
 
-	isCursor := m.isCursorLine(idx)
-	gutter := m.cursorGlyph(isCursor, dec.isSelected(idx), dec.isStaged(idx))
+	gutters := m.rowGutters(idx, dl, dec)
 
 	// wrap mode: break long lines at word boundaries (dividers are short, skip them)
 	if m.modes.wrap && dl.ChangeType != git.ChangeDivider {
-		m.renderWrappedDiffLine(b, dl, textContent, hasHighlight, gutter, isSearchMatch)
+		m.renderWrappedDiffLine(b, dl, textContent, hasHighlight, gutters, isSearchMatch)
 		return
 	}
-
-	numGutter, blGutter := m.lineGutters(dl)
 
 	var content string
 	if dl.ChangeType == git.ChangeDivider {
@@ -396,7 +396,7 @@ func (m Model) renderDiffLine(b *strings.Builder, idx int, dl git.DiffLine, dec 
 	}
 	content = m.extendLineBg(content, lineBg)
 
-	b.WriteString(gutter + numGutter + blGutter + content + "\n")
+	b.WriteString(gutters.first + content + "\n")
 }
 
 // isSelectedLine reports whether idx is inside the external selection hook or
@@ -419,37 +419,56 @@ func (m Model) cursorGlyph(isCursor, selected, staged bool) string {
 	return " "
 }
 
-// renderWrappedDiffLine renders a diff line with word wrapping, producing continuation lines with wrap markers.
-// gutter is the one-cell cursor/selection glyph drawn on the first visual row.
-func (m Model) renderWrappedDiffLine(b *strings.Builder, dl git.DiffLine, textContent string, hasHighlight bool, gutter string, isSearchMatch bool) {
-	numGutter, blGutter := m.lineGutters(dl)
-	numBlank, blBlank := m.gutterBlanks()
+// rowGutters holds what is drawn left of a row's content: the cursor, selection
+// or stage glyph, the line number and the blame. rest is the blank of the same
+// width that the wrapped continuation rows get.
+type rowGutters struct {
+	first, rest string
+}
 
-	visualLines := m.wrapContent(textContent, m.wrapWidth())
-	for i, vl := range visualLines {
-		ng := numBlank
-		bg := blBlank
-		var styled string
-		if i == 0 {
-			ng = numGutter
-			bg = blGutter
-			styled = m.styleDiffContent(dl.ChangeType, m.linePrefix(dl.ChangeType), vl, hasHighlight, isSearchMatch)
-		} else {
-			// non-collapsed wrap path applies search highlight per-word via
-			// highlightSearchMatches inside styleDiffContent (the surrounding lipgloss
-			// LineStyle stays add/remove/context, never SearchMatch), so the marker
-			// does not need the no-colors reverse-video fallback even on a search-matched
-			// row - pass false.
-			styled = m.styledWrapMarker(m.resolver.LineBg(dl.ChangeType), false) + m.styleDiffContent(dl.ChangeType, "", vl, hasHighlight, isSearchMatch)
-		}
-		styled = m.extendLineBg(styled, m.resolver.LineBg(dl.ChangeType))
+// rowGutters returns the gutters of the row idx. dl supplies the line numbers
+// and the blame. It is the row itself, except for a synthetic row that has none.
+func (m Model) rowGutters(idx int, dl git.DiffLine, dec decorations) rowGutters {
+	glyph := m.cursorGlyph(m.isCursorLine(idx), dec.isSelected(idx), dec.isStaged(idx))
+	num, blame := m.lineGutters(dl)
+	numBlank, blameBlank := m.gutterBlanks()
 
-		cursor := " "
-		if i == 0 {
-			cursor = gutter
+	return rowGutters{first: glyph + num + blame, rest: " " + numBlank + blameBlank}
+}
+
+// renderWrappedRows writes content wrapped to the pane, one visual row per line,
+// each extended to the pane width on bg. paint styles one visual row and is told
+// whether it is the first, which carries the change prefix. The others start with
+// the continuation marker, which paint is not responsible for. searchMatch only
+// affects that marker, see styledWrapMarker. wrappedLineCount and
+// deletePlaceholderVisualHeight count rows with the same wrapContent call.
+func (m Model) renderWrappedRows(b *strings.Builder, content string, gutters rowGutters, bg style.Color, searchMatch bool, paint func(text string, first bool) string) {
+	for i, text := range m.wrapContent(content, m.wrapWidth()) {
+		gutter, styled := gutters.first, paint(text, i == 0)
+		if i > 0 {
+			gutter, styled = gutters.rest, m.styledWrapMarker(bg, searchMatch)+styled
 		}
-		b.WriteString(cursor + ng + bg + styled + "\n")
+		b.WriteString(gutter + m.extendLineBg(styled, bg) + "\n")
 	}
+}
+
+// renderWrappedDiffLine renders a diff line with word wrapping, producing continuation lines with wrap markers.
+// search matches are marked before the text is wrapped, so a match that crosses a row boundary is marked on
+// both rows: wrapContent carries the open background over. the marker never needs the no-colors reverse-video
+// fallback here, because only the matched words are highlighted and not the whole row.
+func (m Model) renderWrappedDiffLine(b *strings.Builder, dl git.DiffLine, textContent string, hasHighlight bool, gutters rowGutters, isSearchMatch bool) {
+	if isSearchMatch {
+		textContent = m.highlightSearchMatches(textContent, dl.ChangeType)
+	}
+
+	m.renderWrappedRows(b, textContent, gutters, m.resolver.LineBg(dl.ChangeType), false, func(text string, first bool) string {
+		prefix := ""
+		if first {
+			prefix = m.linePrefix(dl.ChangeType)
+		}
+
+		return m.styleDiffContent(dl.ChangeType, prefix, text, hasHighlight, false)
+	})
 }
 
 // wrappedLineCount returns the number of visual rows a diff line occupies.
@@ -470,24 +489,15 @@ func (m Model) wrappedLineCount(idx int) int {
 
 // wrapContent wraps text content at the given width using word boundaries.
 // returns a slice of visual lines (at least one). handles ANSI escape sequences.
-// re-emits active SGR state (foreground, bold, italic) at the start of each continuation line
-// because ansi.Wrap does not preserve ANSI state across inserted newlines.
 func (m Model) wrapContent(content string, width int) []string {
-	if width <= 0 {
-		return []string{content}
-	}
-	wrapped := ansi.Wrap(content, width, "")
-	lines := strings.Split(wrapped, "\n")
-	if len(lines) <= 1 {
-		return lines
-	}
-	return m.sgr.Reemit(lines)
+	return m.sgr.Wrap(content, width)
 }
 
-// prepareLineContent returns the display-ready content for a diff line with tabs replaced.
+// prepareLineContent returns the display-ready content for a diff line: control characters
+// made visible and tabs replaced. the highlighted rows are built from the same text, see displayRows.
 // returns the raw line content, the best available content (highlighted if available), and whether highlight was used.
 func (m Model) prepareLineContent(idx int, dl git.DiffLine) (lineContent, textContent string, hasHighlight bool) {
-	lineContent = strings.ReplaceAll(dl.Content, "\t", m.cfg.tabSpaces)
+	lineContent = displayText(dl.Content, m.cfg.tabSpaces)
 	hasHighlight = idx < len(m.file.highlighted)
 	textContent = lineContent
 	if hasHighlight {
@@ -501,9 +511,6 @@ func (m Model) prepareLineContent(idx int, dl git.DiffLine) (lineContent, textCo
 // uses WordAddBg/WordRemoveBg for color mode and reverse-video for no-color mode.
 func (m Model) applyIntraLineHighlight(idx int, changeType git.ChangeType, textContent string) string {
 	if idx >= len(m.file.intraRanges) || m.file.intraRanges[idx] == nil {
-		return textContent
-	}
-	if changeType != git.ChangeAdd && changeType != git.ChangeRemove {
 		return textContent
 	}
 
@@ -609,26 +616,8 @@ func (m Model) highlightSearchMatches(s string, changeType git.ChangeType) strin
 		return s
 	}
 
-	// find match positions in visible (ANSI-stripped) text
-	plain := ansi.Strip(s)
-	plainLower := strings.ToLower(plain)
-	term := strings.ToLower(m.search.term)
-	if !strings.Contains(plainLower, term) {
-		return s
-	}
-
-	// collect all match ranges as byte offsets in ANSI-stripped text
-	var matches []worddiff.Range
-	offset := 0
-	for {
-		idx := strings.Index(plainLower[offset:], term)
-		if idx < 0 {
-			break
-		}
-		start := offset + idx
-		matches = append(matches, worddiff.Range{Start: start, End: start + len(term)})
-		offset = start + len(term)
-	}
+	// the offsets are into the visible text, which is what InsertHighlightMarkers expects
+	matches := foldMatches(ansi.Strip(s), strings.ToLower(m.search.term))
 	if len(matches) == 0 {
 		return s
 	}
@@ -773,10 +762,21 @@ type globalRenderKey struct {
 	fileName         string
 }
 
+// rowKind is how a row is drawn. Expanded mode only has plain rows.
+type rowKind uint8
+
+const (
+	rowPlain             rowKind = iota
+	rowCollapsedAdd              // an added line of a hunk without removals
+	rowCollapsedModify           // an added line whose hunk also removes some
+	rowDeletePlaceholder         // stands for the removed lines of a hunk that only removes
+)
+
 // lineRenderFlags is the per-line state a cached block was rendered under.
 // hasComment distinguishes "no annotation" from "annotation with an empty body",
 // which render differently.
 type lineRenderFlags struct {
+	kind        rowKind
 	cursor      bool
 	selected    bool
 	staged      bool // covered by the review stage plan

@@ -92,10 +92,10 @@ func TestAnnotListOverlay_RenderPopupWidthScaling(t *testing.T) {
 		wantPopup int
 		comment   string
 	}{
-		{"narrow terminal floors at min cap", 25, annotPopupMinWidth, "min cap protects readability"},
+		{"narrow terminal floors at min cap", 25, annotPopupSize.minW, "min cap protects readability"},
 		{"medium terminal scales by ctx width", 60, 50, "ctx.Width-margin below the upper cap"},
-		{"upper cap kicks in just past max", 150, annotPopupMaxWidth, "popup capped to avoid dominating wide screens"},
-		{"wide terminal stays at max cap", 220, annotPopupMaxWidth, "extra columns past max cap ignored"},
+		{"upper cap kicks in just past max", 150, annotPopupSize.maxW, "popup capped to avoid dominating wide screens"},
+		{"wide terminal stays at max cap", 220, annotPopupSize.maxW, "extra columns past max cap ignored"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -136,7 +136,7 @@ func TestAnnotListOverlay_RenderWidePopupFitsMoreCommentText(t *testing.T) {
 	}
 
 	narrow := visibleAlpha(render(80)) // popup capped to 70
-	wide := visibleAlpha(render(200))  // popup uses up to annotPopupMaxWidth
+	wide := visibleAlpha(render(200))  // popup uses up to the max width
 	assert.Greater(t, wide, narrow, "wide terminal must show more comment chars before truncation")
 }
 
@@ -420,7 +420,7 @@ func TestAnnotListOverlay_HandleMouse_WheelMovesCursor(t *testing.T) {
 		mgr.annotLst.cursor = 0
 		mgr.annotLst.offset = 0
 		mgr.HandleMouse(tea.MouseMsg{Button: tea.MouseButtonWheelDown, Action: tea.MouseActionPress, Shift: true})
-		want := max(mgr.annotLst.maxVisible(mgr.annotLst.height)/2, 1)
+		want := max(mgr.annotLst.maxVisible()/2, 1)
 		assert.Equal(t, want, mgr.annotLst.cursor)
 	})
 

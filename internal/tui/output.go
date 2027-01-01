@@ -9,6 +9,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/yousysadmin/igit/internal/keymap"
+	"github.com/yousysadmin/igit/internal/textutil"
 )
 
 // outputState holds the in-session annotation output controls: the transient
@@ -105,53 +106,66 @@ func (m Model) handleSaveAsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
-// writeAnnotationsTo writes the store to path and records it as the session's
-// output path on success. Feedback goes to output.hint.
+// writeAnnotationsTo writes the store to the path the user chose. Feedback goes
+// to output.hint and names the file.
 func (m Model) writeAnnotationsTo(path string) Model {
 	if path == "" {
 		m.output.hint = "No output path configured"
 		return m
 	}
-	n := m.store.Count()
-	if _, err := m.store.WriteFile(path); err != nil {
-		log.Printf("[WARN] save annotations: %v", err)
+
+	if err := m.writeOutput(path); err != nil {
 		m.output.hint = "Save failed: " + err.Error()
 		return m
 	}
-	m.output.path = path
+
+	n := m.store.Count()
 	m.output.hint = fmt.Sprintf("Wrote %d %s to %s", n, pluralAnnotations(n), path)
+
 	return m
 }
 
-func pluralAnnotations(n int) string {
-	if n == 1 {
-		return "annotation"
+// writeOutput writes the store to path and, on success, records it as the
+// session's output path, so later flushes and the exit handoff reuse the same
+// file instead of minting a new timestamped name each time. The store itself is
+// never changed, the annotations can be written again.
+func (m *Model) writeOutput(path string) error {
+	if _, err := m.store.WriteFile(path); err != nil {
+		log.Printf("[WARN] write annotations: %v", err)
+
+		return err //nolint:wrapcheck // the store's message already names the file
 	}
-	return "annotations"
+
+	m.output.path = path
+
+	return nil
+}
+
+func pluralAnnotations(n int) string {
+	return textutil.Plural(n, "annotation", "annotations")
 }
 
 // handleFlushOutput writes the current annotations to the effective output
-// file without exiting. The store is never mutated, so annotations persist
-// in-session and can be re-flushed. Feedback is reported through output.hint.
+// file without exiting. Feedback is reported through output.hint.
 func (m Model) handleFlushOutput() (tea.Model, tea.Cmd) {
 	n := m.store.Count()
 	if n == 0 {
 		m.output.hint = "No annotations to flush"
 		return m, nil
 	}
+
 	outputPath := m.effectiveOutputPath()
 	if outputPath == "" {
 		m.output.hint = "Output flush requires -o/--output or --output-dir"
 		return m, nil
 	}
-	if _, err := m.store.WriteFile(outputPath); err != nil {
-		log.Printf("[WARN] flush annotations to output: %v", err)
+
+	if err := m.writeOutput(outputPath); err != nil {
 		m.output.hint = "Flush failed"
 		return m, nil
 	}
-	// pin the destination so later flushes and the exit handoff reuse the
-	// same file instead of minting a new timestamped name each time.
-	m.output.path = outputPath
+
 	m.output.hint = fmt.Sprintf("Wrote %d %s to output file", n, pluralAnnotations(n))
+
 	return m, nil
 }

@@ -134,13 +134,13 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		return m.handleOverlayMouse(msg)
 	}
 
-	// reload, output, compact-mode, and editor hints persist for exactly one
-	// render cycle. any mouse event that reaches this point dismisses them,
-	// mirroring handleKey.
-	m.reload.hint = ""
-	m.output.hint = ""
-	m.compact.hint = ""
-	m.editorState.hint = ""
+	if m.stage.confirmQuit || m.keys.chordPending != "" {
+		return m, nil // the hint is the prompt of a question the next key answers
+	}
+
+	// any mouse event that reaches this point dismisses the transient hints,
+	// the way a key does.
+	m.clearTransientHints()
 
 	zone := m.hitTest(msg.X, msg.Y)
 
@@ -300,7 +300,7 @@ func (m Model) handleWheelDebounce(msg wheelDebounceMsg) (tea.Model, tea.Cmd) {
 // j-landing semantics).
 func (m Model) clickTree(y int) (tea.Model, tea.Cmd) {
 	row := y - m.treeTopRow()
-	m.layout.focus = paneTree
+	m.setFocus(paneTree)
 	if !m.tree.SelectByVisibleRow(row) {
 		return m, nil
 	}

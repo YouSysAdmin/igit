@@ -436,13 +436,13 @@ func (c *CommitModel) entryDiffLines(files []patchFile) (lines []git.DiffLine, h
 		highlighted = append(highlighted, f.display)
 		seg, _, _, _ := rawToDiffLines(f.raw)
 		lines = append(lines, seg...)
-		hl := c.diff.highlighter.HighlightLines(f.path, seg)
+		hl := c.diff.highlighter.HighlightLines(f.path, displayRows(seg))
 		for j, dl := range seg {
 			if j < len(hl) {
 				highlighted = append(highlighted, hl[j])
 				continue
 			}
-			highlighted = append(highlighted, dl.Content)
+			highlighted = append(highlighted, displayContent(dl.Content))
 		}
 	}
 	return lines, highlighted

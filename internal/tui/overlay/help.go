@@ -7,7 +7,6 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/mattn/go-runewidth"
 
 	"github.com/yousysadmin/igit/internal/keymap"
 	"github.com/yousysadmin/igit/internal/tui/style"
@@ -27,14 +26,12 @@ const (
 const helpTruncTail = "…"
 
 type helpOverlay struct {
-	spec   HelpSpec
-	offset int
-	height int // last known terminal height, updated on render
-	// viewport is the body-row count of the last render. It is not always
-	// usableHeight - an overflowing body spends one row on the scroll hint -
-	// and paging must step by exactly this, or every page boundary skips the
-	// row the hint displaced.
-	viewport int
+	// the scroller's viewport is not always usableHeight: an overflowing body
+	// spends one row on the scroll hint. paging must step by exactly that many
+	// rows, or every page boundary skips the row the hint displaced.
+	scroller
+
+	spec HelpSpec
 }
 
 // sectionBlock is one laid-out help section: a header line followed by
@@ -49,8 +46,6 @@ func (h *helpOverlay) open(spec HelpSpec) {
 }
 
 func (h *helpOverlay) render(ctx RenderCtx, _ *Manager) string {
-	h.height = ctx.Height
-
 	innerWidth := max(ctx.Width-helpWidthMargin-helpPopupBorderPad, 1)
 	content := h.layout(h.buildBlocks(ctx.Resolver), innerWidth)
 
@@ -63,26 +58,18 @@ func (h *helpOverlay) render(ctx RenderCtx, _ *Manager) string {
 	if showHint {
 		viewportHeight = usable - 1
 	}
-	h.viewport = viewportHeight
-
-	if maxOffset := max(len(content)-viewportHeight, 0); h.offset > maxOffset {
-		h.offset = maxOffset
-	}
-	if h.offset < 0 {
-		h.offset = 0
-	}
+	first, last := h.window(len(content), viewportHeight)
 
 	// pad to the width of the whole body, not of the visible slice, so the box
 	// keeps one size while scrolling instead of resizing under the cursor.
 	bodyWidth := min(h.widest(content), innerWidth)
 
-	end := min(h.offset+viewportHeight, len(content))
 	visible := make([]string, 0, viewportHeight+1)
-	for _, row := range content[h.offset:end] {
-		visible = append(visible, h.padLine(row, bodyWidth))
+	for _, row := range content[first:last] {
+		visible = append(visible, style.PadRight(row, bodyWidth))
 	}
 	if showHint {
-		visible = append(visible, h.scrollHint(len(content), end, bodyWidth, ctx.Resolver))
+		visible = append(visible, h.scrollHint(len(content), last, bodyWidth, ctx.Resolver))
 	}
 
 	boxStyle := ctx.Resolver.Style(style.StyleKeyHelpBox)
@@ -102,14 +89,11 @@ func (h *helpOverlay) buildBlocks(resolver Resolver) []sectionBlock {
 
 		maxW := 0
 		for _, e := range sec.Entries {
-			if w := runewidth.StringWidth(e.Keys); w > maxW {
-				maxW = w
-			}
+			maxW = max(maxW, lipgloss.Width(e.Keys))
 		}
 		for _, e := range sec.Entries {
-			pad := max(maxW-runewidth.StringWidth(e.Keys), 0)
-			block.lines = append(block.lines, fmt.Sprintf("  %s%s%s%s  %s",
-				keyColor, e.Keys, reset, strings.Repeat(" ", pad), e.Description))
+			keys := style.PadRight(keyColor+e.Keys+reset, maxW)
+			block.lines = append(block.lines, "  "+keys+"  "+e.Description)
 		}
 		blocks = append(blocks, block)
 	}
@@ -178,7 +162,7 @@ func (h *helpOverlay) twoColumnRows(blocks []sectionBlock) []string {
 		if i < len(left) {
 			l = left[i]
 		}
-		row := l + strings.Repeat(" ", max(leftWidth-lipgloss.Width(l), 0))
+		row := style.PadRight(l, leftWidth)
 		if i < len(right) {
 			row += strings.Repeat(" ", helpColumnGap) + right[i]
 		}
@@ -190,15 +174,6 @@ func (h *helpOverlay) twoColumnRows(blocks []sectionBlock) []string {
 // usableHeight returns how many body rows fit inside the popup box.
 func (h *helpOverlay) usableHeight(termHeight int) int {
 	return max(termHeight-helpHeightMargin-helpPopupChromeLines, 1)
-}
-
-// pageSize returns the scroll step for a full page: the last rendered viewport
-// height, falling back to the usable height before the first render.
-func (h *helpOverlay) pageSize() int {
-	if h.viewport > 0 {
-		return h.viewport
-	}
-	return h.usableHeight(h.height)
 }
 
 // widest returns the visual width of the longest line.
@@ -217,22 +192,12 @@ func (h *helpOverlay) widest(lines []string) int {
 // position as well as the keys - without it a clipped section reads as missing.
 func (h *helpOverlay) scrollHint(total, end, bodyWidth int, resolver Resolver) string {
 	text := fmt.Sprintf("↑/↓ scroll · %d-%d of %d", h.offset+1, end, total)
-	pad := max((bodyWidth-runewidth.StringWidth(text))/2, 0)
+	pad := max((bodyWidth-lipgloss.Width(text))/2, 0)
 	hint := strings.Repeat(" ", pad) + string(resolver.Color(style.ColorKeyMutedFg)) + text + string(style.ResetFg)
 	if lipgloss.Width(hint) > bodyWidth {
 		return ansi.Truncate(hint, bodyWidth, helpTruncTail)
 	}
-	return h.padLine(hint, bodyWidth)
-}
-
-// padLine right-pads line with spaces up to width so the box background fills
-// the whole row. no-op when line already meets or exceeds width.
-func (h *helpOverlay) padLine(line string, width int) string {
-	w := lipgloss.Width(line)
-	if w >= width {
-		return line
-	}
-	return line + strings.Repeat(" ", width-w)
+	return style.PadRight(hint, bodyWidth)
 }
 
 // handleKey dispatches overlay keys: navigation updates offset, dismissal keys
@@ -242,66 +207,8 @@ func (h *helpOverlay) handleKey(msg tea.KeyMsg, action keymap.Action) Outcome {
 		return Outcome{Kind: OutcomeClosed}
 	}
 
-	full := h.pageSize()
-	half := max(full/2, 1)
-	switch action { //nolint:exhaustive // navigation subset, other actions fall through to rune handling
-	case keymap.ActionDown:
-		h.offset++
-		return Outcome{Kind: OutcomeNone}
-	case keymap.ActionUp:
-		h.offset = max(h.offset-1, 0)
-		return Outcome{Kind: OutcomeNone}
-	case keymap.ActionPageDown:
-		h.offset += full
-		return Outcome{Kind: OutcomeNone}
-	case keymap.ActionPageUp:
-		h.offset = max(h.offset-full, 0)
-		return Outcome{Kind: OutcomeNone}
-	case keymap.ActionHalfPageDown:
-		h.offset += half
-		return Outcome{Kind: OutcomeNone}
-	case keymap.ActionHalfPageUp:
-		h.offset = max(h.offset-half, 0)
-		return Outcome{Kind: OutcomeNone}
-	case keymap.ActionHome:
-		h.offset = 0
-		return Outcome{Kind: OutcomeNone}
-	case keymap.ActionEnd:
-		h.offset = scrollEndSentinel // clamped in render
-		return Outcome{Kind: OutcomeNone}
-	}
+	h.handleScrollKey(msg, action)
 
-	// vim-style g / G accepted without requiring a keymap binding.
-	if msg.Type == tea.KeyRunes && len(msg.Runes) == 1 {
-		switch msg.Runes[0] {
-		case 'g':
-			h.offset = 0
-		case 'G':
-			h.offset = scrollEndSentinel
-		}
-	}
-	return Outcome{Kind: OutcomeNone}
-}
-
-// handleMouse scrolls the help body in response to wheel events. plain wheel
-// moves by WheelStep rows, shift+wheel by half a page. clicks and other buttons
-// are consumed so they do not leak through to the diff/tree panes underneath.
-func (h *helpOverlay) handleMouse(msg tea.MouseMsg) Outcome {
-	if msg.Action != tea.MouseActionPress {
-		return Outcome{Kind: OutcomeNone}
-	}
-	step := WheelStep
-	if msg.Shift {
-		step = max(h.pageSize()/2, 1)
-	}
-	switch msg.Button {
-	case tea.MouseButtonWheelDown:
-		h.offset += step
-	case tea.MouseButtonWheelUp:
-		h.offset = max(h.offset-step, 0)
-	default:
-		return Outcome{Kind: OutcomeNone}
-	}
 	return Outcome{Kind: OutcomeNone}
 }
 

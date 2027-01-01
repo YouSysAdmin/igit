@@ -54,9 +54,6 @@ func (m Model) formatKeysForHelp(action keymap.Action) string {
 
 // buildHelpSpec builds an overlay.HelpSpec from the keymap's help sections,
 // converting raw key names to display names.
-// When the vim-motion preset is active, appends a synthetic "Vim motion"
-// section listing the 11 preset bindings (which have no entries in the base
-// keymap since they're only reachable through the interceptor).
 func (m Model) buildHelpSpec() overlay.HelpSpec {
 	return helpSpec(m.keymap, func(sec keymap.HelpSection) []overlay.HelpEntry {
 		pad := m.helpIconPad(sec)
@@ -131,7 +128,7 @@ func (m Model) handleEnterKey() (tea.Model, tea.Cmd) {
 	switch m.layout.focus {
 	case paneTree:
 		if m.file.name != "" {
-			m.layout.focus = paneDiff
+			m.setFocus(paneDiff)
 		}
 		return m, nil
 	case paneDiff:
@@ -212,7 +209,7 @@ func (m Model) handleMarkReviewed() (tea.Model, tea.Cmd) {
 		delete(m.reviewed.pending, file)
 		return m, nil
 	}
-	if file == m.file.name {
+	if file == m.file.name && m.file.notice == "" {
 		entry := git.FileEntry{Path: file, OldPath: m.tree.OldPath(file), Status: m.tree.FileStatus(file)}
 		fingerprint := git.FileFingerprint(entry, m.file.lines)
 		m.reviewed.cache[file] = fingerprint

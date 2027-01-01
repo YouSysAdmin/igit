@@ -2,7 +2,6 @@ package style
 
 import (
 	"fmt"
-	"io"
 	"math"
 	"strings"
 )
@@ -46,19 +45,6 @@ func ansiColor(hex string, code int) string {
 	g := hexVal(hex[2])<<4 | hexVal(hex[3])
 	b := hexVal(hex[4])<<4 | hexVal(hex[5])
 	return fmt.Sprintf("\033[%d;2;%d;%d;%dm", code, r, g, b)
-}
-
-// Write writes a Color value to w. returns the number of bytes written and any error.
-// if c is empty, writes nothing and returns (0, nil).
-func Write(w io.Writer, c Color) (int, error) {
-	if c == "" {
-		return 0, nil
-	}
-	n, err := io.WriteString(w, string(c))
-	if err != nil {
-		return n, fmt.Errorf("write color: %w", err)
-	}
-	return n, nil
 }
 
 // shiftLightness shifts a hex color's lightness toward 0.5 by the given amount.
