@@ -7,6 +7,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/yousysadmin/igit/internal/conflict"
+	"github.com/yousysadmin/igit/internal/textutil"
 	"github.com/yousysadmin/igit/internal/tui/overlay"
 )
 
@@ -34,7 +35,7 @@ func (c *CommitModel) openRegionMenu() {
 	}
 	region, found := conflict.At(regions, dl.NewNum)
 	if !found {
-		c.hint = fmt.Sprintf("no conflict on this line, %s has %s", path, pluralConflicts(len(regions)))
+		c.hint = fmt.Sprintf("no conflict on this line, %s has %d %s", path, len(regions), textutil.Plural(len(regions), "conflict", "conflicts"))
 		return
 	}
 	c.pending = pendingAction{id: "region", name: path, region: region}
@@ -54,13 +55,6 @@ func sideLabel(label string) string {
 		return ""
 	}
 	return " (" + label + ")"
-}
-
-func pluralConflicts(n int) string {
-	if n == 1 {
-		return "1 conflict"
-	}
-	return fmt.Sprintf("%d conflicts", n)
 }
 
 // handleRegionMenu rewrites the chosen block. ok is false for other menus.

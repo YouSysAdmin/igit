@@ -146,6 +146,11 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !a.activeBusy() && a.isToggleKey(msg) {
 			return a.toggleMode()
 		}
+
+		if a.mode == ModeCommit && a.commit != nil && !a.commit.inputBusy() && a.commit.keymap.Resolve(msg.String()) == keymap.ActionQuit {
+			return a.quitFromCommit()
+		}
+
 		return a.updateActive(msg)
 	case tea.MouseMsg:
 		if msg.Y < modeBarHeight {
@@ -223,6 +228,23 @@ func (a App) activeKeymap() *keymap.Keymap {
 		return a.commit.keymap
 	}
 	return a.review.keymap
+}
+
+// quitFromCommit quits from commit mode under the same conditions review mode
+// does. When review mode has something to confirm (pending stage marks), the
+// session switches there, where the question and what it is about are visible.
+func (a App) quitFromCommit() (tea.Model, tea.Cmd) {
+	next, quit := a.review.handleQuitAction(keymap.ActionQuit)
+	review, ok := next.(Model)
+	if quit != nil || !ok {
+		return a, tea.Quit
+	}
+
+	a.review = review
+	a.mode = ModeReview
+	a.reviewInited = true
+
+	return a, a.review.RefreshCmd()
 }
 
 // clickModeBar switches modes when a tab is clicked. every other mouse event
@@ -310,9 +332,18 @@ func (a App) applyPlan(plan *stageplan.Plan) (tea.Model, tea.Cmd) {
 		a.review.SetHint("stage marks cannot be applied in this session")
 		return a, nil
 	}
-	planner := a.planner
+	if !a.commit.beginOp("staging the marks") {
+		a.review.SetHint(a.commit.hint)
+
+		return a, nil
+	}
+
+	// the run reads a copy, the user can keep marking meanwhile
+	planner, marks := a.planner, plan.Clone()
+
 	return a, func() tea.Msg {
-		res, err := planner.ApplyPlan(context.Background(), plan)
+		res, err := planner.ApplyPlan(context.Background(), marks)
+
 		return planAppliedMsg{result: res, err: err}
 	}
 }
@@ -320,8 +351,16 @@ func (a App) applyPlan(plan *stageplan.Plan) (tea.Model, tea.Cmd) {
 // planApplied reports the run, drops the staged files from the plan and
 // switches to commit mode focused on the Staged section.
 func (a App) planApplied(msg planAppliedMsg) (tea.Model, tea.Cmd) {
+	a.commit.endOp()
 	if msg.err != nil {
-		a.review.SetHint("staging marked changes failed: " + msg.err.Error())
+		hint := "staging marked changes failed: " + msg.err.Error()
+		a.review.SetHint(hint)
+		if a.mode == ModeCommit {
+			a.commit.hint = hint
+
+			return a, a.commit.Refresh()
+		}
+
 		return a, nil
 	}
 	a.review.removeStagedFromPlan(msg.result)

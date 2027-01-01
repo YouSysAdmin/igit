@@ -40,10 +40,10 @@ type Committer interface {
 type Stasher interface {
 	Stashes(ctx context.Context) ([]gitops.StashEntry, error)
 	StashPush(ctx context.Context, o gitops.StashPushOpts) error
-	StashPop(ctx context.Context, index int) error
-	StashApply(ctx context.Context, index int) error
-	StashDrop(ctx context.Context, index int) error
-	StashFiles(ctx context.Context, index int) ([]git.FileEntry, error)
+	StashPop(ctx context.Context, index int, hash string) error
+	StashApply(ctx context.Context, index int, hash string) error
+	StashDrop(ctx context.Context, index int, hash string) error
+	StashFiles(ctx context.Context, hash string) ([]git.FileEntry, error)
 	StashStagedSupported(ctx context.Context) bool
 }
 
@@ -65,7 +65,6 @@ type Brancher interface {
 	Rebase(ctx context.Context, onto string, o gitops.RebaseOpts) error
 	Reset(ctx context.Context, ref string, mode gitops.ResetMode) error
 	SetUpstream(ctx context.Context, branch, remote, remoteBranch string) error
-	Remotes(ctx context.Context) ([]string, error)
 }
 
 // LogReader reads the commit history.

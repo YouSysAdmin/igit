@@ -206,8 +206,6 @@ func TestCommitModel_CommitOptsFromConfig(t *testing.T) {
 }
 
 func TestCommitModel_PromptHelpers(t *testing.T) {
-	assert.Equal(t, "a", firstLineOf("a\nb"))
-	assert.Equal(t, "a", firstLineOf("a"))
 	assert.Equal(t, "b\nc", bodyOf("a\n\nb\nc\n"))
 	assert.Empty(t, bodyOf("a"))
 	c := newTestCommit(t, newRepoMock(sampleStatus()))

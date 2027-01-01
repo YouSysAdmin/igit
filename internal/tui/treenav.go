@@ -39,29 +39,12 @@ func (m Model) handleTreeAction(action keymap.Action) (tea.Model, tea.Cmd) {
 	default: // all other actions fall through to tree navigation below
 	}
 
-	switch action {
-	case keymap.ActionDown:
-		m.tree.Move(sidepane.MotionDown)
-	case keymap.ActionUp:
-		m.tree.Move(sidepane.MotionUp)
-	case keymap.ActionPageDown:
-		m.tree.Move(sidepane.MotionPageDown, m.treePageSize())
-	case keymap.ActionHalfPageDown:
-		m.tree.Move(sidepane.MotionPageDown, max(1, m.treePageSize()/2))
-	case keymap.ActionPageUp:
-		m.tree.Move(sidepane.MotionPageUp, m.treePageSize())
-	case keymap.ActionHalfPageUp:
-		m.tree.Move(sidepane.MotionPageUp, max(1, m.treePageSize()/2))
-	case keymap.ActionHome:
-		m.tree.Move(sidepane.MotionFirst)
-	case keymap.ActionEnd:
-		m.tree.Move(sidepane.MotionLast)
-	case keymap.ActionFocusDiff, keymap.ActionScrollRight:
-		if m.file.name != "" {
-			m.layout.focus = paneDiff
-		}
-	default: // actions handled by handleKey (quit, toggle_pane, filter, etc.) - not repeated here
+	if motion, count, ok := listMotion(action, m.treePageSize()); ok {
+		m.tree.Move(motion, count)
+	} else if (action == keymap.ActionFocusDiff || action == keymap.ActionScrollRight) && m.file.name != "" {
+		m.layout.focus = paneDiff
 	}
+
 	m.pendingAnnotJump = nil    // clear pending annotation jump on manual navigation
 	m.nav.pendingHunkJump = nil // clear pending hunk jump on manual navigation
 	m.tree.EnsureVisible(m.treePageSize())

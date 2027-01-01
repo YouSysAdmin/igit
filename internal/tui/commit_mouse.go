@@ -17,9 +17,8 @@ func (c *CommitModel) handleMouse(msg tea.MouseMsg) tea.Cmd {
 			// the theme selector belongs to the embedded review model. it composes
 			// over the whole window, so the coordinates need no shift
 			next, cmd := c.diff.handleOverlayMouse(msg)
-			if m, ok := next.(Model); ok {
-				c.diff = m
-			}
+			c.setDiff(next)
+
 			return cmd
 		}
 		c.overlay.HandleMouse(msg)
@@ -36,9 +35,8 @@ func (c *CommitModel) handleMouse(msg tea.MouseMsg) tea.Cmd {
 			c.focus = focusDiff
 		}
 		next, cmd := c.diff.handleMouse(msg)
-		if m, ok := next.(Model); ok {
-			c.diff = m
-		}
+		c.setDiff(next)
+
 		return cmd
 	}
 	if msg.Action != tea.MouseActionPress {
@@ -46,38 +44,33 @@ func (c *CommitModel) handleMouse(msg tea.MouseMsg) tea.Cmd {
 	}
 	switch msg.Button { //nolint:exhaustive // other buttons are ignored in the side pane
 	case tea.MouseButtonWheelDown:
-		return c.sideMove(keymap.ActionDown)
+		return c.moveSide(keymap.ActionDown)
 	case tea.MouseButtonWheelUp:
-		return c.sideMove(keymap.ActionUp)
+		return c.moveSide(keymap.ActionUp)
 	case tea.MouseButtonLeft:
 		return c.sideClick(msg.Y)
 	}
 	return nil
 }
 
-// sideMove moves the active side list one row in the given direction.
-func (c *CommitModel) sideMove(dir keymap.Action) tea.Cmd {
-	if c.tab != tabFiles || c.hist.detail != nil {
-		return c.moveHistoryList(dir)
-	}
-	return c.moveList(dir)
-}
-
 // sideClick selects the side pane row under y: row 0 is the top border, then
 // the tab strip and its spacer, so list rows start at y == 1+sideHeaderRows and
-// are offset by the scroll position.
+// are offset by the scroll position. The bottom border and the status bar lie
+// past the visible rows and select nothing.
 func (c *CommitModel) sideClick(y int) tea.Cmd {
-	const listTop = 1 + sideHeaderRows
-	l := c.activeList()
-	row := y - listTop + l.ScrollState().Offset
-	if y < listTop || !l.SelectIndex(row) {
+	row := y - (1 + sideHeaderRows)
+	if row < 0 || row >= c.listRows() {
 		return nil
 	}
+
+	l := c.activeList()
+	if !l.SelectIndex(row + l.ScrollState().Offset) {
+		return nil
+	}
+
 	c.focus = focusSide
 	c.clearSelection()
-	l.EnsureVisible(max(1, c.sidePaneHeight()-sideHeaderRows))
-	if c.tab != tabFiles || c.hist.detail != nil {
-		return c.loadDiffForHistoryCursor()
-	}
-	return c.loadDiffForCursor()
+	l.EnsureVisible(c.listRows())
+
+	return c.loadSelected()
 }

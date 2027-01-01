@@ -88,9 +88,6 @@ import (
 //			RebaseFunc: func(ctx context.Context, onto string, o gitops.RebaseOpts) error {
 //				panic("mock out the Rebase method")
 //			},
-//			RemotesFunc: func(ctx context.Context) ([]string, error) {
-//				panic("mock out the Remotes method")
-//			},
 //			RenameBranchFunc: func(ctx context.Context, oldName string, newName string) error {
 //				panic("mock out the RenameBranch method")
 //			},
@@ -115,16 +112,16 @@ import (
 //			StagingDiffFunc: func(ctx context.Context, spec gitops.DiffSpec) (string, error) {
 //				panic("mock out the StagingDiff method")
 //			},
-//			StashApplyFunc: func(ctx context.Context, index int) error {
+//			StashApplyFunc: func(ctx context.Context, index int, hash string) error {
 //				panic("mock out the StashApply method")
 //			},
-//			StashDropFunc: func(ctx context.Context, index int) error {
+//			StashDropFunc: func(ctx context.Context, index int, hash string) error {
 //				panic("mock out the StashDrop method")
 //			},
-//			StashFilesFunc: func(ctx context.Context, index int) ([]git.FileEntry, error) {
+//			StashFilesFunc: func(ctx context.Context, hash string) ([]git.FileEntry, error) {
 //				panic("mock out the StashFiles method")
 //			},
-//			StashPopFunc: func(ctx context.Context, index int) error {
+//			StashPopFunc: func(ctx context.Context, index int, hash string) error {
 //				panic("mock out the StashPop method")
 //			},
 //			StashPushFunc: func(ctx context.Context, o gitops.StashPushOpts) error {
@@ -224,9 +221,6 @@ type RepoMock struct {
 	// RebaseFunc mocks the Rebase method.
 	RebaseFunc func(ctx context.Context, onto string, o gitops.RebaseOpts) error
 
-	// RemotesFunc mocks the Remotes method.
-	RemotesFunc func(ctx context.Context) ([]string, error)
-
 	// RenameBranchFunc mocks the RenameBranch method.
 	RenameBranchFunc func(ctx context.Context, oldName string, newName string) error
 
@@ -252,16 +246,16 @@ type RepoMock struct {
 	StagingDiffFunc func(ctx context.Context, spec gitops.DiffSpec) (string, error)
 
 	// StashApplyFunc mocks the StashApply method.
-	StashApplyFunc func(ctx context.Context, index int) error
+	StashApplyFunc func(ctx context.Context, index int, hash string) error
 
 	// StashDropFunc mocks the StashDrop method.
-	StashDropFunc func(ctx context.Context, index int) error
+	StashDropFunc func(ctx context.Context, index int, hash string) error
 
 	// StashFilesFunc mocks the StashFiles method.
-	StashFilesFunc func(ctx context.Context, index int) ([]git.FileEntry, error)
+	StashFilesFunc func(ctx context.Context, hash string) ([]git.FileEntry, error)
 
 	// StashPopFunc mocks the StashPop method.
-	StashPopFunc func(ctx context.Context, index int) error
+	StashPopFunc func(ctx context.Context, index int, hash string) error
 
 	// StashPushFunc mocks the StashPush method.
 	StashPushFunc func(ctx context.Context, o gitops.StashPushOpts) error
@@ -449,11 +443,6 @@ type RepoMock struct {
 			// O is the o argument value.
 			O gitops.RebaseOpts
 		}
-		// Remotes holds details about calls to the Remotes method.
-		Remotes []struct {
-			// Ctx is the ctx argument value.
-			Ctx context.Context
-		}
 		// RenameBranch holds details about calls to the RenameBranch method.
 		RenameBranch []struct {
 			// Ctx is the ctx argument value.
@@ -526,6 +515,8 @@ type RepoMock struct {
 			Ctx context.Context
 			// Index is the index argument value.
 			Index int
+			// Hash is the hash argument value.
+			Hash string
 		}
 		// StashDrop holds details about calls to the StashDrop method.
 		StashDrop []struct {
@@ -533,13 +524,15 @@ type RepoMock struct {
 			Ctx context.Context
 			// Index is the index argument value.
 			Index int
+			// Hash is the hash argument value.
+			Hash string
 		}
 		// StashFiles holds details about calls to the StashFiles method.
 		StashFiles []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
-			// Index is the index argument value.
-			Index int
+			// Hash is the hash argument value.
+			Hash string
 		}
 		// StashPop holds details about calls to the StashPop method.
 		StashPop []struct {
@@ -547,6 +540,8 @@ type RepoMock struct {
 			Ctx context.Context
 			// Index is the index argument value.
 			Index int
+			// Hash is the hash argument value.
+			Hash string
 		}
 		// StashPush holds details about calls to the StashPush method.
 		StashPush []struct {
@@ -619,7 +614,6 @@ type RepoMock struct {
 	lockPushCmd               sync.RWMutex
 	lockRangeDiff             sync.RWMutex
 	lockRebase                sync.RWMutex
-	lockRemotes               sync.RWMutex
 	lockRenameBranch          sync.RWMutex
 	lockReset                 sync.RWMutex
 	lockResolveConflict       sync.RWMutex
@@ -1472,38 +1466,6 @@ func (mock *RepoMock) RebaseCalls() []struct {
 	return calls
 }
 
-// Remotes calls RemotesFunc.
-func (mock *RepoMock) Remotes(ctx context.Context) ([]string, error) {
-	if mock.RemotesFunc == nil {
-		panic("RepoMock.RemotesFunc: method is nil but Repo.Remotes was just called")
-	}
-	callInfo := struct {
-		Ctx context.Context
-	}{
-		Ctx: ctx,
-	}
-	mock.lockRemotes.Lock()
-	mock.calls.Remotes = append(mock.calls.Remotes, callInfo)
-	mock.lockRemotes.Unlock()
-	return mock.RemotesFunc(ctx)
-}
-
-// RemotesCalls gets all the calls that were made to Remotes.
-// Check the length with:
-//
-//	len(mockedRepo.RemotesCalls())
-func (mock *RepoMock) RemotesCalls() []struct {
-	Ctx context.Context
-} {
-	var calls []struct {
-		Ctx context.Context
-	}
-	mock.lockRemotes.RLock()
-	calls = mock.calls.Remotes
-	mock.lockRemotes.RUnlock()
-	return calls
-}
-
 // RenameBranch calls RenameBranchFunc.
 func (mock *RepoMock) RenameBranch(ctx context.Context, oldName string, newName string) error {
 	if mock.RenameBranchFunc == nil {
@@ -1813,21 +1775,23 @@ func (mock *RepoMock) StagingDiffCalls() []struct {
 }
 
 // StashApply calls StashApplyFunc.
-func (mock *RepoMock) StashApply(ctx context.Context, index int) error {
+func (mock *RepoMock) StashApply(ctx context.Context, index int, hash string) error {
 	if mock.StashApplyFunc == nil {
 		panic("RepoMock.StashApplyFunc: method is nil but Repo.StashApply was just called")
 	}
 	callInfo := struct {
 		Ctx   context.Context
 		Index int
+		Hash  string
 	}{
 		Ctx:   ctx,
 		Index: index,
+		Hash:  hash,
 	}
 	mock.lockStashApply.Lock()
 	mock.calls.StashApply = append(mock.calls.StashApply, callInfo)
 	mock.lockStashApply.Unlock()
-	return mock.StashApplyFunc(ctx, index)
+	return mock.StashApplyFunc(ctx, index, hash)
 }
 
 // StashApplyCalls gets all the calls that were made to StashApply.
@@ -1837,10 +1801,12 @@ func (mock *RepoMock) StashApply(ctx context.Context, index int) error {
 func (mock *RepoMock) StashApplyCalls() []struct {
 	Ctx   context.Context
 	Index int
+	Hash  string
 } {
 	var calls []struct {
 		Ctx   context.Context
 		Index int
+		Hash  string
 	}
 	mock.lockStashApply.RLock()
 	calls = mock.calls.StashApply
@@ -1849,21 +1815,23 @@ func (mock *RepoMock) StashApplyCalls() []struct {
 }
 
 // StashDrop calls StashDropFunc.
-func (mock *RepoMock) StashDrop(ctx context.Context, index int) error {
+func (mock *RepoMock) StashDrop(ctx context.Context, index int, hash string) error {
 	if mock.StashDropFunc == nil {
 		panic("RepoMock.StashDropFunc: method is nil but Repo.StashDrop was just called")
 	}
 	callInfo := struct {
 		Ctx   context.Context
 		Index int
+		Hash  string
 	}{
 		Ctx:   ctx,
 		Index: index,
+		Hash:  hash,
 	}
 	mock.lockStashDrop.Lock()
 	mock.calls.StashDrop = append(mock.calls.StashDrop, callInfo)
 	mock.lockStashDrop.Unlock()
-	return mock.StashDropFunc(ctx, index)
+	return mock.StashDropFunc(ctx, index, hash)
 }
 
 // StashDropCalls gets all the calls that were made to StashDrop.
@@ -1873,10 +1841,12 @@ func (mock *RepoMock) StashDrop(ctx context.Context, index int) error {
 func (mock *RepoMock) StashDropCalls() []struct {
 	Ctx   context.Context
 	Index int
+	Hash  string
 } {
 	var calls []struct {
 		Ctx   context.Context
 		Index int
+		Hash  string
 	}
 	mock.lockStashDrop.RLock()
 	calls = mock.calls.StashDrop
@@ -1885,21 +1855,21 @@ func (mock *RepoMock) StashDropCalls() []struct {
 }
 
 // StashFiles calls StashFilesFunc.
-func (mock *RepoMock) StashFiles(ctx context.Context, index int) ([]git.FileEntry, error) {
+func (mock *RepoMock) StashFiles(ctx context.Context, hash string) ([]git.FileEntry, error) {
 	if mock.StashFilesFunc == nil {
 		panic("RepoMock.StashFilesFunc: method is nil but Repo.StashFiles was just called")
 	}
 	callInfo := struct {
-		Ctx   context.Context
-		Index int
+		Ctx  context.Context
+		Hash string
 	}{
-		Ctx:   ctx,
-		Index: index,
+		Ctx:  ctx,
+		Hash: hash,
 	}
 	mock.lockStashFiles.Lock()
 	mock.calls.StashFiles = append(mock.calls.StashFiles, callInfo)
 	mock.lockStashFiles.Unlock()
-	return mock.StashFilesFunc(ctx, index)
+	return mock.StashFilesFunc(ctx, hash)
 }
 
 // StashFilesCalls gets all the calls that were made to StashFiles.
@@ -1907,12 +1877,12 @@ func (mock *RepoMock) StashFiles(ctx context.Context, index int) ([]git.FileEntr
 //
 //	len(mockedRepo.StashFilesCalls())
 func (mock *RepoMock) StashFilesCalls() []struct {
-	Ctx   context.Context
-	Index int
+	Ctx  context.Context
+	Hash string
 } {
 	var calls []struct {
-		Ctx   context.Context
-		Index int
+		Ctx  context.Context
+		Hash string
 	}
 	mock.lockStashFiles.RLock()
 	calls = mock.calls.StashFiles
@@ -1921,21 +1891,23 @@ func (mock *RepoMock) StashFilesCalls() []struct {
 }
 
 // StashPop calls StashPopFunc.
-func (mock *RepoMock) StashPop(ctx context.Context, index int) error {
+func (mock *RepoMock) StashPop(ctx context.Context, index int, hash string) error {
 	if mock.StashPopFunc == nil {
 		panic("RepoMock.StashPopFunc: method is nil but Repo.StashPop was just called")
 	}
 	callInfo := struct {
 		Ctx   context.Context
 		Index int
+		Hash  string
 	}{
 		Ctx:   ctx,
 		Index: index,
+		Hash:  hash,
 	}
 	mock.lockStashPop.Lock()
 	mock.calls.StashPop = append(mock.calls.StashPop, callInfo)
 	mock.lockStashPop.Unlock()
-	return mock.StashPopFunc(ctx, index)
+	return mock.StashPopFunc(ctx, index, hash)
 }
 
 // StashPopCalls gets all the calls that were made to StashPop.
@@ -1945,10 +1917,12 @@ func (mock *RepoMock) StashPop(ctx context.Context, index int) error {
 func (mock *RepoMock) StashPopCalls() []struct {
 	Ctx   context.Context
 	Index int
+	Hash  string
 } {
 	var calls []struct {
 		Ctx   context.Context
 		Index int
+		Hash  string
 	}
 	mock.lockStashPop.RLock()
 	calls = mock.calls.StashPop

@@ -58,9 +58,7 @@ func (m Model) formatKeysForHelp(action keymap.Action) string {
 // section listing the 11 preset bindings (which have no entries in the base
 // keymap since they're only reachable through the interceptor).
 func (m Model) buildHelpSpec() overlay.HelpSpec {
-	sections := m.keymap.HelpSections()
-	result := make([]overlay.HelpSection, 0, len(sections))
-	for _, sec := range sections {
+	return helpSpec(m.keymap, func(sec keymap.HelpSection) []overlay.HelpEntry {
 		pad := m.helpIconPad(sec)
 		var entries []overlay.HelpEntry
 		for _, e := range sec.Entries {
@@ -69,15 +67,16 @@ func (m Model) buildHelpSpec() overlay.HelpSpec {
 				Description: m.helpDescriptionWithIcon(e, pad),
 			})
 		}
+
 		if sec.Name == "Search" {
 			entries = append(entries,
 				overlay.HelpEntry{Keys: "↑ / Ctrl+P", Description: pad + "recall previous search query (in search prompt)"},
 				overlay.HelpEntry{Keys: "↓ / Ctrl+N", Description: pad + "recall next search query / clear (in search prompt)"},
 			)
 		}
-		result = append(result, overlay.HelpSection{Title: sec.Name, Entries: entries})
-	}
-	return overlay.HelpSpec{Sections: result}
+
+		return entries
+	})
 }
 
 // helpIconPad returns the indent that keeps a section's description column straight

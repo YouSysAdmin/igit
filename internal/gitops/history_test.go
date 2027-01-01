@@ -41,11 +41,11 @@ func TestStash_e2e(t *testing.T) {
 	assert.Len(t, entries[0].Hash, 40)
 	assert.False(t, entries[0].Time.IsZero())
 
-	files, err := g.StashFiles(ctx, 1)
+	files, err := g.StashFiles(ctx, entries[1].Hash)
 	require.NoError(t, err)
 	assert.Equal(t, []git.FileEntry{{Path: "a.txt", Status: git.FileModified}, {Path: "u.txt", Status: git.FileUntracked}}, files)
 	// the review renderer reads a stash file diff through the A..B ref
-	lines, err := git.NewGit(dir).FileDiff(git.FileDiffRequest{Ref: StashDiffRef(1), Path: "a.txt", ContextLines: 3})
+	lines, err := git.NewGit(dir).FileDiff(git.FileDiffRequest{Ref: entries[1].DiffRef(), Path: "a.txt", ContextLines: 3})
 	require.NoError(t, err)
 	var added []string
 	for _, l := range lines {
@@ -55,23 +55,23 @@ func TestStash_e2e(t *testing.T) {
 	}
 	assert.Equal(t, []string{"STASHED"}, added)
 
-	require.NoError(t, g.StashApply(ctx, 0))
+	require.NoError(t, g.StashApply(ctx, 0, stashHash(t, g, 0)))
 	assert.Equal(t, " M", statusMap(t, g)["a.txt"].ShortStatus())
 	entries, _ = g.Stashes(ctx)
 	assert.Len(t, entries, 2, "apply keeps the entry")
 	require.NoError(t, g.Discard(ctx, statusMap(t, g)["a.txt"], DiscardUnstaged, false))
-	require.NoError(t, g.StashDrop(ctx, 0))
+	require.NoError(t, g.StashDrop(ctx, 0, stashHash(t, g, 0)))
 	entries, _ = g.Stashes(ctx)
 	require.Len(t, entries, 1)
 	assert.Contains(t, entries[0].Message, "wip one")
-	require.NoError(t, g.StashPop(ctx, 0))
+	require.NoError(t, g.StashPop(ctx, 0, stashHash(t, g, 0)))
 	st := statusMap(t, g)
 	assert.Equal(t, " M", st["a.txt"].ShortStatus())
 	assert.True(t, st["u.txt"].Untracked)
 	entries, _ = g.Stashes(ctx)
 	assert.Empty(t, entries)
 
-	require.Error(t, g.StashPop(ctx, 7))
+	require.Error(t, g.StashPop(ctx, 7, "missing"))
 
 	if g.StashStagedSupported(ctx) {
 		require.NoError(t, g.StageFiles(ctx, []string{"a.txt"}))
@@ -80,7 +80,7 @@ func TestStash_e2e(t *testing.T) {
 		st = statusMap(t, g)
 		assert.False(t, st["a.txt"].HasStaged(), "index change stashed")
 		assert.True(t, st["u.txt"].Untracked, "untracked file untouched by --staged")
-		require.NoError(t, g.StashPop(ctx, 0))
+		require.NoError(t, g.StashPop(ctx, 0, stashHash(t, g, 0)))
 		// pop restores the change to the worktree. commit an unrelated file, stage
 		// a.txt again, edit the other file and stash only the worktree part
 		writeRepoFile(t, dir, "b.txt", "b\n")
@@ -368,12 +368,15 @@ func TestStash_untrackedFilesAreShown(t *testing.T) {
 	writeRepoFile(t, dir, "u.txt", "untracked\n")
 	require.NoError(t, g.StashPush(t.Context(), StashPushOpts{IncludeUntracked: true}))
 
-	raw, err := g.RangeDiff(t.Context(), StashDiffRef(0), 3)
+	stashes, err := g.Stashes(t.Context())
+	require.NoError(t, err)
+	require.Len(t, stashes, 1)
+	raw, err := g.RangeDiff(t.Context(), stashes[0].DiffRef(), 3)
 	require.NoError(t, err)
 	assert.Contains(t, raw, "+++ b/u.txt")
 	assert.Contains(t, raw, "+untracked")
 
-	lines, err := git.NewGit(dir).FileDiff(git.FileDiffRequest{Ref: StashUntrackedDiffRef(StashDiffRef(0)), Path: "u.txt", ContextLines: 3})
+	lines, err := git.NewGit(dir).FileDiff(git.FileDiffRequest{Ref: StashUntrackedDiffRef(stashes[0].DiffRef()), Path: "u.txt", ContextLines: 3})
 	require.NoError(t, err)
 	require.Len(t, lines, 1)
 	assert.Equal(t, "untracked", lines[0].Content)
@@ -481,4 +484,39 @@ func TestInProgress_applyingPatches(t *testing.T) {
 	assert.Equal(t, StateApplying, op.State)
 	require.NoError(t, g.AbortOperation(t.Context(), op.State))
 	assert.False(t, g.InProgress(t.Context()).Active())
+}
+
+// stashHash returns the commit hash behind stash@{index}.
+func stashHash(t *testing.T, g *Git, index int) string {
+	t.Helper()
+	entries, err := g.Stashes(t.Context())
+	require.NoError(t, err)
+	require.Greater(t, len(entries), index)
+
+	return entries[index].Hash
+}
+
+func TestGit_StashOpsRefuseAShiftedIndex(t *testing.T) {
+	ops := map[string]func(g *Git, hash string) error{
+		"pop":   func(g *Git, hash string) error { return g.StashPop(t.Context(), 0, hash) },
+		"apply": func(g *Git, hash string) error { return g.StashApply(t.Context(), 0, hash) },
+		"drop":  func(g *Git, hash string) error { return g.StashDrop(t.Context(), 0, hash) },
+	}
+	for name, op := range ops {
+		t.Run(name, func(t *testing.T) {
+			g := setupRepo(t)
+			dir := g.WorkDir()
+			writeRepoFile(t, dir, "a.txt", "old\n")
+			require.NoError(t, g.StashPush(t.Context(), StashPushOpts{Message: "old"}))
+			old := stashHash(t, g, 0)
+			writeRepoFile(t, dir, "a.txt", "new\n")
+			require.NoError(t, g.StashPush(t.Context(), StashPushOpts{Message: "new"}))
+
+			require.ErrorContains(t, op(g, old), "no longer the selected stash")
+			entries, err := g.Stashes(t.Context())
+			require.NoError(t, err)
+			assert.Len(t, entries, 2, "neither stash is touched")
+			assert.Empty(t, statusMap(t, g), "nothing is applied")
+		})
+	}
 }

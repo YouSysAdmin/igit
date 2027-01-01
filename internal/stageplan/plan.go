@@ -88,6 +88,20 @@ type Plan struct {
 // New returns an empty plan.
 func New() *Plan { return &Plan{files: map[string]*FileMarks{}} }
 
+// Clone returns an independent copy, for a run that reads the plan while the
+// user keeps marking. Structs are copied whole, so a new field is carried along.
+func (p *Plan) Clone() *Plan {
+	out := *p
+	out.files = make(map[string]*FileMarks, len(p.files))
+	for path, marks := range p.files {
+		cp := *marks
+		cp.Ranges = slices.Clone(marks.Ranges)
+		out.files[path] = &cp
+	}
+
+	return &out
+}
+
 // Version returns a counter that changes with every mutation.
 func (p *Plan) Version() uint64 { return p.version }
 

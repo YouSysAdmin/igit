@@ -114,7 +114,7 @@ When you quit, the annotations are printed to stdout, or written to a file
 
 Nothing touches the git index until `c`. If a block's diff changed since you
 marked it, it is skipped and stays marked, and quitting with marks still
-pending asks first.
+pending asks first, from commit mode too.
 
 ### Conflicts
 
@@ -135,7 +135,9 @@ hand-written merge.
 The status bar names the unfinished operation next to the branch, and `M`
 aborts or continues it. Unstaging a file you resolved brings its conflict
 back, and `u` (unstage all) is refused until the merge is finished or aborted,
-because `git reset` would drop the merge state with no way back.
+because `git reset` would drop the merge state with no way back. `a` (stage all)
+marks every conflict resolved as it stands, so it asks first and says how many
+files that is.
 
 ## Commit mode
 
@@ -170,6 +172,12 @@ selected entry, each file under its own header and the message under the title.
 `enter` drills into the entry's file list, stash `d` drops, `S` pops or applies.
 A stash shows the untracked files it saved, a merge commit its changes against
 the first parent.
+
+Switching tabs brings a hidden side pane back. `e` also opens a file picked from
+a commit's or a stash's file list.
+
+When a commit is rejected, by a hook for example, the message typed into the
+prompt is kept and offered again the next time.
 
 ## Reviewing a pull or merge request
 

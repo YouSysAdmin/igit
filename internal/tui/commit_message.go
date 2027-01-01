@@ -1,16 +1,14 @@
 package tui
 
 import (
-	"bytes"
 	"context"
-	"io"
-	"os"
 	"os/exec"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/yousysadmin/igit/internal/gitops"
+	"github.com/yousysadmin/igit/internal/textutil"
 	"github.com/yousysadmin/igit/internal/tui/overlay"
 )
 
@@ -25,6 +23,16 @@ type commitPromptMsg struct {
 	history   []string
 	last      string
 	err       error
+}
+
+// commitDraft is a message typed in the prompt whose commit has not gone
+// through. A rejected commit (a failing hook, say) leaves it here and the next
+// prompt starts from it. amend tells which of the two prompts it belongs to. An
+// amend message describes one commit, so it is only offered while head is HEAD.
+type commitDraft struct {
+	amend bool
+	head  string
+	text  string
 }
 
 // prepareCommitPrompt gathers prompt data off the UI goroutine. the prompt
@@ -71,16 +79,19 @@ func (c *CommitModel) handleCommitPrompt(msg commitPromptMsg) tea.Cmd {
 	if msg.amend {
 		spec.ID = "amend-edit"
 		spec.Title = "amend: new message"
-		spec.Initial = firstLineOf(msg.last)
-		c.pending = pendingAction{id: "amend-edit", seed: msg.last}
+		last := msg.last
+		if c.draft.amend && c.draft.head == c.status.Head.OID {
+			last = c.draft.text
+		}
+
+		spec.Initial = textutil.FirstLine(last)
+		c.pending = pendingAction{id: "amend-edit", seed: last}
+	} else if !c.draft.amend {
+		spec.Initial = textutil.FirstLine(c.draft.text)
 	}
+
 	c.overlay.OpenPrompt(spec)
 	return nil
-}
-
-func firstLineOf(s string) string {
-	head, _, _ := strings.Cut(s, "\n")
-	return head
 }
 
 // commitOpts returns the configured commit options, with amend when asked.
@@ -137,14 +148,12 @@ func (c *CommitModel) handlePromptEditor(id, value string) tea.Cmd {
 // while it runs and a GPG passphrase prompt can reach the user. An empty msg
 // with NoEdit keeps HEAD's message without opening an editor.
 func (c *CommitModel) commitWith(msg string, opts gitops.CommitOpts) tea.Cmd {
-	name := "commit"
-	if opts.Amend {
-		name = "amend"
-	}
+	name := commitOpName(opts)
 	var cmd *exec.Cmd
 	var cleanup func()
 	var err error
 	if msg != "" {
+		c.draft = commitDraft{amend: opts.Amend, head: c.status.Head.OID, text: msg}
 		cmd, cleanup, err = c.repo.CommitFileCmd(opts, msg)
 	} else {
 		cmd, cleanup, err = c.repo.CommitEditorCmd(opts, "")
@@ -153,7 +162,16 @@ func (c *CommitModel) commitWith(msg string, opts gitops.CommitOpts) tea.Cmd {
 		c.hint = name + ": " + err.Error()
 		return nil
 	}
-	return c.runProcess(name, cmd, cleanup)
+	return c.runInteractive(interactive{name: name, cmd: cmd, capture: captureStderr, cleanup: cleanup})
+}
+
+// commitOpName names a commit for the status bar and the error popup.
+func commitOpName(opts gitops.CommitOpts) string {
+	if opts.Amend {
+		return opAmend
+	}
+
+	return opCommit
 }
 
 // commitInEditor opens an interactive git commit whose message editor is
@@ -163,40 +181,19 @@ func (c *CommitModel) commitInEditor(seed string) tea.Cmd {
 }
 
 func (c *CommitModel) commitInEditorWith(opts gitops.CommitOpts, seed string) tea.Cmd {
+	if seed != "" {
+		c.draft = commitDraft{amend: opts.Amend, head: c.status.Head.OID, text: seed}
+	}
+
+	name := commitOpName(opts)
 	cmd, cleanup, err := c.repo.CommitEditorCmd(opts, seed)
 	if err != nil {
-		c.hint = "commit: " + err.Error()
-		return nil
-	}
-	name := "commit"
-	if opts.Amend {
-		name = "amend"
-	}
-	return c.runProcess(name, cmd, cleanup)
-}
+		c.hint = name + ": " + err.Error()
 
-// runProcess hands an interactive git command to the process runner and
-// cleans up after it exits. stderr is mirrored into a buffer so a hook's
-// output can be shown once the alternate screen is back. stdout stays on the
-// terminal untouched because the editor needs a tty there.
-func (c *CommitModel) runProcess(name string, cmd *exec.Cmd, cleanup func()) tea.Cmd {
-	if !c.beginOp(name) {
-		if cleanup != nil {
-			cleanup()
-		}
 		return nil
 	}
-	var buf bytes.Buffer
-	if cmd.Stderr == nil {
-		cmd.Stderr = io.MultiWriter(os.Stderr, &buf)
-	}
-	restore := c.mouseTracking
-	return c.run(cmd, func(runErr error) tea.Msg {
-		if cleanup != nil {
-			cleanup()
-		}
-		return commitProcessDoneMsg{name: name, err: runErr, output: buf.String(), restoreMouse: restore}
-	})
+
+	return c.runInteractive(interactive{name: name, cmd: cmd, capture: captureStderr, cleanup: cleanup})
 }
 
 // openAmendMenu offers the two amend flavors.

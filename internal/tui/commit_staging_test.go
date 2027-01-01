@@ -30,7 +30,7 @@ func TestCommitModel_AnnotationsOnlyOnWorktreeSide(t *testing.T) {
 	assert.False(t, c.diff.hasAnnotation(c.diff.paneLines()[3]))
 
 	// a historical diff (log / stash) hides them too. clearing resets
-	c.handleRefDiff(commitRefDiffMsg{seq: c.hist.diffSeq, path: "a.go", lines: c.diff.paneLines()})
+	c.handleRefDiff(commitRefDiffMsg{seq: c.paneSeq, path: "a.go", lines: c.diff.paneLines()})
 	assert.True(t, c.diff.host.annotationsHidden)
 	c.clearDiff()
 	assert.False(t, c.diff.host.annotationsHidden)

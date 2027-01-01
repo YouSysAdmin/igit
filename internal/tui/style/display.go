@@ -1,12 +1,11 @@
 package style
 
 import (
-	"slices"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/charmbracelet/lipgloss"
-	"github.com/mattn/go-runewidth"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // SanitizeFilenameForDisplay strips characters that would break or spoof
@@ -43,19 +42,13 @@ func TruncateLeftToWidth(s string, budget int) string {
 	if budget <= 0 {
 		return ""
 	}
-	if budget == 1 {
-		return "…"
-	}
-	tailBudget := budget - 1 // 1 cell for the leading "..."
-	runes := []rune(s)
-	width, cutIdx := 0, len(runes)
-	for i, r := range slices.Backward(runes) {
-		runeWidth := runewidth.RuneWidth(r)
-		if width+runeWidth > tailBudget {
-			break
+
+	// A wide character cut in half leaves one cell more than asked for, so the
+	// cut moves on until the rest fits next to the ellipsis.
+	for cut := ansi.StringWidth(s) - budget + 1; ; cut++ {
+		tail := ansi.TruncateLeft(s, cut, "")
+		if ansi.StringWidth(tail) < budget {
+			return "…" + tail
 		}
-		width += runeWidth
-		cutIdx = i
 	}
-	return "…" + string(runes[cutIdx:])
 }

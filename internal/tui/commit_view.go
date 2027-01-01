@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/yousysadmin/igit/internal/keymap"
+	"github.com/yousysadmin/igit/internal/textutil"
 	"github.com/yousysadmin/igit/internal/tui/overlay"
 	"github.com/yousysadmin/igit/internal/tui/sidepane"
 	"github.com/yousysadmin/igit/internal/tui/style"
@@ -25,9 +26,7 @@ func (c *CommitModel) resize(width, height int) {
 	// the diff model owns the borders of its (only) pane, so it is told a window
 	// exactly as wide as the right column
 	next, _ := c.diff.handleResize(tea.WindowSizeMsg{Width: max(10, width-c.sideWidth()), Height: max(3, diffHeight)})
-	if m, ok := next.(Model); ok {
-		c.diff = m
-	}
+	c.setDiff(next)
 }
 
 // sideWidth is the side pane width including its borders. 0 while hidden.
@@ -70,6 +69,19 @@ func (c *CommitModel) sidePaneHeight() int {
 	return max(1, h)
 }
 
+// listRows is the number of rows the side pane's list shows at once.
+func (c *CommitModel) listRows() int { return max(1, c.sidePaneHeight()-sideHeaderRows) }
+
+// leaveDiffPane gives the focus back to the side list after the pane's content
+// went away. With the side pane hidden the focus stays: nothing may act on a
+// list the user cannot see.
+func (c *CommitModel) leaveDiffPane() {
+	c.clearSelection()
+	if !c.sideHidden {
+		c.focus = focusSide
+	}
+}
+
 // View renders the side pane, the diff pane, the status bar and any overlay.
 func (c *CommitModel) View() string {
 	if !c.ready {
@@ -102,7 +114,7 @@ func (c *CommitModel) sidePane() string {
 	inner := max(sideW-2, 1) // the border takes one column on each side
 	header := c.tabsHeader(sideW)
 	listContent := c.activeList().Render(sidepane.ListRender{
-		Width: inner, Height: max(1, ph-sideHeaderRows), Focused: c.focus == focusSide,
+		Width: inner, Height: c.listRows(), Focused: c.focus == focusSide,
 		Empty: c.emptyListText(), Resolver: res,
 	})
 	sideContent := c.diff.padContentBg(lipgloss.JoinVertical(lipgloss.Left, header, "", listContent), inner, res.Color(style.ColorKeyTreePaneBg))
@@ -148,6 +160,8 @@ func (c *CommitModel) tabStrip(pad string) string {
 
 func (c *CommitModel) emptyListText() string {
 	switch {
+	case c.hist.detail != nil && c.hist.fileRef != c.hist.detail.ref:
+		return "  loading files..."
 	case c.hist.detail != nil:
 		return "  no files"
 	case c.tab == tabBranches:
@@ -304,8 +318,8 @@ func (c *CommitModel) headSummary() string {
 		b.WriteString("…")
 	case h.Detached:
 		b.WriteString("HEAD detached")
-		if len(h.OID) >= 7 {
-			b.WriteString(" at " + h.OID[:7])
+		if h.OID != "" {
+			b.WriteString(" at " + textutil.ShortSHA(h.OID))
 		}
 	case h.Unborn:
 		b.WriteString(h.Name + " (no commits)")

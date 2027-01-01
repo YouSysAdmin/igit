@@ -101,22 +101,37 @@ type CommitModel struct {
 	hint          string        // transient status-bar message, cleared on next key press
 	busy          string        // name of the write operation or interactive process in flight
 	pending       pendingAction // action awaiting a confirmation popup
+	draft         commitDraft   // message of a commit that has not gone through yet
 	styleGen      uint64        // review style generation last applied via setStyle
 	diffStyleGen  uint64        // diff pane style generation last reported to App (theme picked in commit mode)
+
+	// paneSeq is the generation of the diff pane. Every request for its content
+	// and every change of what it should show takes a new one, so a load that
+	// finishes late never lands on another file, entry or tab.
+	paneSeq uint64
+
+	// paneView names what the pane shows, "" for nothing. Installing the same
+	// view again is a refresh and keeps the cursor.
+	paneView string
+
+	// entryFiles are the sections of the commit or stash diff the pane shows,
+	// nil for any other diff. They are highlighted again after a theme change.
+	entryFiles []patchFile
 
 	focusStagedOnLoad bool // put the cursor on the first Staged row when the next status lands
 }
 
 // pendingAction remembers what a confirmation popup will trigger.
 type pendingAction struct {
-	id      string
-	file    gitops.StatusEntry
-	scope   gitops.DiscardScope
-	indices []int  // patch line indices for a line discard
-	seed    string // previous commit message for an amend prompt
-	name    string // branch name or stash ref the action targets
-	index   int    // stash index the action targets
-	region  conflict.Region
+	id     string
+	file   gitops.StatusEntry
+	scope  gitops.DiscardScope
+	lines  gitops.LineRequest // the lines to discard, pinned to the diff they were selected in
+	seed   string             // previous commit message for an amend prompt
+	name   string             // branch name or stash ref the action targets
+	index  int                // stash index the action targets
+	hash   string             // commit of the targeted stash, its index shifts
+	region conflict.Region
 }
 
 // NewCommitModel validates the configuration and builds the model, including
@@ -210,8 +225,13 @@ func (c *CommitModel) Init() tea.Cmd { return c.Refresh() }
 
 // Refresh re-reads the working tree status and the active history tab. the
 // current diff reloads once the data arrives.
+//
+// A refresh follows every write and every manual reload, so whatever the
+// hidden history tabs hold may be out of date: they reload on the next visit.
 func (c *CommitModel) Refresh() tea.Cmd {
 	c.statusSeq++
+	c.hist.loaded = [tabCount]bool{}
+
 	return tea.Batch(c.loadStatus(c.statusSeq), c.refreshTab())
 }
 
@@ -227,9 +247,8 @@ func (c *CommitModel) Update(msg tea.Msg) tea.Cmd {
 		return c.handleMouse(msg)
 	case wheelDebounceMsg:
 		next, cmd := c.diff.handleWheelDebounce(msg)
-		if m, ok := next.(Model); ok {
-			c.diff = m
-		}
+		c.setDiff(next)
+
 		return cmd
 	case commitStatusMsg:
 		return c.handleStatusLoaded(msg)
@@ -253,8 +272,6 @@ func (c *CommitModel) Update(msg tea.Msg) tea.Cmd {
 		return c.handleRefDiff(msg)
 	case commitEntryDiffMsg:
 		return c.handleEntryDiff(msg)
-	case syncDoneMsg:
-		return c.handleSyncDone(msg)
 	}
 	return nil
 }
@@ -277,6 +294,35 @@ func (c *CommitModel) setStyle(gen uint64, res styleResolver, ren styleRenderer,
 		c.diff.highlighter = hl
 	}
 	c.diff.refreshDiff()
+	c.restyle()
+}
+
+// setDiff stores the diff pane an update returned, and repaints what depends on
+// the theme when the update changed it.
+func (c *CommitModel) setDiff(next tea.Model) {
+	m, ok := next.(Model)
+	if !ok {
+		return
+	}
+
+	restyled := m.styleGen != c.diff.styleGen
+	c.diff = m
+	if restyled {
+		c.restyle()
+	}
+}
+
+// restyle redraws what was rendered in the previous theme: the status marks of
+// the lists, and a commit or stash diff. The pane highlights its rows by one
+// file name, while such a diff holds many files.
+func (c *CommitModel) restyle() {
+	c.rebuildRows()
+	c.hist.files.SetRows(c.detailRows(c.hist.fileData))
+
+	if len(c.entryFiles) > 0 {
+		_, highlighted := c.entryDiffLines(c.entryFiles)
+		c.setEntryHighlight(highlighted)
+	}
 }
 
 // styleChanged reports whether the diff pane picked a new theme (the theme
@@ -292,16 +338,26 @@ func (c *CommitModel) styleChanged() bool {
 
 // buildHelpSpec converts the commit keymap's help sections into the overlay spec.
 func (c *CommitModel) buildHelpSpec() overlay.HelpSpec {
-	kmSections := c.keymap.HelpSections()
-	sections := make([]overlay.HelpSection, 0, len(kmSections))
-	for _, sec := range kmSections {
+	return helpSpec(c.keymap, func(sec keymap.HelpSection) []overlay.HelpEntry {
 		entries := make([]overlay.HelpEntry, 0, len(sec.Entries))
 		for _, e := range sec.Entries {
 			entries = append(entries, overlay.HelpEntry{Keys: e.Keys, Description: e.Description})
 		}
-		sections = append(sections, overlay.HelpSection{Title: sec.Name, Entries: entries})
+
+		return entries
+	})
+}
+
+// helpSpec builds the help popup of a keymap. entries renders the rows of one
+// section, which is where the modes differ.
+func helpSpec(km *keymap.Keymap, entries func(keymap.HelpSection) []overlay.HelpEntry) overlay.HelpSpec {
+	sections := km.HelpSections()
+	out := make([]overlay.HelpSection, 0, len(sections))
+	for _, sec := range sections {
+		out = append(out, overlay.HelpSection{Title: sec.Name, Entries: entries(sec)})
 	}
-	return overlay.HelpSpec{Sections: sections}
+
+	return overlay.HelpSpec{Sections: out}
 }
 
 // depMissing reports whether an interface-typed dependency is absent: either a

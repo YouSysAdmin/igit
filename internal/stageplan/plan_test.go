@@ -110,3 +110,21 @@ func TestHashLines_ignoresCarriageReturn(t *testing.T) {
 	assert.Equal(t, HashLines(line("a")), HashLines(line("a\r")))
 	assert.NotEqual(t, HashLines(line("a")), HashLines(line("a\rb")))
 }
+
+func TestPlan_CloneIsIndependent(t *testing.T) {
+	p := New()
+	r := NewRange(block())
+	p.ToggleRange("a.go", r)
+	p.ToggleFile("b.go")
+
+	c := p.Clone()
+	assert.Equal(t, p, c)
+
+	p.ToggleRange("a.go", r)
+	p.Remove("b.go")
+	p.ToggleFile("c.go")
+	assert.Equal(t, []string{"a.go", "b.go"}, c.Files())
+	marks, ok := c.Marks("a.go")
+	require.True(t, ok)
+	assert.Equal(t, []Range{r}, marks.Ranges)
+}

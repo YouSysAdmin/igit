@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/yousysadmin/igit/internal/tui/style"
 )
@@ -50,6 +51,40 @@ func (l *List) SetRows(rows []ListRow) {
 		return
 	}
 	l.cursor = l.nearestItem(min(l.cursor, len(rows)-1))
+}
+
+// SetRowsInSection replaces the rows like SetRows, but when the cursor's row is
+// gone it prefers a neighbor from the same section: the next row that is still
+// there, then the previous one. An item that moves to another section this way
+// hands the cursor to its old neighbor instead of whatever took its index.
+func (l *List) SetRowsInSection(rows []ListRow) {
+	neighbors := l.sectionNeighbors()
+	l.SetRows(rows)
+	for _, key := range neighbors {
+		if l.SelectByKey(key) {
+			return
+		}
+	}
+}
+
+// sectionNeighbors returns the cursor row's key followed by the keys of the
+// other rows of its section, the following rows first and nearest first.
+func (l *List) sectionNeighbors() []string {
+	cur, ok := l.Cursor()
+	if !ok {
+		return nil
+	}
+
+	keys := []string{cur.Key}
+	for i := l.cursor + 1; i < len(l.rows) && !l.rows[i].Section; i++ {
+		keys = append(keys, l.rows[i].Key)
+	}
+
+	for i := l.cursor - 1; i >= 0 && !l.rows[i].Section; i-- {
+		keys = append(keys, l.rows[i].Key)
+	}
+
+	return keys
 }
 
 // Len returns the number of rows including section headers.
@@ -224,27 +259,13 @@ func fitRow(prefix, text string, width int, tailCut bool) string {
 	return prefix + text
 }
 
-// TruncateRight cuts text to width cells, appending an ellipsis when cut.
+// TruncateRight cuts text to width cells, appending an ellipsis when cut. Width
+// is measured per grapheme, so an emoji with a variation selector is never
+// undercounted.
 func TruncateRight(text string, width int) string {
 	if width <= 0 {
 		return ""
 	}
-	if lipgloss.Width(text) <= width {
-		return text
-	}
-	if width == 1 {
-		return "…"
-	}
-	runes := []rune(text)
-	out := make([]rune, 0, len(runes))
-	w := 0
-	for _, r := range runes {
-		rw := lipgloss.Width(string(r))
-		if w+rw > width-1 {
-			break
-		}
-		out = append(out, r)
-		w += rw
-	}
-	return string(out) + "…"
+
+	return ansi.Truncate(text, width, "…")
 }

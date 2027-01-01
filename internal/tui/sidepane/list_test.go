@@ -181,3 +181,42 @@ func TestList_AccentRowStandsOut(t *testing.T) {
 	assert.Contains(t, lines[1], normal, "the row the cursor left goes back to normal")
 	assert.NotContains(t, lines[1], accent)
 }
+
+func TestTruncateRight_CountsEmojiWidth(t *testing.T) {
+	text := strings.Repeat("\u267b\ufe0f ", 11)
+	assert.LessOrEqual(t, lipgloss.Width(TruncateRight(text, 20)), 20)
+	assert.LessOrEqual(t, lipgloss.Width(style.TruncateLeftToWidth(text, 20)), 20)
+	assert.LessOrEqual(t, lipgloss.Width(truncateDirName(text, 20)), 20)
+}
+
+func TestList_SetRowsInSectionPrefersANeighbor(t *testing.T) {
+	rows := func(staged, unstaged string) []ListRow {
+		out := []ListRow{{Text: "Staged", Section: true}}
+		for _, k := range staged {
+			out = append(out, ListRow{Key: "s:" + string(k)})
+		}
+		out = append(out, ListRow{Text: "Unstaged", Section: true})
+		for _, k := range unstaged {
+			out = append(out, ListRow{Key: "u:" + string(k)})
+		}
+
+		return out
+	}
+	tests := []struct{ name, cursor, staged, unstaged, want string }{
+		{"still there", "u:b", "", "abc", "u:b"},
+		{"next one", "u:b", "b", "ac", "u:c"},
+		{"previous one", "u:c", "c", "ab", "u:b"},
+		{"section gone", "u:a", "abc", "", "s:b"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l := NewList()
+			l.SetRows(rows("", "abc"))
+			require.True(t, l.SelectByKey(tt.cursor))
+			l.SetRowsInSection(rows(tt.staged, tt.unstaged))
+			row, ok := l.Cursor()
+			require.True(t, ok)
+			assert.Equal(t, tt.want, row.Key)
+		})
+	}
+}

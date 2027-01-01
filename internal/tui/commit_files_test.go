@@ -127,8 +127,12 @@ func TestCommitModel_UnstageAllRefusedDuringAMerge(t *testing.T) {
 	assert.Contains(t, hint, "would destroy the merging state")
 	assert.Contains(t, hint, "abort with M", "the way out is named")
 
-	// staging all is still allowed, marking every file resolved is legitimate
-	runCmd(t, c, c.Update(keyRunes("a")))
+	// staging all is still allowed, marking every file resolved is legitimate,
+	// but it says how many conflicts it settles first
+	press(t, c, "a")
+	assert.Empty(t, repo.StageAllCalls())
+	assert.Contains(t, c.View(), "1 conflicted file will be marked")
+	press(t, c, "y")
 	assert.Len(t, repo.StageAllCalls(), 1)
 }
 

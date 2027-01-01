@@ -177,7 +177,7 @@ func (c *CommitModel) conflictedPath(path string) bool {
 }
 
 // applySelectedLines stages the selection (unstaged view) or unstages it
-// (staged view) and remembers the cursor row for after the reload.
+// (staged view).
 func (c *CommitModel) applySelectedLines() tea.Cmd {
 	if !c.lineOpAvailable() {
 		return nil
@@ -194,12 +194,26 @@ func (c *CommitModel) applySelectedLines() tea.Cmd {
 		name = "unstage lines"
 	}
 	req := gitops.LineRequest{Raw: c.staging.raw, Path: c.staging.spec.Path, Indices: indices, Op: op}
-	c.staging.restoreRow = c.diff.paneCursor()
-	c.staging.mode = selectLine
-	return c.runOp(name, func(ctx context.Context) error { return c.repo.ApplyLines(ctx, req) })
+
+	return c.applyLines(name, req)
 }
 
-// confirmDiscardLines asks before reverting the selected worktree lines.
+// applyLines runs a line operation and remembers the cursor row for the reload.
+// A request refused because another operation runs leaves the selection alone.
+func (c *CommitModel) applyLines(name string, req gitops.LineRequest) tea.Cmd {
+	cmd := c.runOp(name, func(ctx context.Context) error { return c.repo.ApplyLines(ctx, req) })
+	if cmd != nil {
+		c.staging.restoreRow = c.diff.paneCursor()
+		c.staging.mode = selectLine
+	}
+
+	return cmd
+}
+
+// confirmDiscardLines asks before reverting the selected worktree lines. The
+// request is built here, with the diff the user is looking at: a refresh may
+// replace it while the popup is open, and the same indices in another diff are
+// other lines.
 func (c *CommitModel) confirmDiscardLines() {
 	if !c.lineOpAvailable() {
 		return
@@ -214,29 +228,13 @@ func (c *CommitModel) confirmDiscardLines() {
 		return
 	}
 	first, last := c.selectedRows()
-	c.pending = pendingAction{id: "discard-lines", indices: indices}
+	c.pending = pendingAction{
+		id:    "discard-lines",
+		lines: gitops.LineRequest{Raw: c.staging.raw, Path: c.staging.spec.Path, Indices: indices, Op: gitops.DiscardLines},
+	}
 	body := fmt.Sprintf("Discard the selected change in %s? This rewrites the working tree file.", c.staging.spec.Path)
 	if last > first {
 		body = fmt.Sprintf("Discard %d selected lines in %s? This rewrites the working tree file.", last-first+1, c.staging.spec.Path)
 	}
 	c.overlay.OpenConfirm(overlay.ConfirmSpec{ID: "discard-lines", Title: "discard lines", Body: body, Danger: true})
-}
-
-// discardSelectedLines runs the confirmed line discard.
-func (c *CommitModel) discardSelectedLines(indices []int) tea.Cmd {
-	req := gitops.LineRequest{Raw: c.staging.raw, Path: c.staging.spec.Path, Indices: indices, Op: gitops.DiscardLines}
-	c.staging.restoreRow = c.diff.paneCursor()
-	c.staging.mode = selectLine
-	return c.runOp("discard lines", func(ctx context.Context) error { return c.repo.ApplyLines(ctx, req) })
-}
-
-// restoreCursorRow puts the cursor back near where a line operation happened
-// once the diff has reloaded. -1 means nothing to restore.
-func (c *CommitModel) restoreCursorRow() {
-	row := c.staging.restoreRow
-	c.staging.restoreRow = -1
-	if row < 0 || c.diff.paneRowCount() == 0 {
-		return
-	}
-	c.diff.setPaneCursor(row)
 }

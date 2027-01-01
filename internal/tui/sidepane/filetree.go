@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
-	"github.com/mattn/go-runewidth"
 
 	"github.com/yousysadmin/igit/internal/git"
 	"github.com/yousysadmin/igit/internal/tui/style"
@@ -48,31 +47,30 @@ type renderCtx struct {
 func NewFileTree(entries []git.FileEntry) *FileTree {
 	paths := git.FileEntryPaths(entries)
 	ft := &FileTree{
-		allFiles:     paths,
-		reviewed:     make(map[string]string),
-		fileStatuses: make(map[string]git.ChangeStatus),
-		oldPaths:     make(map[string]string),
+		allFiles: paths,
+		reviewed: make(map[string]string),
 	}
+	ft.setMetadata(entries)
 	ft.entries = ft.buildEntries(paths)
+	ft.moveToFirst()
 
-	// store file statuses and rename origins from entries
+	return ft
+}
+
+// setMetadata replaces the per-file statuses and rename origins with the ones
+// entries carry.
+func (ft *FileTree) setMetadata(entries []git.FileEntry) {
+	ft.fileStatuses = make(map[string]git.ChangeStatus, len(entries))
+	ft.oldPaths = make(map[string]string)
 	for _, e := range entries {
 		if e.Status != "" {
 			ft.fileStatuses[e.Path] = e.Status
 		}
+
 		if e.OldPath != "" {
 			ft.oldPaths[e.Path] = e.OldPath
 		}
 	}
-
-	// position cursor on first file entry
-	for i, e := range ft.entries {
-		if !e.isDir {
-			ft.cursor = i
-			break
-		}
-	}
-	return ft
 }
 
 // SelectedFile returns the full path of the currently selected file,
@@ -251,20 +249,7 @@ func (ft *FileTree) Rebuild(entries []git.FileEntry) {
 
 	paths := git.FileEntryPaths(entries)
 	ft.allFiles = paths
-
-	// build new file status and rename-origin maps from entries
-	newStatuses := make(map[string]git.ChangeStatus, len(entries))
-	newOldPaths := make(map[string]string)
-	for _, e := range entries {
-		if e.Status != "" {
-			newStatuses[e.Path] = e.Status
-		}
-		if e.OldPath != "" {
-			newOldPaths[e.Path] = e.OldPath
-		}
-	}
-	ft.fileStatuses = newStatuses
-	ft.oldPaths = newOldPaths
+	ft.setMetadata(entries)
 
 	// prune reviewed map: drop keys no longer in entries
 	fileSet := make(map[string]struct{}, len(paths))
@@ -300,14 +285,7 @@ func (ft *FileTree) ToggleFilter(annotatedFiles map[string]bool) {
 		ft.entries = ft.buildEntries(ft.allFiles)
 	}
 
-	// position cursor on first file
-	ft.cursor = 0
-	for i, e := range ft.entries {
-		if !e.isDir {
-			ft.cursor = i
-			return
-		}
-	}
+	ft.moveToFirst()
 }
 
 // ToggleUnreviewedFilter switches between showing all files and only files
@@ -360,20 +338,8 @@ func (ft *FileTree) RefreshFilter(annotatedFiles map[string]bool) {
 	}
 
 	// try to keep cursor on same file, otherwise position on first file
-	ft.cursor = 0
-	if prevFile != "" {
-		for i, e := range ft.entries {
-			if e.path == prevFile {
-				ft.cursor = i
-				return
-			}
-		}
-	}
-	for i, e := range ft.entries {
-		if !e.isDir {
-			ft.cursor = i
-			return
-		}
+	if prevFile == "" || !ft.SelectByPath(prevFile) {
+		ft.moveToFirst()
 	}
 }
 
@@ -443,7 +409,7 @@ func (ft *FileTree) Render(r FileTreeRender) string {
 		var line string
 
 		if e.isDir {
-			line = r.Resolver.Style(style.StyleKeyDirEntry).Render(" " + ft.truncateDirName(e.name, r.Width-3))
+			line = r.Resolver.Style(style.StyleKeyDirEntry).Render(" " + truncateDirName(e.name, r.Width-3))
 		} else {
 			line = ft.renderFileEntry(e, idx, r.Width, rc)
 		}
@@ -475,12 +441,7 @@ func (ft *FileTree) selectAfterRebuild(previous, preferred string, visibleRow in
 		return
 	}
 	ft.offset = 0
-	for i, e := range ft.entries {
-		if !e.isDir {
-			ft.cursor = i
-			return
-		}
-	}
+	ft.moveToFirst()
 }
 
 // nextUnreviewedAfterCursor follows the rendered tree order, which can differ
@@ -585,19 +546,8 @@ func (ft *FileTree) renderFileEntry(e treeEntry, idx, width int, rc renderCtx) s
 	// truncate from the left of the filename when it exceeds pane width
 	if lipgloss.Width(name) > maxWidth && maxWidth > 4 {
 		budget := maxWidth - lipgloss.Width(prefix) - lipgloss.Width(marker) - 1 // 1 for "..."
-		if budget > 0 && runewidth.StringWidth(e.name) > budget {
-			runes := []rune(e.name)
-			w := 0
-			start := len(runes)
-			for i, r := range slices.Backward(runes) {
-				rw := runewidth.RuneWidth(r)
-				if w+rw > budget {
-					break
-				}
-				w += rw
-				start = i
-			}
-			name = prefix + "…" + string(runes[start:]) + marker
+		if budget > 0 && lipgloss.Width(e.name) > budget {
+			name = prefix + style.TruncateLeftToWidth(e.name, budget+1) + marker
 		}
 	}
 
@@ -639,24 +589,14 @@ func (ft *FileTree) fileIndices() []int {
 	return indices
 }
 
-// truncateDirName trims a directory name from the left to fit maxWidth display cells,
-// prepending an ellipsis when truncated.
-func (ft *FileTree) truncateDirName(name string, maxWidth int) string {
-	if maxWidth <= 0 || runewidth.StringWidth(name) <= maxWidth {
+// truncateDirName trims a directory name from the left to fit maxWidth cells. A
+// pane too narrow to show anything keeps the whole name.
+func truncateDirName(name string, maxWidth int) string {
+	if maxWidth <= 0 {
 		return name
 	}
-	runes := []rune(name)
-	w := 0
-	start := len(runes)
-	for i, r := range slices.Backward(runes) {
-		rw := runewidth.RuneWidth(r)
-		if w+rw > maxWidth-1 { // reserve 1 cell for "..."
-			break
-		}
-		w += rw
-		start = i
-	}
-	return "…" + string(runes[start:])
+
+	return style.TruncateLeftToWidth(name, maxWidth)
 }
 
 // moveDown moves cursor to the next file entry (skips directories).
@@ -707,8 +647,10 @@ func (ft *FileTree) pageUp(n int) {
 	}
 }
 
-// moveToFirst moves cursor to the first file entry.
+// moveToFirst moves cursor to the first file entry, or to the top when there
+// is none.
 func (ft *FileTree) moveToFirst() {
+	ft.cursor = 0
 	for i, e := range ft.entries {
 		if !e.isDir {
 			ft.cursor = i

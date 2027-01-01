@@ -826,7 +826,6 @@ func TestFileTree_RenderFileEntryRestoresNormalForegroundAfterColoredPrefix(t *t
 }
 
 func TestFileTree_TruncateDirName(t *testing.T) {
-	ft := &FileTree{}
 	tests := []struct {
 		name, input, expected string
 		maxWidth              int
@@ -841,7 +840,7 @@ func TestFileTree_TruncateDirName(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.expected, ft.truncateDirName(tt.input, tt.maxWidth))
+			assert.Equal(t, tt.expected, truncateDirName(tt.input, tt.maxWidth))
 		})
 	}
 }

@@ -88,7 +88,7 @@ func newRepoMock(st gitops.Status) *mocks.RepoMock {
 		StashesFunc: func(context.Context) ([]gitops.StashEntry, error) {
 			return []gitops.StashEntry{{Index: 0, Hash: "s0", Message: "On main: wip"}, {Index: 1, Hash: "s1", Message: "older"}}, nil
 		},
-		StashFilesFunc: func(context.Context, int) ([]git.FileEntry, error) {
+		StashFilesFunc: func(context.Context, string) ([]git.FileEntry, error) {
 			return []git.FileEntry{{Path: "a.go", Status: git.FileModified}}, nil
 		},
 		RangeDiffFunc: func(context.Context, string, int) (string, error) {
@@ -99,9 +99,9 @@ func newRepoMock(st gitops.Status) *mocks.RepoMock {
 		},
 		StashStagedSupportedFunc: func(context.Context) bool { return true },
 		StashPushFunc:            func(context.Context, gitops.StashPushOpts) error { return nil },
-		StashPopFunc:             func(context.Context, int) error { return nil },
-		StashApplyFunc:           func(context.Context, int) error { return nil },
-		StashDropFunc:            func(context.Context, int) error { return nil },
+		StashPopFunc:             func(context.Context, int, string) error { return nil },
+		StashApplyFunc:           func(context.Context, int, string) error { return nil },
+		StashDropFunc:            func(context.Context, int, string) error { return nil },
 		CheckoutFunc:             func(context.Context, string) error { return nil },
 		CreateBranchFunc:         func(context.Context, string, string, bool) error { return nil },
 		DeleteBranchFunc:         func(context.Context, string, bool) error { return nil },
@@ -110,7 +110,6 @@ func newRepoMock(st gitops.Status) *mocks.RepoMock {
 		RebaseFunc:               func(context.Context, string, gitops.RebaseOpts) error { return nil },
 		ResetFunc:                func(context.Context, string, gitops.ResetMode) error { return nil },
 		SetUpstreamFunc:          func(context.Context, string, string, string) error { return nil },
-		RemotesFunc:              func(context.Context) ([]string, error) { return []string{"origin"}, nil },
 		PushCmdFunc:              func(o gitops.PushOpts) *exec.Cmd { return exec.Command("true", "push", o.Remote) }, //nolint:gosec // test stub
 		PullCmdFunc:              func() *exec.Cmd { return exec.Command("true", "pull") },
 		FetchCmdFunc:             func(bool, bool) *exec.Cmd { return exec.Command("true", "fetch") },
@@ -207,7 +206,7 @@ func TestCommitModel_StaleStatusAndDiffIgnored(t *testing.T) {
 	loadAll(t, c)
 	c.Update(commitStatusMsg{seq: c.statusSeq - 1, status: gitops.Status{}})
 	assert.Len(t, c.list.Rows(), 7, "stale status dropped")
-	c.Update(commitDiffMsg{seq: c.staging.seq - 1, spec: gitops.DiffSpec{Path: "x"}, raw: ""})
+	c.Update(commitDiffMsg{seq: c.paneSeq - 1, spec: gitops.DiffSpec{Path: "x"}, raw: ""})
 	assert.Equal(t, "both.go", c.staging.spec.Path, "stale diff dropped")
 }
 

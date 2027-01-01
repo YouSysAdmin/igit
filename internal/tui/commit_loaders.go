@@ -35,7 +35,7 @@ type commitOpDoneMsg struct {
 	err  error
 }
 
-// commitProcessDoneMsg reports an interactive process (editor, commit, push)
+// commitProcessDoneMsg reports an interactive process (editor, commit, sync)
 // exiting. output is what the process wrote to the mirrored streams, so a
 // hook's complaint survives the return to the alternate screen.
 type commitProcessDoneMsg struct {
@@ -44,6 +44,16 @@ type commitProcessDoneMsg struct {
 	output       string
 	restoreMouse bool
 }
+
+// Names of the interactive operations whose outcome is reported differently.
+const (
+	opEditor = "editor"
+	opCommit = "commit"
+	opAmend  = "amend"
+)
+
+// isCommitOp reports whether name is an operation that records a commit message.
+func isCommitOp(name string) bool { return name == opCommit || name == opAmend }
 
 // editorAbortMarker is what git prints when the editor leaves the message empty.
 const editorAbortMarker = "Aborting commit due to empty commit message"
@@ -56,9 +66,17 @@ func (c *CommitModel) loadStatus(seq uint64) tea.Cmd {
 	}
 }
 
+// nextPaneSeq starts a new generation of the diff pane, which drops every load
+// still in flight for it.
+func (c *CommitModel) nextPaneSeq() uint64 {
+	c.paneSeq++
+
+	return c.paneSeq
+}
+
+// loadDiff reads one side of a worktree file.
 func (c *CommitModel) loadDiff(spec gitops.DiffSpec) tea.Cmd {
-	c.staging.seq++
-	seq := c.staging.seq
+	seq := c.nextPaneSeq()
 	repo := c.repo
 	return func() tea.Msg {
 		raw, err := repo.StagingDiff(context.Background(), spec)
@@ -106,9 +124,9 @@ func (c *CommitModel) handleStatusLoaded(msg commitStatusMsg) tea.Cmd {
 		c.showError("status failed", msg.err)
 		return nil
 	}
-	c.staleHistoryTabs(msg.status.Head)
 	c.status = msg.status
 	c.statusLoaded = true
+	before, _ := c.cursorFile()
 	c.rebuildRows()
 	if c.focusStagedOnLoad {
 		c.focusStagedOnLoad = false
@@ -117,16 +135,25 @@ func (c *CommitModel) handleStatusLoaded(msg commitStatusMsg) tea.Cmd {
 		if staged := c.scoped(c.status.Staged()); len(staged) > 0 {
 			c.list.SelectByKey("s:" + staged[0].Path)
 		}
-		c.focus = focusSide
+		c.leaveDiffPane()
 	}
+
 	if c.tab != tabFiles {
 		return nil // the history tab owns the diff pane
 	}
+
+	if after, ok := c.cursorFile(); ok && before.file.Path != "" && after.staged != before.staged {
+		// the section ran out and the cursor crossed into the other one, where
+		// the line keys do the opposite. Give the list the focus back instead
+		// of letting the next key press undo the last one
+		c.leaveDiffPane()
+	}
+
 	return c.loadDiffForCursor()
 }
 
 func (c *CommitModel) handleDiffLoaded(msg commitDiffMsg) tea.Cmd {
-	if msg.seq != c.staging.seq {
+	if msg.seq != c.paneSeq {
 		return nil
 	}
 	if msg.err != nil {
@@ -149,9 +176,7 @@ func (c *CommitModel) handleOpDone(msg commitOpDoneMsg) tea.Cmd {
 		c.showError(msg.name+" failed", msg.err)
 		return c.Refresh()
 	}
-	if msg.name == "commit" || msg.name == "amend" {
-		c.hint = msg.name + " done"
-	}
+
 	return c.Refresh()
 }
 
@@ -164,9 +189,15 @@ func (c *CommitModel) handleProcessDone(msg commitProcessDoneMsg) tea.Cmd {
 	if msg.err != nil {
 		log.Printf("[WARN] commit mode: %s: %v", msg.name, msg.err)
 		c.reportProcessFailure(msg)
-	} else if msg.name == "commit" || msg.name == "amend" {
+	} else if msg.name != opEditor {
 		c.hint = msg.name + " done"
 	}
+
+	// amending with the message kept says nothing about a commit still to be made
+	if msg.err == nil && (msg.name == opCommit || msg.name == opAmend && c.draft.amend) {
+		c.draft = commitDraft{}
+	}
+
 	cmds = append(cmds, c.Refresh())
 	return tea.Batch(cmds...)
 }
@@ -177,27 +208,31 @@ func (c *CommitModel) reportProcessFailure(msg commitProcessDoneMsg) {
 	output := strings.TrimSpace(msg.output)
 	if strings.Contains(output, editorAbortMarker) {
 		c.hint = msg.name + " aborted: empty message"
+		if isCommitOp(msg.name) {
+			c.draft = commitDraft{} // the user emptied the message on purpose
+		}
+
 		return
 	}
-	if msg.name == "editor" {
+	if msg.name == opEditor {
 		c.hint = msg.name + " failed: " + msg.err.Error()
 		return
 	}
 	if output == "" {
-		output = msg.err.Error() + ", no output. a hook may have rejected the " + msg.name
+		output = msg.err.Error() + ", no output"
+		if isCommitOp(msg.name) {
+			output += ". a hook may have rejected the " + msg.name
+		}
 	}
 	c.overlay.OpenError(overlay.ErrorSpec{Title: msg.name + " failed", Summary: msg.err.Error(), Detail: output})
 }
 
 // showError opens the error popup with the git command's full stderr when
-// available. A silent commit failure names the likely culprit, a hook.
+// available.
 func (c *CommitModel) showError(title string, err error) {
 	detail := err.Error()
 	if gerr, ok := errors.AsType[*git.Error](err); ok {
 		detail = gerr.Detail()
-		if gerr.Stderr == "" && (title == "commit failed" || title == "amend failed") {
-			detail += ", no output. a hook may have rejected the commit"
-		}
 	}
 	c.overlay.OpenError(overlay.ErrorSpec{Title: title, Summary: err.Error(), Detail: detail})
 }

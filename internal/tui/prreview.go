@@ -9,6 +9,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/yousysadmin/igit/internal/annot"
+	"github.com/yousysadmin/igit/internal/textutil"
 	"github.com/yousysadmin/igit/internal/tui/overlay"
 	"github.com/yousysadmin/igit/internal/tui/sidepane"
 )
@@ -163,7 +164,7 @@ func (m Model) handlePRSubmitted(msg prSubmittedMsg) (tea.Model, tea.Cmd) {
 	if msg.err != nil {
 		m.overlay.OpenError(overlay.ErrorSpec{
 			Title:   "review not posted",
-			Summary: firstLineOf(msg.err.Error()),
+			Summary: textutil.FirstLine(msg.err.Error()),
 			Detail:  msg.err.Error() + "\n\nq again retries, s in the menu quits and keeps the local output.",
 		})
 		return m, nil

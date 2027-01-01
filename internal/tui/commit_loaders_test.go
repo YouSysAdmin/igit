@@ -8,7 +8,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/yousysadmin/igit/internal/git"
 	"github.com/yousysadmin/igit/internal/tui/overlay"
 )
 
@@ -34,19 +33,17 @@ func TestCommitModel_ReportProcessFailure(t *testing.T) {
 	assert.Contains(t, c.View(), "commit-msg: subject too long")
 }
 
-func TestCommitModel_ShowErrorNamesSilentHook(t *testing.T) {
+func TestCommitModel_SilentCommitFailureNamesTheHook(t *testing.T) {
 	c := newTestCommit(t, newRepoMock(sampleStatus()))
-	silent := &git.Error{Args: []string{"commit", "-F", "-"}, ExitCode: 1, Err: errors.New("exit status 1")}
-	c.showError("commit failed", silent)
+	c.handleProcessDone(commitProcessDoneMsg{name: opCommit, err: errors.New("exit status 1")})
 	assert.Contains(t, c.View(), "a hook may have rejected the commit")
 	c.overlay.Close()
 
-	c.showError("stage failed", silent)
+	c.handleProcessDone(commitProcessDoneMsg{name: "push", err: errors.New("exit status 1")})
 	assert.NotContains(t, c.View(), "a hook may have rejected")
 	c.overlay.Close()
 
-	loud := &git.Error{Args: []string{"commit"}, Stderr: "pre-commit: nope\n", ExitCode: 1}
-	c.showError("commit failed", loud)
+	c.handleProcessDone(commitProcessDoneMsg{name: opCommit, err: errors.New("exit status 1"), output: "pre-commit: nope\n"})
 	assert.Contains(t, c.View(), "pre-commit: nope")
 	assert.NotContains(t, c.View(), "a hook may have rejected")
 }

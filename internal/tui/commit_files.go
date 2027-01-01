@@ -9,6 +9,7 @@ import (
 
 	"github.com/yousysadmin/igit/internal/gitops"
 	"github.com/yousysadmin/igit/internal/keymap"
+	"github.com/yousysadmin/igit/internal/textutil"
 	"github.com/yousysadmin/igit/internal/tui/overlay"
 	"github.com/yousysadmin/igit/internal/tui/sidepane"
 	"github.com/yousysadmin/igit/internal/tui/style"
@@ -43,7 +44,7 @@ func (c *CommitModel) rebuildRows() {
 	add("Conflicts", "c:", c.scoped(c.status.Conflicted()), false)
 	add("Staged", "s:", c.scoped(c.status.Staged()), true)
 	add("Unstaged", "u:", c.scoped(c.status.Unstaged()), false)
-	c.list.SetRows(rows)
+	c.list.SetRowsInSection(rows)
 }
 
 // scoped drops the files the session's file filter (--include, --exclude,
@@ -109,20 +110,41 @@ func specFor(fr fileRow) gitops.DiffSpec {
 }
 
 // loadDiffForCursor (re)loads the diff pane for the current row. an empty list
-// clears the pane.
+// clears the pane. A row switched to its other side with the staged view key
+// stays there while that side has changes, moving to another row ends it.
 func (c *CommitModel) loadDiffForCursor() tea.Cmd {
 	fr, ok := c.cursorFile()
 	if !ok {
 		c.clearDiff()
-		c.focus = focusSide
+		c.leaveDiffPane()
+
 		return nil
 	}
-	spec := specFor(fr)
-	if c.staging.spec.Path == spec.Path && c.staging.spec.Cached == spec.Cached && c.staging.spec.Untracked == spec.Untracked {
-		// same file and side. keep the user's view mode (tab) but refresh content
-		spec = c.staging.spec
+
+	if c.staging.flippedRow != "" {
+		row, _ := c.list.Cursor()
+		if flipped, ok := flipSide(fr, specFor(fr)); ok && row.Key == c.staging.flippedRow {
+			return c.loadDiff(flipped)
+		}
+
+		c.staging.flippedRow = ""
 	}
-	return c.loadDiff(spec)
+
+	return c.loadDiff(specFor(fr))
+}
+
+// flipSide returns the request for the other side of the file spec shows. ok is
+// false when that side has no changes.
+func flipSide(fr fileRow, spec gitops.DiffSpec) (flipped gitops.DiffSpec, ok bool) {
+	if fr.file.Untracked || fr.file.Conflict {
+		return spec, false
+	}
+
+	if spec.Cached {
+		return gitops.DiffSpec{Path: fr.file.Path}, fr.file.HasUnstaged()
+	}
+
+	return gitops.DiffSpec{Path: fr.file.Path, OrigPath: fr.file.OrigPath, Cached: true}, fr.file.HasStaged()
 }
 
 func (c *CommitModel) handleKey(msg tea.KeyMsg) tea.Cmd {
@@ -206,9 +228,7 @@ func (c *CommitModel) handlePaneAction(action keymap.Action) tea.Cmd {
 // wherever the focus is.
 func (c *CommitModel) applyDiffViewToggle(action keymap.Action) {
 	next, _ := c.diff.handleViewToggle(action)
-	if m, ok := next.(Model); ok {
-		c.diff = m
-	}
+	c.setDiff(next)
 }
 
 // handleRepoAction routes the repository-wide actions: commit flows, the
@@ -237,15 +257,15 @@ func (c *CommitModel) handleRepoAction(action keymap.Action) tea.Cmd {
 // Used while a popup owned by that model (the theme selector) is open.
 func (c *CommitModel) forwardToDiff(msg tea.KeyMsg) tea.Cmd {
 	next, cmd := c.diff.handleKey(msg)
-	if m, ok := next.(Model); ok {
-		c.diff = m
-	}
+	c.setDiff(next)
+
 	return cmd
 }
 
 // stageAll stages (or unstages) every visible file: git add -A / git reset
 // without a file filter, the visible paths when --include/--exclude/--only
-// narrow the Files tab.
+// narrow the Files tab. Staging marks a conflict resolved as it stands, markers
+// included, so that is confirmed first.
 func (c *CommitModel) stageAll(stage bool) tea.Cmd {
 	if c.tab != tabFiles {
 		c.hint = "staging works on the Files tab"
@@ -257,34 +277,56 @@ func (c *CommitModel) stageAll(stage bool) tea.Cmd {
 		c.hint = "unstage all would destroy the " + string(c.status.InProgress.State) + " state, undo one file at a time or abort with " + legendKey(c.keymap, keymap.ActionAbortOrContinue)
 		return nil
 	}
+
+	if stage {
+		if n := len(c.scoped(c.status.Conflicted())); n > 0 {
+			c.pending = pendingAction{id: "stage-all"}
+			c.overlay.OpenConfirm(overlay.ConfirmSpec{ID: "stage-all", Title: "stage all", Danger: true, Body: fmt.Sprintf(
+				"%d conflicted %s will be marked resolved as they stand, conflict markers included. Stage all?", n, textutil.Plural(n, "file", "files"))})
+
+			return nil
+		}
+
+		return c.runStageAll()
+	}
+
 	unborn := c.status.Head.Unborn
 	if c.filter == nil {
-		if stage {
-			return c.runOp("stage all", func(ctx context.Context) error { return c.repo.StageAll(ctx) })
-		}
 		return c.runOp("unstage all", func(ctx context.Context) error { return c.repo.UnstageAll(ctx, unborn) })
 	}
+
 	var paths []string
-	if stage {
-		for _, f := range c.scoped(append(c.status.Conflicted(), c.status.Unstaged()...)) {
-			paths = append(paths, f.Path)
-		}
-	} else {
-		for _, f := range c.scoped(c.status.Staged()) {
-			paths = append(paths, f.StagedPaths()...)
-		}
+	for _, f := range c.scoped(c.status.Staged()) {
+		paths = append(paths, f.StagedPaths()...)
 	}
+
 	if len(paths) == 0 {
-		c.hint = "nothing to stage in the current file scope"
-		if !stage {
-			c.hint = "nothing to unstage in the current file scope"
-		}
+		c.hint = "nothing to unstage in the current file scope"
+
 		return nil
 	}
-	if stage {
-		return c.runOp("stage all", func(ctx context.Context) error { return c.repo.StageFiles(ctx, paths) })
-	}
+
 	return c.runOp("unstage all", func(ctx context.Context) error { return c.repo.UnstageFiles(ctx, paths, unborn) })
+}
+
+// runStageAll stages every visible file, conflicts included.
+func (c *CommitModel) runStageAll() tea.Cmd {
+	if c.filter == nil {
+		return c.runOp("stage all", func(ctx context.Context) error { return c.repo.StageAll(ctx) })
+	}
+
+	var paths []string
+	for _, f := range c.scoped(append(c.status.Conflicted(), c.status.Unstaged()...)) {
+		paths = append(paths, f.Path)
+	}
+
+	if len(paths) == 0 {
+		c.hint = "nothing to stage in the current file scope"
+
+		return nil
+	}
+
+	return c.runOp("stage all", func(ctx context.Context) error { return c.repo.StageFiles(ctx, paths) })
 }
 
 // handleGlobalNav covers the navigation that works whatever pane has focus,
@@ -304,19 +346,16 @@ func (c *CommitModel) handleGlobalNav(action keymap.Action) (tea.Cmd, bool) {
 		if len(c.diff.paneSearchMatches()) > 0 {
 			// with an active search n/N walk the matches, as in review mode
 			next, _ := c.diff.handleFileOrSearchNav(action == keymap.ActionNextItem)
-			if m, ok := next.(Model); ok {
-				c.diff = m
-			}
+			c.setDiff(next)
+
 			return nil, true
 		}
 		move := keymap.ActionDown
 		if action == keymap.ActionPrevItem {
 			move = keymap.ActionUp
 		}
-		if c.tab != tabFiles || c.hist.detail != nil {
-			return c.moveHistoryList(move), true
-		}
-		return c.moveList(move), true
+
+		return c.moveSide(move), true
 	default:
 		return nil, false
 	}
@@ -331,9 +370,8 @@ func (c *CommitModel) hunkNav(forward bool) tea.Cmd {
 	before := c.diff.paneCursor()
 	if c.diff.paneRowCount() > 0 {
 		next, _ := c.diff.handleHunkNav(forward)
-		if m, ok := next.(Model); ok {
-			c.diff = m
-		}
+		c.setDiff(next)
+
 		if c.diff.paneCursor() != before {
 			return nil
 		}
@@ -347,12 +385,7 @@ func (c *CommitModel) hunkNav(forward bool) tea.Cmd {
 	}
 	jump := forward
 	c.diff.setPaneHunkJump(&jump)
-	var cmd tea.Cmd
-	if c.hist.detail != nil {
-		cmd = c.moveHistoryList(move)
-	} else {
-		cmd = c.moveList(move)
-	}
+	cmd := c.moveSide(move)
 	if cmd == nil { // already on the last (first) file
 		c.diff.setPaneHunkJump(nil)
 	}
@@ -364,7 +397,7 @@ func (c *CommitModel) handleFilesKey(action keymap.Action) tea.Cmd {
 	switch action {
 	case keymap.ActionDown, keymap.ActionUp, keymap.ActionPageDown, keymap.ActionPageUp,
 		keymap.ActionHalfPageDown, keymap.ActionHalfPageUp, keymap.ActionHome, keymap.ActionEnd:
-		return c.moveList(action)
+		return c.moveSide(action)
 	case keymap.ActionConfirm, keymap.ActionScrollRight:
 		return c.focusDiffPane()
 	case keymap.ActionStageToggle, keymap.ActionStageHunk:
@@ -447,37 +480,6 @@ func (c *CommitModel) browseEntryFiles() tea.Cmd {
 	return c.enterDetail()
 }
 
-// moveList moves the side-pane cursor and loads the newly selected diff.
-func (c *CommitModel) moveList(action keymap.Action) tea.Cmd {
-	before, _ := c.list.Cursor()
-	page := max(1, c.sidePaneHeight()-sideHeaderRows)
-	switch action {
-	case keymap.ActionDown:
-		c.list.Move(sidepane.MotionDown)
-	case keymap.ActionUp:
-		c.list.Move(sidepane.MotionUp)
-	case keymap.ActionPageDown:
-		c.list.Move(sidepane.MotionPageDown, page)
-	case keymap.ActionPageUp:
-		c.list.Move(sidepane.MotionPageUp, page)
-	case keymap.ActionHalfPageDown:
-		c.list.Move(sidepane.MotionPageDown, max(1, page/2))
-	case keymap.ActionHalfPageUp:
-		c.list.Move(sidepane.MotionPageUp, max(1, page/2))
-	case keymap.ActionHome:
-		c.list.Move(sidepane.MotionFirst)
-	case keymap.ActionEnd:
-		c.list.Move(sidepane.MotionLast)
-	default: // not a movement action
-	}
-	c.list.EnsureVisible(page)
-	after, ok := c.list.Cursor()
-	if !ok || after.Key == before.Key {
-		return nil
-	}
-	return c.loadDiffForCursor()
-}
-
 // togglePane switches focus between the side pane and the diff, as tab does in
 // review mode. a hidden side pane is shown again on the way back.
 func (c *CommitModel) togglePane() tea.Cmd {
@@ -525,43 +527,53 @@ func (c *CommitModel) toggleStageFile() tea.Cmd {
 		c.openResolveMenu(fr.file)
 		return nil
 	}
+	path := fr.file.Path
 	if fr.staged {
 		unborn := c.status.Head.Unborn
 		if c.status.InProgress.Active() {
 			// a file staged during a merge may be a resolved conflict, undoing
 			// that should bring the conflict back rather than freeze it
-			return c.runOp("unstage "+fr.file.Path, func(ctx context.Context) error { return c.repo.UnstageDuringMerge(ctx, fr.file, unborn) })
+			return c.runOp("unstage "+path, func(ctx context.Context) error { return c.repo.UnstageDuringMerge(ctx, fr.file, unborn) })
 		}
 
-		paths := fr.file.StagedPaths()
-
-		return c.runOp("unstage "+fr.file.Path, func(ctx context.Context) error { return c.repo.UnstageFiles(ctx, paths, unborn) })
+		return c.runOp("unstage "+path, func(ctx context.Context) error { return c.repo.UnstageFiles(ctx, fr.file.StagedPaths(), unborn) })
 	}
-	return c.runOp("stage "+fr.file.Path, func(ctx context.Context) error { return c.repo.StageFiles(ctx, []string{fr.file.Path}) })
+	return c.runOp("stage "+path, func(ctx context.Context) error { return c.repo.StageFiles(ctx, []string{path}) })
 }
 
 // toggleStagedView switches the diff pane between the unstaged and staged side
 // of the current file when both exist.
 func (c *CommitModel) toggleStagedView() tea.Cmd {
+	if c.tab != tabFiles {
+		c.hint = "the staged view belongs to the Files tab"
+
+		return nil
+	}
+
 	fr, ok := c.cursorFile()
 	if !ok || fr.file.Untracked || fr.file.Conflict {
 		return nil
 	}
+
+	own := specFor(fr)
 	spec := c.staging.spec
 	if spec.Path != fr.file.Path {
-		spec = specFor(fr)
+		spec = own
 	}
-	switch {
-	case spec.Cached && fr.file.HasUnstaged():
-		spec.Cached = false
-		spec.OrigPath = ""
-	case !spec.Cached && fr.file.HasStaged():
-		spec.Cached = true
-		spec.OrigPath = fr.file.OrigPath
-	default:
+
+	spec, ok = flipSide(fr, spec)
+	if !ok {
 		c.hint = "file has changes on one side only"
+
 		return nil
 	}
+
+	c.staging.flippedRow = ""
+	if spec.Cached != own.Cached {
+		row, _ := c.list.Cursor()
+		c.staging.flippedRow = row.Key
+	}
+
 	return c.loadDiff(spec)
 }
 
@@ -680,10 +692,12 @@ func (c *CommitModel) handleMenuChoice(choice string) tea.Cmd {
 func (c *CommitModel) handleConfirmed(id string) tea.Cmd {
 	p := c.pending
 	c.pending = pendingAction{}
-	if id == "discard-lines" && len(p.indices) > 0 {
-		return c.discardSelectedLines(p.indices)
-	}
-	if id == "amend" {
+	switch id {
+	case "discard-lines":
+		return c.applyLines("discard lines", p.lines)
+	case "stage-all":
+		return c.runStageAll()
+	case "amend":
 		opts := c.commitOpts(true)
 		opts.NoEdit = true
 		return c.commitWith("", opts)
@@ -700,12 +714,34 @@ func (c *CommitModel) handleConfirmed(id string) tea.Cmd {
 	})
 }
 
+// editorFile returns the repository path the editor key acts on: the file under
+// the cursor of the Files tab or of a commit's file list. It explains itself
+// when the side pane shows no files.
+func (c *CommitModel) editorFile() (string, bool) {
+	if c.tab == tabFiles {
+		fr, ok := c.cursorFile()
+
+		return fr.file.Path, ok
+	}
+
+	if c.hist.detail == nil {
+		c.hint = "no file selected to edit"
+
+		return "", false
+	}
+
+	row, ok := c.hist.files.Cursor()
+
+	return row.Key, ok
+}
+
 // openInEditor opens the current file in $EDITOR and refreshes on return.
 func (c *CommitModel) openInEditor() tea.Cmd {
-	fr, ok := c.cursorFile()
+	path, ok := c.editorFile()
 	if !ok {
 		return nil
 	}
+
 	if c.editor == nil {
 		c.hint = "no editor configured"
 		return nil
@@ -716,7 +752,6 @@ func (c *CommitModel) openInEditor() tea.Cmd {
 			line = dl.NewNum
 		}
 	}
-	path := fr.file.Path
 	if c.repoRoot != "" {
 		path = filepath.Join(c.repoRoot, path)
 	}
@@ -725,11 +760,6 @@ func (c *CommitModel) openInEditor() tea.Cmd {
 		c.hint = "cannot open editor: " + err.Error()
 		return nil
 	}
-	if !c.beginOp("editor") {
-		return nil
-	}
-	restore := c.mouseTracking
-	return c.run(cmd, func(runErr error) tea.Msg {
-		return commitProcessDoneMsg{name: "editor", err: runErr, restoreMouse: restore}
-	})
+
+	return c.runInteractive(interactive{name: opEditor, cmd: cmd})
 }

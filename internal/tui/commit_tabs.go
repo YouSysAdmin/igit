@@ -10,6 +10,7 @@ import (
 	"github.com/yousysadmin/igit/internal/git"
 	"github.com/yousysadmin/igit/internal/gitops"
 	"github.com/yousysadmin/igit/internal/keymap"
+	"github.com/yousysadmin/igit/internal/textutil"
 	"github.com/yousysadmin/igit/internal/tui/overlay"
 	"github.com/yousysadmin/igit/internal/tui/sidepane"
 )
@@ -72,24 +73,47 @@ type historyState struct {
 	stashes  *sidepane.List
 	files    *sidepane.List // detail view: files of the selected commit/stash
 
-	branchData []gitops.Branch
-	commitData []gitops.Commit
-	stashData  []gitops.StashEntry
-	loaded     [tabCount]bool
-	seq        [tabCount]uint64
+	loaded [tabCount]bool // tabs whose list is up to date
+	seq    [tabCount]uint64
 
-	detail     *detailView // non-nil while the side pane shows an entry's files
-	detailSeq  uint64
-	diffSeq    uint64 // ref-diff loads
-	pendingRef string // ref whose files the detail list currently holds
-	note       string // commit or stash message shown under the diff header
+	detail   *detailView     // non-nil while the side pane shows an entry's files
+	fileData []git.FileEntry // what the files list holds
+	fileRef  string          // ref whose files the files list holds
+	note     string          // commit or stash message shown under the diff header
 }
 
 // detailView is a commit or stash entry whose files are listed in the side pane.
 type detailView struct {
-	tab   commitTab
 	title string
 	ref   string // A..B ref for FileDiffRequest
+}
+
+// historyEntry is the commit or stash under the cursor of its tab.
+type historyEntry struct {
+	hash  string
+	title string
+	note  string // full message
+	ref   string // A..B ref of its diff
+	stash bool
+}
+
+// cursorEntry returns the commit or stash under the cursor. ok is false on the
+// other tabs and on an empty list.
+func (c *CommitModel) cursorEntry() (historyEntry, bool) {
+	switch c.tab {
+	case tabLog:
+		row, _ := c.hist.commits.Cursor()
+		cm, ok := row.Meta.(gitops.Commit)
+
+		return historyEntry{hash: cm.Hash, title: cm.ShortHash + " " + cm.Subject, note: cm.Message(), ref: cm.DiffRef()}, ok
+	case tabStash:
+		s, ok := c.cursorStash()
+
+		return historyEntry{hash: s.Hash, title: s.Ref() + " " + s.Message, note: s.Message, ref: s.DiffRef(), stash: true}, ok
+	case tabFiles, tabBranches, tabCount:
+	}
+
+	return historyEntry{}, false
 }
 
 type commitBranchesMsg struct {
@@ -112,7 +136,7 @@ type commitStashesMsg struct {
 
 type commitEntryDiffMsg struct {
 	seq   uint64
-	title string
+	entry historyEntry
 	raw   string
 	err   error
 }
@@ -155,15 +179,16 @@ func (c *CommitModel) activeList() *sidepane.List {
 }
 
 // switchTab shows another tab, loading its data on first use, and clears any
-// drilled-in detail view.
+// drilled-in detail view. A hidden side pane comes back: the tab is its content.
 func (c *CommitModel) switchTab(t commitTab) tea.Cmd {
 	if t < 0 || t >= tabCount {
 		return nil
 	}
 	c.tab = t
 	c.hist.detail = nil
+	c.showSidePane()
 	c.focus = focusSide
-	c.clearSelection()
+	c.clearDiff() // whatever is still loading belongs to the previous tab
 	if t == tabFiles {
 		return c.loadDiffForCursor()
 	}
@@ -199,22 +224,6 @@ func (c *CommitModel) loadTab(t commitTab) tea.Cmd {
 	return nil
 }
 
-// staleHistoryTabs drops the cached Log and Branches data when HEAD has moved
-// since the last status. Committing, amending, checking out, finishing a rebase
-// and anything done outside igit all show up here, and refreshTab only reloads
-// the tab that happens to be open, so without this the log stays as it was.
-func (c *CommitModel) staleHistoryTabs(next gitops.BranchHead) {
-	if !c.statusLoaded {
-		return // the first status has nothing to compare against
-	}
-	prev := c.status.Head
-	if prev.OID == next.OID && prev.Name == next.Name && prev.Detached == next.Detached {
-		return
-	}
-	c.hist.loaded[tabLog] = false
-	c.hist.loaded[tabBranches] = false
-}
-
 // refreshTab reloads the active history tab (after a write) keeping the cursor.
 func (c *CommitModel) refreshTab() tea.Cmd {
 	if c.tab == tabFiles {
@@ -231,7 +240,6 @@ func (c *CommitModel) handleBranchesLoaded(msg commitBranchesMsg) tea.Cmd {
 		c.showError("branches failed", msg.err)
 		return nil
 	}
-	c.hist.branchData = msg.branches
 	c.hist.loaded[tabBranches] = true
 	rows := make([]sidepane.ListRow, 0, len(msg.branches)+2)
 	var local, remote []gitops.Branch
@@ -279,7 +287,6 @@ func (c *CommitModel) handleLogLoaded(msg commitLogMsg) tea.Cmd {
 		c.showError("log failed", msg.err)
 		return nil
 	}
-	c.hist.commitData = msg.commits
 	c.hist.loaded[tabLog] = true
 	rows := make([]sidepane.ListRow, 0, len(msg.commits))
 	for _, cm := range msg.commits {
@@ -287,10 +294,8 @@ func (c *CommitModel) handleLogLoaded(msg commitLogMsg) tea.Cmd {
 		if len(cm.Refs) > 0 {
 			text = "(" + strings.Join(cm.Refs, ", ") + ") " + text
 		}
-		short := cm.ShortHash
-		if len(short) > 7 {
-			short = short[:7]
-		}
+
+		short := textutil.ShortSHA(cm.ShortHash)
 		rows = append(rows, sidepane.ListRow{Key: cm.Hash, Text: text, Prefix: short + " ", PlainPrefix: short + " ", TailCut: true, Meta: cm})
 	}
 	c.hist.commits.SetRows(rows)
@@ -308,7 +313,6 @@ func (c *CommitModel) handleStashesLoaded(msg commitStashesMsg) tea.Cmd {
 		c.showError("stash list failed", msg.err)
 		return nil
 	}
-	c.hist.stashData = msg.stashes
 	c.hist.loaded[tabStash] = true
 	rows := make([]sidepane.ListRow, 0, len(msg.stashes))
 	for _, s := range msg.stashes {
@@ -322,40 +326,23 @@ func (c *CommitModel) handleStashesLoaded(msg commitStashesMsg) tea.Cmd {
 	return nil
 }
 
-// loadDiffForHistoryCursor shows the diff behind the history cursor: the
-// first file of the selected commit or stash, or the selected detail file.
+// loadDiffForHistoryCursor shows the diff behind the history cursor: the whole
+// selected commit or stash, or the selected detail file.
 func (c *CommitModel) loadDiffForHistoryCursor() tea.Cmd {
 	if c.hist.detail != nil {
-		row, ok := c.hist.files.Cursor()
-		if !ok {
-			c.clearDiff()
-			return nil
+		row, _ := c.hist.files.Cursor()
+		if fe, ok := row.Meta.(git.FileEntry); ok {
+			return c.loadRefDiff(c.hist.detail.ref, fe)
 		}
-		fe, _ := row.Meta.(git.FileEntry)
-		return c.loadRefDiff(c.hist.detail.ref, fe)
+	} else if e, ok := c.cursorEntry(); ok {
+		c.hist.note = e.note
+
+		return c.loadEntryDiff(e)
 	}
-	switch c.tab {
-	case tabLog:
-		row, ok := c.hist.commits.Cursor()
-		if !ok {
-			c.clearDiff()
-			return nil
-		}
-		cm, _ := row.Meta.(gitops.Commit)
-		c.hist.note = cm.Message()
-		return c.loadEntryDiff(cm.DiffRef(), cm.ShortHash+" "+cm.Subject)
-	case tabStash:
-		row, ok := c.hist.stashes.Cursor()
-		if !ok {
-			c.clearDiff()
-			return nil
-		}
-		s, _ := row.Meta.(gitops.StashEntry)
-		c.hist.note = s.Message
-		return c.loadEntryDiff(gitops.StashDiffRef(s.Index), s.Ref()+" "+s.Message)
-	case tabBranches, tabFiles, tabCount:
-		c.clearDiff()
-	}
+
+	c.clearDiff()
+	c.leaveDiffPane()
+
 	return nil
 }
 
@@ -364,37 +351,68 @@ func (c *CommitModel) loadDiffForHistoryCursor() tea.Cmd {
 const maxEntryDiffLines = 20000
 
 // loadEntryDiff reads the complete diff of a commit or stash entry.
-func (c *CommitModel) loadEntryDiff(ref, title string) tea.Cmd {
-	c.hist.diffSeq++
-	seq := c.hist.diffSeq
+func (c *CommitModel) loadEntryDiff(e historyEntry) tea.Cmd {
+	seq := c.nextPaneSeq()
 	repo := c.repo
+
 	return func() tea.Msg {
-		raw, err := repo.RangeDiff(context.Background(), ref, 3)
-		return commitEntryDiffMsg{seq: seq, title: title, raw: raw, err: err}
+		raw, err := repo.RangeDiff(context.Background(), e.ref, 3)
+
+		return commitEntryDiffMsg{seq: seq, entry: e, raw: raw, err: err}
 	}
 }
 
 // handleEntryDiff shows every file of the entry in one diff, each preceded by
 // a divider naming it.
 func (c *CommitModel) handleEntryDiff(msg commitEntryDiffMsg) tea.Cmd {
-	if msg.seq != c.hist.diffSeq {
+	if msg.seq != c.paneSeq {
 		return nil
 	}
+
 	if msg.err != nil {
-		c.hint = "diff failed: " + msg.err.Error()
+		c.historyDiffFailed(msg.err)
+
 		return nil
 	}
-	lines, highlighted := c.entryDiffLines(splitPatchFiles(msg.raw))
-	c.staging = stagingState{seq: c.staging.seq, restoreRow: -1} // no line operations on history diffs
-	c.diff.setPaneAnnotationsHidden(true)                        // historical line numbers, not worktree ones
-	c.installDiffLines(msg.title, "", lines)
-	if len(highlighted) == len(lines) {
-		c.diff.setPaneHighlighted(highlighted)
-		c.diff.invalidateRenderCaches()
-		c.diff.syncViewportToCursor()
-	}
-	c.diff.setHeaderNote(c.hist.note)
+
+	files := splitPatchFiles(msg.raw)
+	lines, highlighted := c.entryDiffLines(files)
+	c.installHistoryDiff("entry:"+msg.entry.ref, msg.entry.title, "", lines)
+	c.entryFiles = files
+	c.setEntryHighlight(highlighted)
+
 	return nil
+}
+
+// installHistoryDiff shows a diff between two commits. Its line numbers are
+// historical, so it takes neither line operations nor review annotations.
+func (c *CommitModel) installHistoryDiff(view, path, orig string, lines []git.DiffLine) {
+	c.staging = stagingState{restoreRow: -1}
+	c.diff.setPaneAnnotationsHidden(true)
+	c.installDiffLines(view, path, orig, lines)
+	c.diff.setHeaderNote(c.hist.note)
+}
+
+// historyDiffFailed empties the pane, so the previous diff does not pass for
+// the one that could not be read. The entry's message stays for its other files.
+func (c *CommitModel) historyDiffFailed(err error) {
+	note := c.hist.note
+	c.clearDiff()
+	c.leaveDiffPane()
+	c.hist.note = note
+	c.hint = "diff failed: " + err.Error()
+}
+
+// setEntryHighlight replaces the pane's highlighting, done for a single file
+// name, with the one made section by section.
+func (c *CommitModel) setEntryHighlight(highlighted []string) {
+	if len(highlighted) != c.diff.paneRowCount() {
+		return
+	}
+
+	c.diff.setPaneHighlighted(highlighted)
+	c.diff.invalidateRenderCaches()
+	c.diff.syncViewportToCursor()
 }
 
 // entryDiffLines turns the file sections of a patch into diff rows, each under
@@ -430,54 +448,68 @@ func (c *CommitModel) entryDiffLines(files []patchFile) (lines []git.DiffLine, h
 	return lines, highlighted
 }
 
-// loadDetailFiles fetches the file list of a commit (hash) or stash (index).
-// the first file's diff is shown, and Enter drills into the list.
-func (c *CommitModel) loadDetailFiles(t commitTab, ref, hash string, stashIndex int) tea.Cmd {
-	c.hist.detailSeq++
-	seq := c.hist.detailSeq
+// loadDetailFiles fetches the file list of a commit or stash.
+func (c *CommitModel) loadDetailFiles(e historyEntry) tea.Cmd {
+	seq := c.nextPaneSeq()
 	repo := c.repo
+
 	return func() tea.Msg {
-		var files []git.FileEntry
-		var err error
-		if t == tabStash {
-			files, err = repo.StashFiles(context.Background(), stashIndex)
-		} else {
-			files, err = repo.CommitFiles(context.Background(), hash)
+		list := repo.CommitFiles
+		if e.stash {
+			list = repo.StashFiles
 		}
-		return commitDetailFilesMsg{seq: seq, ref: ref, files: files, err: err}
+
+		files, err := list(context.Background(), e.hash)
+
+		return commitDetailFilesMsg{seq: seq, ref: e.ref, files: files, err: err}
 	}
 }
 
+// handleDetailFiles fills the file list and shows the diff of its first file.
 func (c *CommitModel) handleDetailFiles(msg commitDetailFilesMsg) tea.Cmd {
-	if msg.seq != c.hist.detailSeq {
+	if msg.seq != c.paneSeq {
 		return nil
 	}
+
 	if msg.err != nil {
 		c.showError("commit files failed", msg.err)
+
+		return c.leaveDetail()
+	}
+
+	c.setDetailFiles(msg.ref, msg.files)
+	if len(msg.files) == 0 {
+		// an empty commit still has a message worth showing
+		c.installHistoryDiff("", "", "", nil)
+
 		return nil
 	}
-	rows := make([]sidepane.ListRow, 0, len(msg.files))
-	for _, f := range msg.files {
+
+	return c.loadRefDiff(msg.ref, msg.files[0])
+}
+
+// setDetailFiles replaces the file list with the files of ref.
+func (c *CommitModel) setDetailFiles(ref string, files []git.FileEntry) {
+	c.hist.fileRef = ref
+	c.hist.fileData = files
+	c.hist.files.SetRows(c.detailRows(files))
+	c.hist.files.Move(sidepane.MotionFirst)
+}
+
+// detailRows renders the rows of the file list.
+func (c *CommitModel) detailRows(files []git.FileEntry) []sidepane.ListRow {
+	rows := make([]sidepane.ListRow, 0, len(files))
+	for _, f := range files {
 		mark := string(f.Status) + " "
 		rows = append(rows, sidepane.ListRow{Key: f.Path, Text: f.Path, Prefix: c.diff.renderer.FileStatusMark(f.Status), PlainPrefix: mark, Meta: f})
 	}
-	c.hist.files.SetRows(rows)
-	c.hist.files.Move(sidepane.MotionFirst)
-	c.hist.pendingRef = msg.ref
-	if len(msg.files) == 0 {
-		// an empty commit still has a message worth showing
-		c.staging = stagingState{seq: c.staging.seq, restoreRow: -1}
-		c.installDiffLines("", "", nil)
-		c.diff.setHeaderNote(c.hist.note)
-		return nil
-	}
-	return c.loadRefDiff(msg.ref, msg.files[0])
+
+	return rows
 }
 
 // loadRefDiff reads one file's diff between two refs through the review diff source.
 func (c *CommitModel) loadRefDiff(ref string, fe git.FileEntry) tea.Cmd {
-	c.hist.diffSeq++
-	seq := c.hist.diffSeq
+	seq := c.nextPaneSeq()
 	src := c.diff.diffSource
 	diffRef := ref
 	if fe.Status == git.FileUntracked {
@@ -492,70 +524,36 @@ func (c *CommitModel) loadRefDiff(ref string, fe git.FileEntry) tea.Cmd {
 }
 
 func (c *CommitModel) handleRefDiff(msg commitRefDiffMsg) tea.Cmd {
-	if msg.seq != c.hist.diffSeq {
+	if msg.seq != c.paneSeq {
 		return nil
 	}
+
 	if msg.err != nil {
-		c.hint = "diff failed: " + msg.err.Error()
+		c.historyDiffFailed(msg.err)
+
 		return nil
 	}
-	c.staging = stagingState{seq: c.staging.seq, restoreRow: -1} // no line operations on history diffs
-	c.diff.setPaneAnnotationsHidden(true)                        // historical line numbers, not worktree ones
-	c.installDiffLines(msg.path, msg.orig, msg.lines)
-	c.diff.setHeaderNote(c.hist.note)
+
+	c.installHistoryDiff("file:"+msg.ref+":"+msg.path, msg.path, msg.orig, msg.lines)
+
 	return nil
 }
 
 // enterDetail drills into the files of the selected commit or stash.
 func (c *CommitModel) enterDetail() tea.Cmd {
-	var title, ref string
-	switch c.tab {
-	case tabLog:
-		row, ok := c.hist.commits.Cursor()
-		if !ok {
-			return nil
-		}
-		cm, _ := row.Meta.(gitops.Commit)
-		title, ref = cm.ShortHash+" "+cm.Subject, cm.DiffRef()
-	case tabStash:
-		row, ok := c.hist.stashes.Cursor()
-		if !ok {
-			return nil
-		}
-		s, _ := row.Meta.(gitops.StashEntry)
-		title, ref = s.Ref()+" "+s.Message, gitops.StashDiffRef(s.Index)
-	case tabFiles, tabBranches, tabCount:
-		return nil
-	}
-	c.hist.detail = &detailView{tab: c.tab, title: title, ref: ref}
-	if c.hist.pendingRef != ref || c.hist.files.Len() == 0 {
-		// the file list belongs to another entry (or never loaded). fetch it
-		return c.loadDiffForHistoryCursorEntry()
-	}
-	return c.loadDiffForHistoryCursor()
-}
-
-// loadDiffForHistoryCursorEntry re-fetches the detail file list for the
-// current entry (used when entering detail before the list arrived).
-func (c *CommitModel) loadDiffForHistoryCursorEntry() tea.Cmd {
-	d := c.hist.detail
-	if d == nil {
-		return nil
-	}
-	if d.tab == tabStash {
-		row, ok := c.hist.stashes.Cursor()
-		if !ok {
-			return nil
-		}
-		s, _ := row.Meta.(gitops.StashEntry)
-		return c.loadDetailFiles(tabStash, d.ref, "", s.Index)
-	}
-	row, ok := c.hist.commits.Cursor()
+	e, ok := c.cursorEntry()
 	if !ok {
 		return nil
 	}
-	cm, _ := row.Meta.(gitops.Commit)
-	return c.loadDetailFiles(tabLog, d.ref, cm.Hash, 0)
+
+	c.hist.detail = &detailView{title: e.title, ref: e.ref}
+	if c.hist.fileRef == e.ref && c.hist.files.Len() > 0 {
+		return c.loadDiffForHistoryCursor()
+	}
+
+	c.setDetailFiles("", nil) // the list holds the files of another entry
+
+	return c.loadDetailFiles(e)
 }
 
 // leaveDetail returns from the file list to the entry list.
@@ -567,10 +565,16 @@ func (c *CommitModel) leaveDetail() tea.Cmd {
 // handleHistoryKey dispatches side-pane actions on the branches, log and
 // stash tabs (and inside a detail file list).
 func (c *CommitModel) handleHistoryKey(action keymap.Action) tea.Cmd {
+	if branchTabActions[action] && c.tab != tabBranches {
+		c.hint = unavailableHere(action)
+
+		return nil
+	}
+
 	switch action {
 	case keymap.ActionDown, keymap.ActionUp, keymap.ActionPageDown, keymap.ActionPageUp,
 		keymap.ActionHalfPageDown, keymap.ActionHalfPageUp, keymap.ActionHome, keymap.ActionEnd:
-		return c.moveHistoryList(action)
+		return c.moveSide(action)
 	case keymap.ActionConfirm:
 		return c.historyConfirm()
 	case keymap.ActionDismiss:
@@ -598,39 +602,6 @@ func (c *CommitModel) handleHistoryKey(action keymap.Action) tea.Cmd {
 		c.hint = "not available on the " + c.tab.String() + " tab"
 	}
 	return nil
-}
-
-// moveHistoryList moves the active list and refreshes the diff pane when the
-// selection changed.
-func (c *CommitModel) moveHistoryList(action keymap.Action) tea.Cmd {
-	l := c.activeList()
-	before, _ := l.Cursor()
-	page := max(1, c.sidePaneHeight()-sideHeaderRows)
-	switch action {
-	case keymap.ActionDown:
-		l.Move(sidepane.MotionDown)
-	case keymap.ActionUp:
-		l.Move(sidepane.MotionUp)
-	case keymap.ActionPageDown:
-		l.Move(sidepane.MotionPageDown, page)
-	case keymap.ActionPageUp:
-		l.Move(sidepane.MotionPageUp, page)
-	case keymap.ActionHalfPageDown:
-		l.Move(sidepane.MotionPageDown, max(1, page/2))
-	case keymap.ActionHalfPageUp:
-		l.Move(sidepane.MotionPageUp, max(1, page/2))
-	case keymap.ActionHome:
-		l.Move(sidepane.MotionFirst)
-	case keymap.ActionEnd:
-		l.Move(sidepane.MotionLast)
-	default:
-	}
-	l.EnsureVisible(page)
-	after, ok := l.Cursor()
-	if !ok || after.Key == before.Key {
-		return nil
-	}
-	return c.loadDiffForHistoryCursor()
 }
 
 // historyConfirm is Enter on a history tab: checkout a branch (with
@@ -703,7 +674,7 @@ func (c *CommitModel) historyDelete() {
 		if !ok {
 			return
 		}
-		c.pending = pendingAction{id: "stash-drop", index: s.Index, name: s.Ref()}
+		c.pending = pendingAction{id: "stash-drop", index: s.Index, hash: s.Hash, name: s.Ref()}
 		c.overlay.OpenConfirm(overlay.ConfirmSpec{ID: "stash-drop", Title: "drop stash", Body: "Drop " + s.Ref() + " (" + s.Message + ")?", Danger: true})
 	case tabFiles, tabLog, tabCount:
 	}
@@ -734,9 +705,6 @@ func orHead(s string) string {
 }
 
 func (c *CommitModel) branchRenamePrompt() {
-	if c.tab != tabBranches {
-		return
-	}
 	b, ok := c.cursorBranch()
 	if !ok || b.Remote {
 		return
@@ -746,13 +714,11 @@ func (c *CommitModel) branchRenamePrompt() {
 }
 
 func (c *CommitModel) branchMergeConfirm() {
-	if c.tab != tabBranches {
+	b, ok := c.branchTarget()
+	if !ok {
 		return
 	}
-	b, ok := c.cursorBranch()
-	if !ok || b.Head {
-		return
-	}
+
 	c.pending = pendingAction{id: "merge", name: b.Name}
 	c.overlay.OpenMenu(overlay.MenuSpec{Title: "merge " + b.Name + " into " + c.status.Head.Name, Items: []overlay.MenuItem{
 		{Key: 'm', Label: "merge (fast-forward when possible)", ID: "merge"},
@@ -810,9 +776,6 @@ func (c *CommitModel) branchTarget() (gitops.Branch, bool) {
 }
 
 func (c *CommitModel) branchUpstreamPrompt() {
-	if c.tab != tabBranches {
-		return
-	}
 	b, ok := c.cursorBranch()
 	if !ok || b.Remote {
 		return
@@ -841,7 +804,7 @@ func (c *CommitModel) openStashMenu() {
 				overlay.MenuItem{Key: 'p', Label: "pop " + s.Ref(), ID: "stash-pop"},
 				overlay.MenuItem{Key: 'y', Label: "apply " + s.Ref() + " (keep it)", ID: "stash-apply"},
 			)
-			c.pending = pendingAction{index: s.Index, name: s.Ref()}
+			c.pending = pendingAction{index: s.Index, hash: s.Hash, name: s.Ref()}
 		}
 	}
 	c.overlay.OpenMenu(overlay.MenuSpec{Title: "stash", Items: items})
@@ -855,22 +818,22 @@ func (c *CommitModel) handleHistoryMenu(choice string) (tea.Cmd, bool) {
 	case "branch-delete", "branch-delete-force":
 		c.pending = pendingAction{}
 		force := choice == "branch-delete-force"
-		return c.runHistoryOp("delete "+p.name, func(ctx context.Context) error { return c.repo.DeleteBranch(ctx, p.name, force) }), true
+		return c.runOp("delete "+p.name, func(ctx context.Context) error { return c.repo.DeleteBranch(ctx, p.name, force) }), true
 	case "merge", "merge-ff", "merge-noff":
 		c.pending = pendingAction{}
 		opts := gitops.MergeOpts{FFOnly: choice == "merge-ff", NoFF: choice == "merge-noff"}
-		return c.runHistoryOp("merge "+p.name, func(ctx context.Context) error { return c.repo.Merge(ctx, p.name, opts) }), true
+		return c.runOp("merge "+p.name, func(ctx context.Context) error { return c.repo.Merge(ctx, p.name, opts) }), true
 	case "rebase", "rebase-autostash":
 		c.pending = pendingAction{}
 		opts := gitops.RebaseOpts{Autostash: choice == "rebase-autostash"}
-		return c.runHistoryOp("rebase onto "+p.name, func(ctx context.Context) error { return c.repo.Rebase(ctx, p.name, opts) }), true
+		return c.runOp("rebase onto "+p.name, func(ctx context.Context) error { return c.repo.Rebase(ctx, p.name, opts) }), true
 	case "reset-mixed", "reset-soft":
 		c.pending = pendingAction{}
 		mode := gitops.ResetMixed
 		if choice == "reset-soft" {
 			mode = gitops.ResetSoft
 		}
-		return c.runHistoryOp("reset to "+p.name, func(ctx context.Context) error { return c.repo.Reset(ctx, p.name, mode) }), true
+		return c.runOp("reset to "+p.name, func(ctx context.Context) error { return c.repo.Reset(ctx, p.name, mode) }), true
 	case "reset-hard":
 		// the only one that destroys uncommitted work, so it asks again
 		c.overlay.OpenConfirm(overlay.ConfirmSpec{
@@ -884,10 +847,10 @@ func (c *CommitModel) handleHistoryMenu(choice string) (tea.Cmd, bool) {
 		return nil, true
 	case "stash-pop":
 		c.pending = pendingAction{}
-		return c.runHistoryOp("pop "+p.name, func(ctx context.Context) error { return c.repo.StashPop(ctx, p.index) }), true
+		return c.runOp("pop "+p.name, func(ctx context.Context) error { return c.repo.StashPop(ctx, p.index, p.hash) }), true
 	case "stash-apply":
 		c.pending = pendingAction{}
-		return c.runHistoryOp("apply "+p.name, func(ctx context.Context) error { return c.repo.StashApply(ctx, p.index) }), true
+		return c.runOp("apply "+p.name, func(ctx context.Context) error { return c.repo.StashApply(ctx, p.index, p.hash) }), true
 	}
 	return nil, false
 }
@@ -896,13 +859,13 @@ func (c *CommitModel) handleHistoryMenu(choice string) (tea.Cmd, bool) {
 func (c *CommitModel) handleHistoryConfirmed(id string, p pendingAction) (tea.Cmd, bool) {
 	switch id {
 	case "checkout":
-		return c.runHistoryOp("checkout "+p.name, func(ctx context.Context) error { return c.repo.Checkout(ctx, p.name) }), true
+		return c.runOp("checkout "+p.name, func(ctx context.Context) error { return c.repo.Checkout(ctx, p.name) }), true
 	case "checkout-remote":
-		return c.runHistoryOp("checkout "+p.name, func(ctx context.Context) error { return c.repo.CheckoutRemote(ctx, p.name) }), true
+		return c.runOp("checkout "+p.name, func(ctx context.Context) error { return c.repo.CheckoutRemote(ctx, p.name) }), true
 	case "reset-hard":
-		return c.runHistoryOp("reset to "+p.name, func(ctx context.Context) error { return c.repo.Reset(ctx, p.name, gitops.ResetHard) }), true
+		return c.runOp("reset to "+p.name, func(ctx context.Context) error { return c.repo.Reset(ctx, p.name, gitops.ResetHard) }), true
 	case "stash-drop":
-		return c.runHistoryOp("drop "+p.name, func(ctx context.Context) error { return c.repo.StashDrop(ctx, p.index) }), true
+		return c.runOp("drop "+p.name, func(ctx context.Context) error { return c.repo.StashDrop(ctx, p.index, p.hash) }), true
 	}
 	return nil, false
 }
@@ -912,16 +875,16 @@ func (c *CommitModel) handleHistoryPrompt(id, value string, p pendingAction) (te
 	value = strings.TrimSpace(value)
 	switch id {
 	case "branch-create":
-		return c.runHistoryOp("create "+value, func(ctx context.Context) error { return c.repo.CreateBranch(ctx, value, p.name, true) }), true
+		return c.runOp("create "+value, func(ctx context.Context) error { return c.repo.CreateBranch(ctx, value, p.name, true) }), true
 	case "branch-rename":
-		return c.runHistoryOp("rename "+p.name, func(ctx context.Context) error { return c.repo.RenameBranch(ctx, p.name, value) }), true
+		return c.runOp("rename "+p.name, func(ctx context.Context) error { return c.repo.RenameBranch(ctx, p.name, value) }), true
 	case "upstream":
 		remote, branch, ok := strings.Cut(value, "/")
 		if !ok || remote == "" || branch == "" {
 			c.hint = "upstream must be remote/branch"
 			return nil, true
 		}
-		return c.runHistoryOp("set upstream", func(ctx context.Context) error { return c.repo.SetUpstream(ctx, p.name, remote, branch) }), true
+		return c.runOp("set upstream", func(ctx context.Context) error { return c.repo.SetUpstream(ctx, p.name, remote, branch) }), true
 	case "stash-message":
 		opts := gitops.StashPushOpts{Message: value}
 		switch p.id {
@@ -932,12 +895,7 @@ func (c *CommitModel) handleHistoryPrompt(id, value string, p pendingAction) (te
 		case "stash-staged":
 			opts.Staged = true
 		}
-		return c.runHistoryOp("stash", func(ctx context.Context) error { return c.repo.StashPush(ctx, opts) }), true
+		return c.runOp("stash", func(ctx context.Context) error { return c.repo.StashPush(ctx, opts) }), true
 	}
 	return nil, false
-}
-
-// runHistoryOp runs a write and refreshes the status plus the active tab.
-func (c *CommitModel) runHistoryOp(name string, fn func(ctx context.Context) error) tea.Cmd {
-	return c.runOp(name, fn)
 }

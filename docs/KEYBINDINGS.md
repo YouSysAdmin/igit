@@ -159,7 +159,7 @@ Some keys are deliberately left unbound because host terminals take them first,
 | `enter`      | `commit:confirm`             | select / open                                                                                        |
 | `space`      | `commit:stage_toggle`        | stage or unstage the file, the cursor line or the selected lines (a conflict opens the resolve menu) |
 | `s`          | `commit:stage_hunk`          | stage or unstage the change block under the cursor (the file in the side pane)                       |
-| `a`          | `commit:stage_all`           | stage all changes                                                                                    |
+| `a`          | `commit:stage_all`           | stage all changes (asks first when that would mark conflicts resolved)                               |
 | `u`          | `commit:unstage_all`         | unstage all changes                                                                                  |
 | `d`          | `commit:discard_changes`     | discard changes (asks for confirmation)                                                              |
 | `I`          | `commit:toggle_staged_view`  | switch between unstaged and staged diff                                                              |
