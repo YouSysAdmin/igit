@@ -13,6 +13,7 @@ func wheel(x, y int, down bool) tea.MouseMsg {
 	if down {
 		b = tea.MouseButtonWheelDown
 	}
+
 	return tea.MouseMsg{X: x, Y: y, Action: tea.MouseActionPress, Button: b}
 }
 
@@ -65,7 +66,7 @@ func TestCommitModel_MouseDiffPane(t *testing.T) {
 	c.Update(wheelDebounceMsg{gen: c.diff.wheel.gen})
 	assert.False(t, c.diff.wheel.renderPending)
 
-	// overlays swallow mouse events. an unsized model ignores them
+	// overlays swallow mouse events. An unsized model ignores them
 	c.Update(keyRunes("?"))
 	assert.Nil(t, c.Update(click(x, 3)))
 	assert.True(t, c.overlay.Active())

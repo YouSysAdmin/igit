@@ -25,20 +25,24 @@ func (o CommitOpts) args() []string {
 	if o.Amend {
 		args = append(args, "--amend")
 	}
+
 	if o.NoEdit {
 		args = append(args, "--no-edit")
 	}
+
 	if o.NoVerify {
 		args = append(args, "--no-verify")
 	}
+
 	if o.Signoff {
 		args = append(args, "--signoff")
 	}
+
 	return args
 }
 
 // CommitEditorCmd returns an interactive `git commit` that opens the user's
-// editor for the message. the caller runs it through tea.ExecProcess. When
+// editor for the message. The caller runs it through tea.ExecProcess. When
 // seed is non-empty it is written to a temp file and offered as the initial
 // message (--edit --file). cleanup removes that file and is safe to call
 // unconditionally.
@@ -54,6 +58,7 @@ func (g *Git) CommitEditorCmd(o CommitOpts, seed string) (cmd *exec.Cmd, cleanup
 		cleanup = remove
 		args = append(args, "--edit", "--file="+name)
 	}
+
 	return g.Command(nil, args...), cleanup, nil
 }
 
@@ -74,8 +79,10 @@ func (g *Git) LastCommitMessage(ctx context.Context) (string, error) {
 		if isUnborn(err) {
 			return "", nil
 		}
+
 		return "", err
 	}
+
 	return strings.TrimRight(out, "\n"), nil
 }
 
@@ -90,19 +97,23 @@ func (g *Git) CommitMessages(ctx context.Context, n int) ([]string, error) {
 	if n <= 0 {
 		return nil, nil
 	}
+
 	out, err := g.Run(ctx, git.RunOpts{Background: true}, "log", "-n", strconv.Itoa(n), "--no-show-signature", "-z", "--pretty=format:%B")
 	if err != nil {
 		if isUnborn(err) {
 			return nil, nil
 		}
+
 		return nil, err
 	}
+
 	var msgs []string
 	for m := range strings.SplitSeq(out, "\x00") {
 		if m = strings.TrimRight(m, "\n"); m != "" {
 			msgs = append(msgs, m)
 		}
 	}
+
 	return msgs, nil
 }
 
@@ -129,5 +140,6 @@ func (g *Git) CommitFileCmd(o CommitOpts, msg string) (cmd *exec.Cmd, cleanup fu
 	}
 
 	args := append(o.args(), "--cleanup=whitespace", "-F", name)
+
 	return g.Command(nil, args...), cleanup, nil
 }

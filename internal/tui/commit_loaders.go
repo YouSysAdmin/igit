@@ -60,8 +60,10 @@ const editorAbortMarker = "Aborting commit due to empty commit message"
 
 func (c *CommitModel) loadStatus(seq uint64) tea.Cmd {
 	repo := c.repo
+
 	return func() tea.Msg {
 		st, err := repo.Status(context.Background())
+
 		return commitStatusMsg{seq: seq, status: st, err: err}
 	}
 }
@@ -78,8 +80,10 @@ func (c *CommitModel) nextPaneSeq() uint64 {
 func (c *CommitModel) loadDiff(spec gitops.DiffSpec) tea.Cmd {
 	seq := c.nextPaneSeq()
 	repo := c.repo
+
 	return func() tea.Msg {
 		raw, err := repo.StagingDiff(context.Background(), spec)
+
 		return commitDiffMsg{seq: seq, spec: spec, raw: raw, err: err}
 	}
 }
@@ -91,6 +95,7 @@ func (c *CommitModel) runOp(name string, fn func(ctx context.Context) error) tea
 	if !c.beginOp(name) {
 		return nil
 	}
+
 	return func() tea.Msg {
 		return commitOpDoneMsg{name: name, err: fn(context.Background())}
 	}
@@ -101,9 +106,12 @@ func (c *CommitModel) runOp(name string, fn func(ctx context.Context) error) tea
 func (c *CommitModel) beginOp(name string) bool {
 	if c.busy != "" {
 		c.hint = c.busy + " in progress, wait for it to finish"
+
 		return false
 	}
+
 	c.busy = name
+
 	return true
 }
 
@@ -112,6 +120,7 @@ func (c *CommitModel) endOp() {
 	if c.hint == c.busy+" running" {
 		c.hint = ""
 	}
+
 	c.busy = ""
 }
 
@@ -119,11 +128,14 @@ func (c *CommitModel) handleStatusLoaded(msg commitStatusMsg) tea.Cmd {
 	if msg.seq != c.statusSeq {
 		return nil
 	}
+
 	if msg.err != nil {
 		log.Printf("[WARN] commit mode: status: %v", msg.err)
 		c.showError("status failed", msg.err)
+
 		return nil
 	}
+
 	c.status = msg.status
 	c.statusLoaded = true
 	before, _ := c.cursorFile()
@@ -135,6 +147,7 @@ func (c *CommitModel) handleStatusLoaded(msg commitStatusMsg) tea.Cmd {
 		if staged := c.scoped(c.status.Staged()); len(staged) > 0 {
 			c.list.SelectByKey("s:" + staged[0].Path)
 		}
+
 		c.leaveDiffPane()
 	}
 
@@ -156,13 +169,17 @@ func (c *CommitModel) handleDiffLoaded(msg commitDiffMsg) tea.Cmd {
 	if msg.seq != c.paneSeq {
 		return nil
 	}
+
 	if msg.err != nil {
 		log.Printf("[WARN] commit mode: diff %s: %v", msg.spec.Path, msg.err)
 		c.installRaw(msg.spec, "")
 		c.hint = "diff failed: " + msg.err.Error()
+
 		return nil
 	}
+
 	c.installRaw(msg.spec, msg.raw)
+
 	return nil
 }
 
@@ -171,9 +188,12 @@ func (c *CommitModel) handleOpDone(msg commitOpDoneMsg) tea.Cmd {
 	if msg.err != nil {
 		if errors.Is(msg.err, gitops.ErrNoChangesSelected) {
 			c.hint = "nothing to apply: select changed lines"
+
 			return nil
 		}
+
 		c.showError(msg.name+" failed", msg.err)
+
 		return c.Refresh()
 	}
 
@@ -186,6 +206,7 @@ func (c *CommitModel) handleProcessDone(msg commitProcessDoneMsg) tea.Cmd {
 	if msg.restoreMouse {
 		cmds = append(cmds, tea.EnableMouseCellMotion)
 	}
+
 	if msg.err != nil {
 		log.Printf("[WARN] commit mode: %s: %v", msg.name, msg.err)
 		c.reportProcessFailure(msg)
@@ -199,6 +220,7 @@ func (c *CommitModel) handleProcessDone(msg commitProcessDoneMsg) tea.Cmd {
 	}
 
 	cmds = append(cmds, c.Refresh())
+
 	return tea.Batch(cmds...)
 }
 
@@ -214,16 +236,20 @@ func (c *CommitModel) reportProcessFailure(msg commitProcessDoneMsg) {
 
 		return
 	}
+
 	if msg.name == opEditor {
 		c.hint = msg.name + " failed: " + msg.err.Error()
+
 		return
 	}
+
 	if output == "" {
 		output = msg.err.Error() + ", no output"
 		if isCommitOp(msg.name) {
 			output += ". a hook may have rejected the " + msg.name
 		}
 	}
+
 	c.overlay.OpenError(overlay.ErrorSpec{Title: msg.name + " failed", Summary: msg.err.Error(), Detail: output})
 }
 
@@ -234,5 +260,6 @@ func (c *CommitModel) showError(title string, err error) {
 	if gerr, ok := errors.AsType[*git.Error](err); ok {
 		detail = gerr.Detail()
 	}
+
 	c.overlay.OpenError(overlay.ErrorSpec{Title: title, Summary: err.Error(), Detail: detail})
 }

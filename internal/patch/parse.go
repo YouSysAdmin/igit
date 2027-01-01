@@ -28,6 +28,7 @@ func Parse(patchStr string) (*Patch, error) {
 			if err != nil {
 				return nil, err
 			}
+
 			current = &Hunk{oldStart: oldStart, newStart: newStart, headerContext: ctx, bodyLines: []*Line{}}
 			hunks = append(hunks, current)
 			inSectionHeader = false
@@ -40,6 +41,7 @@ func Parse(patchStr string) (*Patch, error) {
 			header = append(header, line)
 		}
 	}
+
 	return &Patch{hunks: hunks, header: header, multiFile: multiFile}, nil
 }
 
@@ -48,14 +50,17 @@ func headerInfo(header string) (oldStart, newStart int, ctx string, err error) {
 	if m == nil {
 		return 0, 0, "", fmt.Errorf("patch: malformed hunk header %q", header)
 	}
+
 	oldStart, err = strconv.Atoi(m[1])
 	if err != nil {
 		return 0, 0, "", fmt.Errorf("patch: hunk header %q: %w", header, err)
 	}
+
 	newStart, err = strconv.Atoi(m[2])
 	if err != nil {
 		return 0, 0, "", fmt.Errorf("patch: hunk header %q: %w", header, err)
 	}
+
 	return oldStart, newStart, m[3], nil
 }
 
@@ -63,6 +68,7 @@ func newBodyLine(line string) *Line {
 	if line == "" {
 		return &Line{Kind: KindContext, Content: ""}
 	}
+
 	return &Line{Kind: kindOf(line[0]), Content: line}
 }
 
@@ -77,5 +83,6 @@ func kindOf(first byte) LineKind {
 	case '\\':
 		return KindNoNewline
 	}
+
 	return KindContext
 }

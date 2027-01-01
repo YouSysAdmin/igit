@@ -99,6 +99,7 @@ func TestParse_DuplicateLastWriteWins(t *testing.T) {
 	for _, a := range got {
 		s.Add(a)
 	}
+
 	anns := s.Get("h.go")
 	require.Len(t, anns, 1)
 	assert.Equal(t, "new", anns[0].Comment)

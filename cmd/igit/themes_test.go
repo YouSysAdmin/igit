@@ -35,15 +35,19 @@ func testListThemeFiles(t *testing.T, dir string) []string {
 		if os.IsNotExist(err) {
 			return nil
 		}
+
 		require.NoError(t, err)
 	}
+
 	var names []string
 	for _, e := range entries {
 		if !e.IsDir() {
 			names = append(names, e.Name())
 		}
 	}
+
 	slices.Sort(names)
+
 	return names
 }
 
@@ -218,10 +222,12 @@ func TestColorFieldPtrs(t *testing.T) {
 		for key := range ptrs {
 			keys = append(keys, key)
 		}
+
 		slices.Sort(keys)
 		for i, key := range keys {
 			th.Colors[key] = fmt.Sprintf("#%02x%02x%02x", i*10, i*11, i*12)
 		}
+
 		applyTheme(&opts, th, theme.NewCatalog("").OptionalColorKeys())
 		collected := collectColors(opts)
 		for _, key := range keys {
@@ -844,7 +850,7 @@ func TestPatchConfigTheme_healsMisplacedThemeLine(t *testing.T) {
 // reproduces the hand-repair duplicate scenario flagged in post-merge review:
 // a user whose config was originally corrupted (theme = X in [color options])
 // adds a correct theme = Y in [Application Options] manually without deleting
-// the stray. the next patch must update the default line AND remove the stray,
+// the stray. The next patch must update the default line AND remove the stray,
 // otherwise go-flags keeps erroring on "unknown option: theme".
 func TestPatchConfigTheme_removesStrayDuplicates(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config")
@@ -879,6 +885,7 @@ func parsePatchedConfig(t *testing.T, path string) (options, error) {
 	if err := iniParser.ParseFile(path); err != nil {
 		return opts, fmt.Errorf("parse %s: %w", path, err)
 	}
+
 	return opts, nil
 }
 

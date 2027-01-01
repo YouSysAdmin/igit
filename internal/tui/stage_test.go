@@ -39,6 +39,7 @@ func newStageModel(t *testing.T, applicable bool) Model {
 	next, _ = m.handleFileLoaded(fileLoadedMsg{file: "a.go", seq: m.file.loadSeq, lines: stageLines()})
 	m = next.(Model)
 	m.layout.focus = paneDiff
+
 	return m
 }
 
@@ -47,6 +48,7 @@ func dispatch(t *testing.T, m Model, action keymap.Action) (Model, tea.Cmd) {
 	next, cmd := m.dispatchAction(action)
 	got, ok := next.(Model)
 	require.True(t, ok)
+
 	return got, cmd
 }
 
@@ -151,6 +153,7 @@ func TestStage_unavailable(t *testing.T) {
 		assert.Nil(t, cmd)
 		assert.Contains(t, m.transientHint(), "git working-tree review", string(a))
 	}
+
 	assert.True(t, m.StagePlan().Empty())
 }
 

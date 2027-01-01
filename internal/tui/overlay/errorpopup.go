@@ -59,12 +59,14 @@ func plainOutput(s string) string {
 	if !strings.Contains(s, "\r") {
 		return s
 	}
+
 	lines := strings.Split(s, "\n")
 	for i, line := range lines {
 		if _, after, ok := strings.CutLast(line, "\r"); ok {
 			lines[i] = after
 		}
 	}
+
 	return strings.Join(lines, "\n")
 }
 
@@ -78,8 +80,10 @@ func (e *errorOverlay) render(ctx RenderCtx, mgr *Manager) string {
 		for _, line := range e.wrapBody(e.spec.Summary, width) {
 			body = append(body, removed+line+string(style.ResetFg))
 		}
+
 		body = append(body, "")
 	}
+
 	body = append(body, e.wrapBody(e.spec.Detail, width)...)
 
 	first, last := e.window(len(body), max(ctx.Height-errorChromeLines, 1))
@@ -89,6 +93,7 @@ func (e *errorOverlay) render(ctx RenderCtx, mgr *Manager) string {
 	if len(body) > e.viewport {
 		footer = "↑/↓ scroll · [esc] close"
 	}
+
 	parts = append(parts, "", muted+footer+string(style.ResetFg))
 
 	return mgr.frame(ctx, style.StyleKeyInfoBox, e.popupWidth, cmp.Or(e.spec.Title, "error"), parts)

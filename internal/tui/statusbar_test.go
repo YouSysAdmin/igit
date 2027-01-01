@@ -34,6 +34,7 @@ func TestRenderLegend(t *testing.T) {
 		for _, k := range bare.KeysFor(keymap.ActionSearch) {
 			bare.Unbind(k)
 		}
+
 		assert.Empty(t, renderLegend(bare, 100, legendItem{action: keymap.ActionSearch, label: "search"}))
 	})
 }
@@ -46,6 +47,7 @@ func TestLegendKey(t *testing.T) {
 	for _, k := range bare.KeysFor(keymap.ActionHelp) {
 		bare.Unbind(k)
 	}
+
 	assert.Empty(t, legendKey(bare, keymap.ActionHelp), "an unbound action has no display key")
 }
 

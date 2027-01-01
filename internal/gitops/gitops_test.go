@@ -28,6 +28,7 @@ func setupRepo(t *testing.T) *Git {
 	writeRepoFile(t, dir, "a.txt", "one\ntwo\nthree\n")
 	gitRun(t, dir, "add", "a.txt")
 	gitRun(t, dir, "commit", "-q", "-m", "init")
+
 	return New(dir)
 }
 
@@ -84,6 +85,7 @@ func TestStatus_e2e(t *testing.T) {
 	for _, f := range st.Files {
 		byPath[f.Path] = f
 	}
+
 	assert.Equal(t, "AM", byPath["b.txt"].ShortStatus())
 	assert.True(t, byPath["c.txt"].Untracked)
 	renamed := byPath["sub dir/renamed.txt"]

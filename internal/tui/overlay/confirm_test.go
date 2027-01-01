@@ -44,9 +44,11 @@ func TestConfirmOverlay_keys(t *testing.T) {
 			if tc.want == OutcomeConfirmed {
 				assert.Equal(t, "discard:a.go", out.ConfirmID)
 			}
+
 			assert.Equal(t, tc.want == OutcomeNone, mgr.Active(), "overlay closes on every terminal outcome")
 		})
 	}
+
 	mgr := NewManager()
 	mgr.OpenConfirm(ConfirmSpec{ID: "x"})
 	assert.Equal(t, OutcomeClosed, mgr.HandleKey(runes("z"), keymap.ActionDismiss).Kind, "dismiss action closes")
@@ -116,7 +118,7 @@ func TestErrorOverlay(t *testing.T) {
 	assert.Contains(t, view, "patch failed")
 	assert.Contains(t, view, "scroll")
 
-	// scrolling keeps it open. any other key closes it
+	// scrolling keeps it open. Any other key closes it
 	assert.Equal(t, OutcomeNone, mgr.HandleKey(runes("j"), keymap.ActionDown).Kind)
 	assert.Equal(t, 1, mgr.errPop.offset)
 	assert.Equal(t, OutcomeNone, mgr.HandleKey(tea.KeyMsg{Type: tea.KeyDown}, "").Kind)

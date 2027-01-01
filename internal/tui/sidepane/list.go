@@ -12,7 +12,7 @@ import (
 // ListRow is one line of a List: either a section header (Section=true, not
 // selectable) or an item. Key identifies an item across rebuilds so the cursor
 // can stay on the same entry after a refresh. Prefix is pre-rendered ANSI text
-// (a status mark, for example) drawn before Text. it is replaced by PlainPrefix
+// (a status mark, for example) drawn before Text. It is replaced by PlainPrefix
 // on the selected row, whose background would otherwise swallow the colors.
 type ListRow struct {
 	Key         string
@@ -21,6 +21,7 @@ type ListRow struct {
 	PlainPrefix string
 	Section     bool
 	TailCut     bool // truncate the end of a long Text (commit subjects) instead of its start (paths)
+
 	// Accent lifts the row out of the list in the accent color, for the one
 	// entry the list is built around such as the checked-out branch. The cursor
 	// row keeps its own styling.
@@ -46,10 +47,12 @@ func (l *List) SetRows(rows []ListRow) {
 	if r, ok := l.Cursor(); ok {
 		prevKey = r.Key
 	}
+
 	l.rows = rows
 	if prevKey != "" && l.SelectByKey(prevKey) {
 		return
 	}
+
 	l.cursor = l.nearestItem(min(l.cursor, len(rows)-1))
 }
 
@@ -98,6 +101,7 @@ func (l *List) Cursor() (ListRow, bool) {
 	if l.cursor < 0 || l.cursor >= len(l.rows) || l.rows[l.cursor].Section {
 		return ListRow{}, false
 	}
+
 	return l.rows[l.cursor], true
 }
 
@@ -110,9 +114,11 @@ func (l *List) SelectByKey(key string) bool {
 	for i, r := range l.rows {
 		if !r.Section && r.Key == key {
 			l.cursor = i
+
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -121,7 +127,9 @@ func (l *List) SelectIndex(idx int) bool {
 	if idx < 0 || idx >= len(l.rows) || l.rows[idx].Section {
 		return false
 	}
+
 	l.cursor = idx
+
 	return true
 }
 
@@ -131,6 +139,7 @@ func (l *List) Move(m Motion, count ...int) {
 	if len(count) > 0 {
 		n = max(count[0], 1)
 	}
+
 	switch m {
 	case MotionUp:
 		l.step(-1)
@@ -153,6 +162,7 @@ func (l *List) step(dir int) {
 	for i := l.cursor + dir; i >= 0 && i < len(l.rows); i += dir {
 		if !l.rows[i].Section {
 			l.cursor = i
+
 			return
 		}
 	}
@@ -167,6 +177,7 @@ func (l *List) nearestItem(idx int) int {
 			return i
 		}
 	}
+
 	return l.nearestItemBackward(idx)
 }
 
@@ -178,11 +189,13 @@ func (l *List) nearestItemBackward(idx int) int {
 			return i
 		}
 	}
+
 	for i := idx + 1; i < len(l.rows); i++ {
 		if !l.rows[i].Section {
 			return i
 		}
 	}
+
 	return 0
 }
 
@@ -213,8 +226,10 @@ func (l *List) Render(r ListRender) string {
 		if empty == "" {
 			empty = "  nothing here"
 		}
+
 		return empty
 	}
+
 	l.EnsureVisible(r.Height)
 	end := min(l.offset+r.Height, len(l.rows))
 	maxWidth := max(r.Width-2, 1)
@@ -234,10 +249,12 @@ func (l *List) Render(r ListRender) string {
 			text := fitRow(row.Prefix, row.Text, maxWidth, row.TailCut)
 			b.WriteString(r.Resolver.Style(style.StyleKeyFileEntry).Render(text))
 		}
+
 		if idx < end-1 {
 			b.WriteString("\n")
 		}
 	}
+
 	return b.String()
 }
 
@@ -249,6 +266,7 @@ func fitRow(prefix, text string, width int, tailCut bool) string {
 	if budget <= 0 {
 		return prefix
 	}
+
 	if lipgloss.Width(text) > budget {
 		if tailCut {
 			text = TruncateRight(text, budget)
@@ -256,6 +274,7 @@ func fitRow(prefix, text string, width int, tailCut bool) string {
 			text = style.TruncateLeftToWidth(text, budget)
 		}
 	}
+
 	return prefix + text
 }
 

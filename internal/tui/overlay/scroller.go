@@ -10,7 +10,7 @@ import (
 const scrollEndSentinel = 1 << 30
 
 // WheelStep is the offset delta applied per plain wheel notch inside overlay
-// popups. exported so the tui package can reuse the same constant for diff-pane wheel
+// popups. Exported so the tui package can reuse the same constant for diff-pane wheel
 // scrolling - keeps the feel consistent across overlay and non-overlay panes.
 const WheelStep = 3
 

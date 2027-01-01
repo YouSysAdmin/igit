@@ -24,11 +24,14 @@ func (g *Git) ApplyPatch(ctx context.Context, patchText string, o ApplyOpts) err
 	if o.Cached {
 		args = append(args, "--cached")
 	}
+
 	if o.Reverse {
 		args = append(args, "--reverse")
 	}
+
 	args = append(args, "-")
 	_, err := g.Run(ctx, git.RunOpts{RetryLocked: true, Stdin: strings.NewReader(patchText)}, args...)
+
 	return err
 }
 

@@ -91,6 +91,7 @@ func TestResolver_Color_coversAllKeys(t *testing.T) {
 				if k == ColorKeyUnknown {
 					continue
 				}
+
 				// no panic = switch handles every key
 				_ = r.Color(k)
 			}
@@ -213,6 +214,7 @@ func TestResolver_Style_coversAllKeys(t *testing.T) {
 				if k == StyleKeyUnknown {
 					continue
 				}
+
 				// exhaustiveness check: no panic for any defined key.
 				// lipgloss.Style is a struct value type so NotNil would be tautological.
 				_ = r.Style(k)

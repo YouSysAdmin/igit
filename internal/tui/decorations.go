@@ -71,6 +71,7 @@ func (m Model) decorations() decorations {
 	if m.host.annotationsHidden {
 		return d
 	}
+
 	all := m.store.Get(m.file.name)
 	d.comments = make(map[annotLineKey]string, len(all))
 	d.remotes = m.remoteByKey
@@ -80,8 +81,10 @@ func (m Model) decorations() decorations {
 			d.hasFile = true
 			continue
 		}
+
 		d.comments[annotLineKey{line: a.Line, changeType: git.ChangeType(a.Type)}] = a.Comment
 	}
+
 	return d
 }
 
@@ -91,7 +94,9 @@ func (m Model) decorationsFor(d decorations, dl git.DiffLine) (comment string, h
 	if dl.ChangeType == git.ChangeDivider {
 		return "", false, nil
 	}
+
 	num := m.diffLineNum(dl)
 	comment, has = d.comments[annotLineKey{line: num, changeType: dl.ChangeType}]
+
 	return comment, has, d.remotes[m.annotationKey(num, string(dl.ChangeType))]
 }

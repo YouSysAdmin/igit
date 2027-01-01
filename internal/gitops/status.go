@@ -43,10 +43,11 @@ func (f StatusEntry) HasUnstaged() bool {
 	if f.Ignored {
 		return false
 	}
+
 	return f.Untracked || f.Conflict || f.Worktree.changed()
 }
 
-// changed reports whether the code denotes a modification. both the porcelain
+// changed reports whether the code denotes a modification. Both the porcelain
 // "." and the zero value mean unmodified.
 func (c ChangeCode) changed() bool { return c != Unmodified && c != 0 }
 
@@ -71,6 +72,7 @@ func (f StatusEntry) ShortStatus() string {
 	case f.Conflict:
 		return f.ConflictXY
 	}
+
 	return string(f.Index.short()) + string(f.Worktree.short())
 }
 
@@ -78,6 +80,7 @@ func (c ChangeCode) short() byte {
 	if !c.changed() {
 		return ' '
 	}
+
 	return byte(c)
 }
 
@@ -98,6 +101,7 @@ type Status struct {
 	Head       BranchHead
 	StashCount int
 	Files      []StatusEntry
+
 	// InProgress names a merge, rebase, cherry-pick, revert or bisect the
 	// working tree is in the middle of. Porcelain status does not report one,
 	// it is read from the sequencer files.
@@ -125,7 +129,9 @@ func (s Status) filter(keep func(StatusEntry) bool) []StatusEntry {
 			out = append(out, f)
 		}
 	}
+
 	slices.SortFunc(out, func(a, b StatusEntry) int { return cmp.Compare(a.Path, b.Path) })
+
 	return out
 }
 
@@ -138,16 +144,19 @@ func (g *Git) Status(ctx context.Context) (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
+
 	st, err := parseStatusV2(out)
 	if err != nil {
 		return Status{}, err
 	}
+
 	st.InProgress = g.InProgress(ctx)
+
 	return st, nil
 }
 
 // parseStatusV2 parses `git status --porcelain=v2 -z --branch --show-stash`
-// output. Records are NUL-terminated. a rename/copy record is followed by one
+// output. Records are NUL-terminated. A rename/copy record is followed by one
 // extra NUL-terminated field holding the original path.
 func parseStatusV2(out string) (Status, error) {
 	var st Status
@@ -157,6 +166,7 @@ func parseStatusV2(out string) (Status, error) {
 		if rec == "" {
 			continue
 		}
+
 		switch rec[0] {
 		case '#':
 			parseHeader(&st, rec)
@@ -165,15 +175,18 @@ func parseStatusV2(out string) (Status, error) {
 			if err != nil {
 				return Status{}, err
 			}
+
 			st.Files = append(st.Files, f)
 		case '2':
 			if i+1 >= len(tokens) || tokens[i+1] == "" {
 				return Status{}, fmt.Errorf("status: rename record %q has no original path", rec)
 			}
+
 			f, err := parseRename(rec, tokens[i+1])
 			if err != nil {
 				return Status{}, err
 			}
+
 			i++
 			st.Files = append(st.Files, f)
 		case 'u':
@@ -181,6 +194,7 @@ func parseStatusV2(out string) (Status, error) {
 			if err != nil {
 				return Status{}, err
 			}
+
 			st.Files = append(st.Files, f)
 		case '?':
 			st.Files = append(st.Files, StatusEntry{Path: rec[2:], Untracked: true, Index: '?', Worktree: '?'})
@@ -190,6 +204,7 @@ func parseStatusV2(out string) (Status, error) {
 			return Status{}, fmt.Errorf("status: unrecognized record %q", rec)
 		}
 	}
+
 	return st, nil
 }
 
@@ -199,6 +214,7 @@ func parseHeader(st *Status, rec string) {
 	if len(fields) < 3 {
 		return
 	}
+
 	switch fields[1] {
 	case "branch.oid":
 		if fields[2] == "(initial)" {
@@ -222,6 +238,7 @@ func parseHeader(st *Status, rec string) {
 			st.Head.Ahead, _ = strconv.Atoi(strings.TrimPrefix(fields[2], "+"))
 			st.Head.Behind, _ = strconv.Atoi(strings.TrimPrefix(fields[3], "-"))
 		}
+
 		st.Head.UpstreamGone = false
 	case "stash":
 		st.StashCount, _ = strconv.Atoi(fields[2])
@@ -234,12 +251,15 @@ func parseOrdinary(rec string) (StatusEntry, error) {
 	if len(fields) < 9 {
 		return StatusEntry{}, fmt.Errorf("status: malformed entry %q", rec)
 	}
+
 	f, err := xyStatus(fields[1], rec)
 	if err != nil {
 		return StatusEntry{}, err
 	}
+
 	f.Submodule = strings.HasPrefix(fields[2], "S")
 	f.Path = fields[8]
+
 	return f, nil
 }
 
@@ -250,13 +270,16 @@ func parseRename(rec, origPath string) (StatusEntry, error) {
 	if len(fields) < 10 {
 		return StatusEntry{}, fmt.Errorf("status: malformed rename entry %q", rec)
 	}
+
 	f, err := xyStatus(fields[1], rec)
 	if err != nil {
 		return StatusEntry{}, err
 	}
+
 	f.Submodule = strings.HasPrefix(fields[2], "S")
 	f.Path = fields[9]
 	f.OrigPath = origPath
+
 	return f, nil
 }
 
@@ -266,9 +289,11 @@ func parseUnmerged(rec string) (StatusEntry, error) {
 	if len(fields) < 11 {
 		return StatusEntry{}, fmt.Errorf("status: malformed unmerged entry %q", rec)
 	}
+
 	if len(fields[1]) != 2 {
 		return StatusEntry{}, fmt.Errorf("status: malformed XY in %q", rec)
 	}
+
 	return StatusEntry{
 		Path:       fields[10],
 		Index:      ChangeCode(fields[1][0]),
@@ -283,5 +308,6 @@ func xyStatus(xy, rec string) (StatusEntry, error) {
 	if len(xy) != 2 {
 		return StatusEntry{}, fmt.Errorf("status: malformed XY in %q", rec)
 	}
+
 	return StatusEntry{Index: ChangeCode(xy[0]), Worktree: ChangeCode(xy[1])}, nil
 }

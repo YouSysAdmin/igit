@@ -19,7 +19,7 @@ import (
 
 // prSubcommandName and mrSubcommandName are the positional words that review
 // a pull or merge request: `igit pr [number|url|branch]`, `igit mr` is the
-// same thing in GitLab words. the service comes from the remote, not the word.
+// same thing in GitLab words. The service comes from the remote, not the word.
 const (
 	prSubcommandName = "pr"
 	mrSubcommandName = "mr"
@@ -32,11 +32,14 @@ func validatePRFlags(opts options) error {
 		if opts.Review.Since != "" {
 			return errors.New("--since is only valid with igit pr")
 		}
+
 		return nil
 	}
+
 	if opts.Review.Staged {
 		return errors.New("igit pr cannot be used with --staged")
 	}
+
 	return nil
 }
 
@@ -96,37 +99,42 @@ func (s prSession) scope(opts options) options {
 	return opts
 }
 
-// pickFunc lets the user choose one of the open pull requests. it returns the
+// pickFunc lets the user choose one of the open pull requests. It returns the
 // chosen item's ID or "" when the choice was abandoned.
 type pickFunc func(items []tui.PickItem) (string, error)
 
 // preparePullRequest picks the service from the origin remote (or the --forge
 // override), resolves the request with its CLI from inside the current clone
-// and fetches the commits it needs. the caller then reviews
+// and fetches the commits it needs. The caller then reviews
 // pr.MergeBase..pr.HeadSHA like any two-ref diff. Without a ref and without a
 // request for the checked-out branch, the open requests are offered through
-// the picker pickFor builds. Existing review comments are loaded too. a
+// the picker pickFor builds. Existing review comments are loaded too. A
 // failure there is only a warning on warn.
 func preparePullRequest(ctx context.Context, r prRequest) (prSession, error) {
 	cwd, err := os.Getwd()
 	if err != nil {
 		return prSession{}, fmt.Errorf("current directory: %w", err)
 	}
+
 	root, ok := git.DiscoverRoot(cwd)
 	if !ok {
 		return prSession{}, errors.New("igit pr must run inside a clone of the repository the request belongs to")
 	}
+
 	hub, err := forge.Open(ctx, root, r.forge)
 	if err != nil {
 		return prSession{}, fmt.Errorf("pick the code host: %w", err)
 	}
+
 	noun := forge.KindNoun(hub.Kind())
 	if aerr := hub.Available(); aerr != nil {
 		return prSession{}, fmt.Errorf("%s: %w", noun, aerr)
 	}
+
 	if r.pickFor != nil {
 		r.pick = r.pickFor("Open " + noun + "s")
 	}
+
 	return prepareWithHub(ctx, hub, root, r)
 }
 
@@ -141,7 +149,7 @@ type prRequest struct {
 	warn    io.Writer
 }
 
-// prepareWithHub is preparePullRequest after the client exists. tests call it
+// prepareWithHub is preparePullRequest after the client exists. Tests call it
 // with a fake runner.
 func prepareWithHub(ctx context.Context, hub forge.Client, root string, r prRequest) (prSession, error) {
 	noun := forge.KindNoun(hub.Kind())
@@ -150,13 +158,16 @@ func prepareWithHub(ctx context.Context, hub forge.Client, root string, r prRequ
 		if r.ref != "" || r.pick == nil || !hub.IsNoRequest(err) {
 			return prSession{}, fmt.Errorf("%s: %w", noun, err)
 		}
+
 		if pr, err = pickPullRequest(ctx, hub, r.pick, err); err != nil {
 			return prSession{}, err
 		}
 	}
+
 	if perr := hub.Prepare(ctx, &pr); perr != nil {
 		return prSession{}, fmt.Errorf("%s: %w", noun, perr)
 	}
+
 	sess := prSession{pr: pr, hub: hub}
 	if r.since != "" {
 		// resolved before the program starts: a range git cannot read would
@@ -165,11 +176,14 @@ func prepareWithHub(ctx context.Context, hub forge.Client, root string, r prRequ
 			return prSession{}, err
 		}
 	}
+
 	comments, cerr := hub.Comments(ctx, pr)
 	if cerr != nil && r.warn != nil {
 		_, _ = fmt.Fprintf(r.warn, "warning: existing review comments not loaded: %v\n", cerr)
 	}
+
 	sess.notes = remoteNotes(comments)
+
 	return sess, nil
 }
 
@@ -184,12 +198,15 @@ func resolveBaseline(ctx context.Context, hub forge.Client, pr forge.PullRequest
 		if err != nil {
 			return "", fmt.Errorf("--since %s: %w", r.since, err)
 		}
+
 		return describeBaseline(b, pr, r.warn), nil
 	}
+
 	b, err := hub.Since(ctx, pr, "")
 	if err != nil {
 		return "", fmt.Errorf("--since=review: %w", err)
 	}
+
 	if b.Commit == "" {
 		if hist := historyCommitFor(r.opts, root, pr); hist != "" {
 			// best effort: a draft keeps a short hash, which cannot be fetched
@@ -199,10 +216,13 @@ func resolveBaseline(ctx context.Context, hub forge.Client, pr forge.PullRequest
 			}
 		}
 	}
+
 	if b.Commit == "" {
 		warnf(r.warn, "no submitted review of %s found, showing the full request diff", pr.Name())
+
 		return "", nil
 	}
+
 	return describeBaseline(b, pr, r.warn), nil
 }
 
@@ -219,6 +239,7 @@ func describeBaseline(b forge.Baseline, pr forge.PullRequest, warn io.Writer) st
 	case b.Merged:
 		warnf(warn, "the base branch was merged in since %s, the range also carries that", textutil.ShortSHA(b.Commit))
 	}
+
 	return b.Commit
 }
 
@@ -254,6 +275,7 @@ func warnf(w io.Writer, format string, args ...any) {
 	if w == nil {
 		return
 	}
+
 	_, _ = fmt.Fprintf(w, "warning: "+format+"\n", args...)
 }
 
@@ -265,32 +287,40 @@ func pickPullRequest(ctx context.Context, hub forge.Client, pick pickFunc, noPR 
 	if err != nil {
 		return forge.PullRequest{}, fmt.Errorf("%s: %w", noun, err)
 	}
+
 	if len(list) == 0 {
 		return forge.PullRequest{}, fmt.Errorf("%s: %w", noun, noPR)
 	}
+
 	sigil := "#"
 	if hub.Kind() == forge.KindGitLab {
 		sigil = "!"
 	}
+
 	items := make([]tui.PickItem, 0, len(list))
 	for _, s := range list {
 		label := fmt.Sprintf("%s%d  %s", sigil, s.Number, s.Title)
 		if s.Draft {
 			label += "  [draft]"
 		}
+
 		items = append(items, tui.PickItem{ID: strconv.Itoa(s.Number), Label: label, Detail: s.Author + " · " + s.Branch})
 	}
+
 	id, err := pick(items)
 	if err != nil {
 		return forge.PullRequest{}, fmt.Errorf("choose %s: %w", noun, err)
 	}
+
 	if id == "" {
 		return forge.PullRequest{}, fmt.Errorf("no %s chosen", noun)
 	}
+
 	pr, err := hub.Resolve(ctx, id)
 	if err != nil {
 		return forge.PullRequest{}, fmt.Errorf("%s: %w", noun, err)
 	}
+
 	return pr, nil
 }
 
@@ -306,6 +336,7 @@ func remoteNotes(comments []forge.LineComment) []tui.RemoteNote {
 			Outdated: c.Outdated, OrigPath: c.OrigPath, OrigLine: c.OrigLine,
 		})
 	}
+
 	return notes
 }
 
@@ -323,6 +354,7 @@ func (r prReviewer) Verdicts() []tui.PREvent {
 	for _, e := range events {
 		out = append(out, tui.PREvent(e))
 	}
+
 	return out
 }
 
@@ -331,6 +363,7 @@ func (r prReviewer) Plan(ctx context.Context, annots []annot.Annotation) (tui.PR
 	if err != nil {
 		return tui.PRPlan{}, fmt.Errorf("plan review: %w", err)
 	}
+
 	return tui.PRPlan{Comments: len(plan.Comments), InBody: len(plan.Outside)}, nil
 }
 
@@ -358,16 +391,20 @@ func prSubmissionNote(sub *tui.PRSubmission, noun string) string {
 	if sub == nil {
 		return ""
 	}
+
 	verb := map[tui.PREvent]string{tui.PRComment: "commented on", tui.PRApprove: "approved", tui.PRRequestChanges: "requested changes on"}[sub.Event]
 	if verb == "" {
 		verb = "reviewed"
 	}
+
 	note := fmt.Sprintf("%s the %s", verb, noun)
 	if sub.Comments > 0 {
 		note += fmt.Sprintf(" with %d %s", sub.Comments, textutil.Plural(sub.Comments, "comment", "comments"))
 	}
+
 	if sub.InBody > 0 {
 		note += fmt.Sprintf(" (%d in the review body)", sub.InBody)
 	}
+
 	return note + ": " + sub.URL
 }

@@ -40,6 +40,7 @@ func (f *filePickerOverlay) applyFilter() {
 			f.entries = append(f.entries, path)
 		}
 	}
+
 	f.reset(len(f.entries))
 }
 
@@ -72,10 +73,12 @@ func (f *filePickerOverlay) formatEntry(path string, width int, selected bool, r
 	if selected {
 		return selectedRow(display, width, resolver)
 	}
+
 	normal := string(resolver.Color(style.ColorKeyNormalFg))
 	if normal == "" {
 		return "  " + display
 	}
+
 	return "  " + normal + display + string(style.ResetFg)
 }
 
@@ -85,14 +88,17 @@ func (f *filePickerOverlay) truncateFilePath(path string, width int) string {
 	if width <= 0 {
 		return ""
 	}
+
 	if runewidth.StringWidth(path) <= width {
 		return path
 	}
+
 	base := filepath.Base(path)
 	candidate := "…/" + base
 	if runewidth.StringWidth(candidate) <= width {
 		return candidate
 	}
+
 	return style.TruncateLeftToWidth(base, width)
 }
 
@@ -123,6 +129,7 @@ func (f *filePickerOverlay) handleKey(msg tea.KeyMsg, action keymap.Action) Outc
 		if f.filter == "" {
 			return Outcome{Kind: OutcomeClosed}
 		}
+
 		f.filter = ""
 		f.applyFilter()
 	}
@@ -143,6 +150,7 @@ func (f *filePickerOverlay) handleMouse(msg tea.MouseMsg) Outcome {
 	if f.handleClick(msg) {
 		return f.chooseCurrent()
 	}
+
 	f.handleWheel(msg)
 
 	return Outcome{Kind: OutcomeNone}

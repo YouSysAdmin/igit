@@ -16,6 +16,7 @@ func (g *Git) ConflictRegions(path string) ([]conflict.Region, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	return conflict.Parse(body), nil
 }
 
@@ -30,18 +31,22 @@ func (g *Git) ResolveConflictRegion(path string, region conflict.Region, choice 
 	if err != nil {
 		return fmt.Errorf("read %s: %w", path, err)
 	}
+
 	body, err := g.readWorktreeFile(path)
 	if err != nil {
 		return err
 	}
+
 	next, err := conflict.Resolve(body, region, choice)
 	if err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
+
 	// the file keeps its mode, an executable script must stay executable
 	if err := os.WriteFile(full, []byte(next), info.Mode().Perm()); err != nil {
 		return fmt.Errorf("write %s: %w", path, err)
 	}
+
 	return nil
 }
 
@@ -51,5 +56,6 @@ func (g *Git) readWorktreeFile(path string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("read %s: %w", path, err)
 	}
+
 	return string(body), nil
 }

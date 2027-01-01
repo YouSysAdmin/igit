@@ -186,6 +186,7 @@ func TestModel_StatusBarModeIndicators(t *testing.T) {
 		if !m.tree.FilterActive() {
 			m.tree.ToggleFilter(map[string]bool{"a.go": true})
 		}
+
 		status := m.statusBarText()
 		assert.Contains(t, status, "▼")
 		assert.Contains(t, status, "◉")
@@ -196,6 +197,7 @@ func TestModel_StatusBarModeIndicators(t *testing.T) {
 		if m.tree.FilterActive() {
 			m.tree.ToggleFilter(nil) // toggle filter off
 		}
+
 		status := m.statusBarText()
 		assert.Contains(t, status, "▼", "always shown, muted when inactive")
 		assert.Contains(t, status, "◉", "always shown, muted when inactive")
@@ -606,6 +608,7 @@ func TestModel_ViewPaneLayout(t *testing.T) {
 			if w == 0 {
 				continue // skip empty trailing lines
 			}
+
 			assert.Equal(t, m.layout.width, w, "line %d should be full width (%d), got %d", i, m.layout.width, w)
 		}
 
@@ -719,6 +722,7 @@ func TestModel_SingleFileKeys(t *testing.T) {
 		plainRes := style.PlainResolver()
 		m.resolver = plainRes
 		m.renderer = style.NewRenderer(plainRes)
+
 		return m
 	}
 
@@ -1066,6 +1070,7 @@ func TestModel_ViewScrollbarThumb(t *testing.T) {
 					rows = append(rows, i)
 				}
 			}
+
 			return rows
 		}
 
@@ -1081,7 +1086,7 @@ func TestModel_ViewScrollbarThumb(t *testing.T) {
 	})
 
 	t.Run("thumb appears with paneTree focus", func(t *testing.T) {
-		// scrollbar must work regardless of which pane has focus. with
+		// scrollbar must work regardless of which pane has focus. With
 		// paneTree focus the diff pane uses StyleKeyDiffPane (inactive border
 		// color) instead of StyleKeyDiffPaneActive (accent). lipgloss might in
 		// principle emit the inactive border via a different code path. assert
@@ -1103,6 +1108,7 @@ func TestModel_ViewScrollbarThumb(t *testing.T) {
 		for i := range files {
 			files[i] = fmt.Sprintf("pkg/file-%04d.go", i)
 		}
+
 		m := testModel(files, nil)
 		m.tree = testNewFileTree(files)
 		m.file.name = files[0]
@@ -1121,6 +1127,7 @@ func TestModel_ViewScrollbarThumb(t *testing.T) {
 		for i := range files {
 			files[i] = fmt.Sprintf("pkg/file-%04d.go", i)
 		}
+
 		m := testModel(files, nil)
 		m.tree = testNewFileTree(files)
 		m.tree.Move(sidepane.MotionLast)
@@ -1137,12 +1144,13 @@ func TestModel_ViewScrollbarThumb(t *testing.T) {
 
 	t.Run("navigation tree thumb appears with paneDiff focus", func(t *testing.T) {
 		// inactive-border style emits a different ANSI envelope around the right
-		// border rune than the active style. the rune-level slice replacement must
+		// border rune than the active style. The rune-level slice replacement must
 		// land correctly regardless of the surrounding bytes.
 		files := make([]string, 1000)
 		for i := range files {
 			files[i] = fmt.Sprintf("pkg/file-%04d.go", i)
 		}
+
 		m := testModel(files, nil)
 		m.tree = testNewFileTree(files)
 		m.file.name = files[0]
@@ -1174,6 +1182,7 @@ func TestModel_ViewScrollbarThumb(t *testing.T) {
 				thumbRowsFound = append(thumbRowsFound, i)
 			}
 		}
+
 		require.NotEmpty(t, thumbRowsFound, "thumb must appear despite long filename")
 		assert.Equal(t, diffScrollbarFirstViewportRow, thumbRowsFound[0],
 			"long filename must be truncated so thumb still starts at row %d (header stays single-line)",
@@ -1193,6 +1202,7 @@ func TestModel_StatusBarSanitizesFilename(t *testing.T) {
 	tests := []struct {
 		name     string
 		filename string
+
 		// chars that must NOT appear anywhere in the rendered status bar
 		forbidden []string
 	}{
@@ -1213,6 +1223,7 @@ func TestModel_StatusBarSanitizesFilename(t *testing.T) {
 			for _, c := range tt.forbidden {
 				assert.NotContains(t, status, c, "status bar must strip control/format byte %q", c)
 			}
+
 			// status bar must remain a single visual line
 			assert.NotContains(t, status, "\n", "status bar must never contain a literal newline")
 		})
@@ -1252,6 +1263,7 @@ func TestModel_TruncateHeaderTitle(t *testing.T) {
 			if tt.paneW > 0 {
 				assert.LessOrEqual(t, lipgloss.Width(got), tt.paneW, "truncated header must fit in paneW")
 			}
+
 			// invariant the scrollbar relies on: result must be a single line
 			assert.NotContains(t, got, "\n", "header must never contain newlines")
 		})

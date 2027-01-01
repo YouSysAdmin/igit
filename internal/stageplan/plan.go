@@ -29,6 +29,7 @@ func (r Range) Covers(oldNum, newNum int) bool {
 	if newNum > 0 && r.NewStart > 0 && newNum >= r.NewStart && newNum <= r.NewEnd {
 		return true
 	}
+
 	return oldNum > 0 && r.OldStart > 0 && oldNum >= r.OldStart && oldNum <= r.OldEnd
 }
 
@@ -43,18 +44,23 @@ func NewRange(block []git.DiffLine) Range {
 			if r.NewStart == 0 || dl.NewNum < r.NewStart {
 				r.NewStart = dl.NewNum
 			}
+
 			r.NewEnd = max(r.NewEnd, dl.NewNum)
 		case git.ChangeRemove:
 			if r.OldStart == 0 || dl.OldNum < r.OldStart {
 				r.OldStart = dl.OldNum
 			}
+
 			r.OldEnd = max(r.OldEnd, dl.OldNum)
 		case git.ChangeContext, git.ChangeDivider:
 			continue
 		}
+
 		changes = append(changes, dl)
 	}
+
 	r.Hash = HashLines(changes)
+
 	return r
 }
 
@@ -68,6 +74,7 @@ func HashLines(changes []git.DiffLine) string {
 		h.Write([]byte(strings.TrimSuffix(dl.Content, "\r")))
 		h.Write([]byte{'\n'})
 	}
+
 	return hex.EncodeToString(h.Sum(nil))
 }
 
@@ -122,6 +129,7 @@ func (p *Plan) Marks(path string) (FileMarks, bool) {
 	if !ok {
 		return FileMarks{}, false
 	}
+
 	marks := *m
 	marks.Ranges = slices.Clone(m.Ranges)
 
@@ -134,6 +142,7 @@ func (p *Plan) Has(path string) bool { _, ok := p.files[path]; return ok }
 // IsWhole reports whether the whole file is marked.
 func (p *Plan) IsWhole(path string) bool {
 	m, ok := p.files[path]
+
 	return ok && m.Whole
 }
 
@@ -142,10 +151,13 @@ func (p *Plan) IsWhole(path string) bool {
 func (p *Plan) ToggleFile(path string) bool {
 	if p.IsWhole(path) {
 		p.Remove(path)
+
 		return false
 	}
+
 	p.files[path] = &FileMarks{Whole: true}
 	p.version++
+
 	return true
 }
 
@@ -160,19 +172,24 @@ func (p *Plan) ToggleRange(path string, r Range) bool {
 			if len(m.Ranges) == 0 {
 				delete(p.files, path)
 			}
+
 			p.version++
+
 			return false
 		}
 	}
+
 	if !ok || m.Whole {
 		m = &FileMarks{}
 		p.files[path] = m
 	}
+
 	m.Ranges = append(m.Ranges, r)
 	slices.SortFunc(m.Ranges, func(a, b Range) int {
 		return cmp.Compare(max(a.NewStart, a.OldStart), max(b.NewStart, b.OldStart))
 	})
 	p.version++
+
 	return true
 }
 
@@ -194,14 +211,17 @@ func (p *Plan) Covers(path string, oldNum, newNum int) bool {
 	if !ok {
 		return false
 	}
+
 	if m.Whole {
 		return true
 	}
+
 	for _, r := range m.Ranges {
 		if r.Covers(oldNum, newNum) {
 			return true
 		}
 	}
+
 	return false
 }
 

@@ -36,6 +36,7 @@ func (g *GitHub) Available() error {
 	if _, err := exec.LookPath("gh"); err != nil {
 		return errors.New("igit pr needs the GitHub CLI: install gh and run `gh auth login`")
 	}
+
 	return nil
 }
 
@@ -84,11 +85,13 @@ func (g *GitHub) Resolve(ctx context.Context, ref string) (PullRequest, error) {
 	if ref != "" {
 		args = append(args, ref)
 	}
+
 	args = append(args, "--json", "number,url,title,baseRefName,headRefName,headRefOid")
 	out, err := g.run(ctx, g.dir, "gh", "", args...)
 	if err != nil {
 		return PullRequest{}, fmt.Errorf("resolve pull request: %w", err)
 	}
+
 	var v struct {
 		Number      int    `json:"number"`
 		URL         string `json:"url"`
@@ -100,13 +103,16 @@ func (g *GitHub) Resolve(ctx context.Context, ref string) (PullRequest, error) {
 	if uerr := json.Unmarshal([]byte(out), &v); uerr != nil {
 		return PullRequest{}, fmt.Errorf("parse gh pr view output: %w", uerr)
 	}
+
 	host, owner, repo, err := parsePullURL(v.URL)
 	if err != nil {
 		return PullRequest{}, err
 	}
+
 	if v.HeadRefOid == "" || v.BaseRefName == "" {
 		return PullRequest{}, fmt.Errorf("pull request #%d has no head commit or base branch", v.Number)
 	}
+
 	return PullRequest{
 		Forge: KindGitHub,
 		Host:  host, Owner: owner, Repo: repo, Number: v.Number, URL: normalizeLine(v.URL), Title: normalizeLine(v.Title),
@@ -129,9 +135,10 @@ func (g *GitHub) Prepare(ctx context.Context, pr *PullRequest) error {
 // Plan converts annotations into review comments. Every annotated line is
 // checked against the pull request's own diff of that file (default three
 // lines of context), because GitHub only anchors comments to lines that
-// appear in the diff it shows. the rest is reported in Outside.
+// appear in the diff it shows. The rest is reported in Outside.
 func (g *GitHub) Plan(ctx context.Context, pr PullRequest, annots []annot.Annotation) (Plan, error) {
 	plan, _, err := anchor(ctx, g.run, g.dir, pr, annots)
+
 	return plan, err
 }
 
@@ -154,15 +161,18 @@ func (g *GitHub) Submit(ctx context.Context, pr PullRequest, event Event, annots
 	if err != nil {
 		return Submission{}, err
 	}
+
 	review := Review{CommitID: pr.HeadSHA, Event: string(event), Comments: plan.Comments, Body: bodyFor(plan.Outside)}
 	payload, err := json.Marshal(review)
 	if err != nil {
 		return Submission{}, fmt.Errorf("encode review: %w", err)
 	}
+
 	out, err := g.api(ctx, pr, string(payload), "-X", "POST", "-H", acceptJSON, pullEndpoint(pr, "reviews"), "--input", "-")
 	if err != nil {
 		return Submission{}, fmt.Errorf("post review: %w", err)
 	}
+
 	var resp struct {
 		HTMLURL string `json:"html_url"`
 	}
@@ -171,6 +181,7 @@ func (g *GitHub) Submit(ctx context.Context, pr PullRequest, event Event, annots
 	if url == "" {
 		url = pr.URL
 	}
+
 	return Submission{URL: url, Event: event, Comments: len(plan.Comments), InBody: len(plan.Outside)}, nil
 }
 
@@ -184,6 +195,7 @@ func (g *GitHub) Comments(ctx context.Context, pr PullRequest) ([]LineComment, e
 	if err != nil {
 		return nil, fmt.Errorf("list review comments: %w", err)
 	}
+
 	type comment struct {
 		Path        string `json:"path"`
 		Line        *int   `json:"line"`
@@ -207,10 +219,12 @@ func (g *GitHub) Comments(ctx context.Context, pr PullRequest) ([]LineComment, e
 			if c.Path == "" {
 				continue // nothing to anchor it to, not even a file
 			}
+
 			lc := LineComment{Path: c.Path, Side: c.Side, Author: normalizeLine(c.User.Login), Body: normalizeBody(c.Body)}
 			if lc.Side == "" {
 				lc.Side = "RIGHT"
 			}
+
 			switch {
 			case c.SubjectType == "file":
 				// a comment on the file itself, it never had a line
@@ -223,9 +237,11 @@ func (g *GitHub) Comments(ctx context.Context, pr PullRequest) ([]LineComment, e
 					lc.OrigLine = *c.OrigLine
 				}
 			}
+
 			comments = append(comments, lc)
 		}
 	}
+
 	return reanchor(ctx, g.run, g.dir, pr, comments), nil
 }
 
@@ -235,6 +251,7 @@ func (g *GitHub) ListOpen(ctx context.Context) ([]Summary, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list pull requests: %w", err)
 	}
+
 	type request struct {
 		Number      int    `json:"number"`
 		Title       string `json:"title"`
@@ -265,8 +282,10 @@ func (g *GitHub) Since(ctx context.Context, pr PullRequest, rev string) (Baselin
 		if err != nil || last == "" {
 			return Baseline{}, err
 		}
+
 		rev = last
 	}
+
 	return baselineFor(ctx, g.run, g.dir, pr, rev)
 }
 
@@ -278,10 +297,12 @@ func (g *GitHub) lastReviewed(ctx context.Context, pr PullRequest) (string, erro
 	if err != nil || login == "" {
 		return "", err
 	}
+
 	out, err := g.pages(ctx, pr, "reviews")
 	if err != nil {
 		return "", fmt.Errorf("list reviews: %w", err)
 	}
+
 	type review struct {
 		ID          int64  `json:"id"`
 		State       string `json:"state"`
@@ -304,11 +325,13 @@ func (g *GitHub) lastReviewed(ctx context.Context, pr PullRequest) (string, erro
 			if r.User.Login != login || r.CommitID == "" || r.State == "PENDING" {
 				continue
 			}
+
 			if cmp.Or(cmp.Compare(r.SubmittedAt, bestAt), cmp.Compare(r.ID, bestID)) > 0 {
 				bestAt, bestID, commit = r.SubmittedAt, r.ID, r.CommitID
 			}
 		}
 	}
+
 	return commit, nil
 }
 

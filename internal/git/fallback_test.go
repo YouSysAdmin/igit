@@ -142,6 +142,7 @@ func TestReadFileAsContext_BinaryFile(t *testing.T) {
 		for i := range data {
 			data[i] = 0x41 // 'A'
 		}
+
 		data[100] = 0x00 // null byte
 		require.NoError(t, os.WriteFile(path, data, 0o600))
 
@@ -158,6 +159,7 @@ func TestReadFileAsContext_BinaryFile(t *testing.T) {
 		for i := range data {
 			data[i] = 'x'
 		}
+
 		require.NoError(t, os.WriteFile(path, data, 0o600))
 
 		lines, err := readFileAsContext(path)
@@ -344,6 +346,7 @@ func TestFallbackRenderer_FileDiff_FileHasDiff(t *testing.T) {
 			break
 		}
 	}
+
 	assert.True(t, hasAdd, "should use inner renderer's diff with actual changes")
 }
 
@@ -365,6 +368,7 @@ func TestFallbackRenderer_FileDiff_NoDiffFallbackToDisk(t *testing.T) {
 	for _, l := range lines {
 		assert.Equal(t, ChangeContext, l.ChangeType)
 	}
+
 	assert.Equal(t, "# readme", lines[0].Content)
 	assert.Equal(t, "line two", lines[1].Content)
 	assert.Equal(t, "line three", lines[2].Content)
@@ -466,7 +470,7 @@ func TestFallbackRenderer_FileDiff_InnerErrorWithOnlyFile(t *testing.T) {
 	gitCmd(t, dir, "commit", "-m", "initial")
 
 	// create a file that exists on disk but request diff with an invalid ref
-	// to trigger an inner error. the error should propagate, not be masked by fallback
+	// to trigger an inner error. The error should propagate, not be masked by fallback
 	writeFile(t, dir, "readme.md", "# readme\n")
 	gitCmd(t, dir, "add", "readme.md")
 	gitCmd(t, dir, "commit", "-m", "add readme")
@@ -575,6 +579,7 @@ func TestFileReader_FileDiff(t *testing.T) {
 		assert.Equal(t, ChangeContext, l.ChangeType)
 		assert.Equal(t, l.OldNum, l.NewNum)
 	}
+
 	assert.Equal(t, "line one", lines[0].Content)
 	assert.Equal(t, "line two", lines[1].Content)
 	assert.Equal(t, "line three", lines[2].Content)
@@ -632,6 +637,7 @@ func TestFallbackRenderer_ContextOnlyView(t *testing.T) {
 		assert.Equal(t, i+1, l.OldNum, "OldNum should be 1-based line number")
 		assert.Equal(t, i+1, l.NewNum, "NewNum should be 1-based line number")
 	}
+
 	assert.Equal(t, "package main", lines[0].Content)
 	assert.Equal(t, `	fmt.Println("hello")`, lines[5].Content)
 }
@@ -664,10 +670,12 @@ func TestFallbackRenderer_NormalDiffUnaffected(t *testing.T) {
 		if l.ChangeType == ChangeAdd {
 			hasAdd = true
 		}
+
 		if l.ChangeType == ChangeContext {
 			hasCtx = true
 		}
 	}
+
 	assert.True(t, hasAdd, "normal diff should have addition lines")
 	assert.True(t, hasCtx, "normal diff should have context lines")
 }
@@ -696,6 +704,7 @@ func TestFileReader_FullPipeline(t *testing.T) {
 		assert.Equal(t, ChangeContext, l.ChangeType)
 		assert.Equal(t, l.OldNum, l.NewNum)
 	}
+
 	assert.Equal(t, "# Plan", lines[0].Content)
 	assert.Equal(t, "- do another thing", lines[4].Content)
 }
@@ -719,6 +728,7 @@ func TestReadFileAsAdded(t *testing.T) {
 			assert.Equal(t, ChangeAdd, l.ChangeType)
 			assert.Equal(t, 0, l.OldNum)
 		}
+
 		assert.Equal(t, "line1", lines[0].Content)
 		assert.Equal(t, "line2", lines[1].Content)
 		assert.Equal(t, "line3", lines[2].Content)
@@ -755,6 +765,7 @@ func TestReadFileAsAdded(t *testing.T) {
 		for i := range binary {
 			binary[i] = byte(i)
 		}
+
 		require.NoError(t, os.WriteFile(f, binary, 0o600))
 
 		lines, err := ReadFileAsAdded(f)
@@ -791,6 +802,7 @@ func (s *stubInnerRenderer) ChangedFiles(string, bool) ([]FileEntry, error) {
 
 func (s *stubInnerRenderer) FileDiff(req FileDiffRequest) ([]DiffLine, error) {
 	s.gotContext = req.ContextLines
+
 	return nil, nil
 }
 

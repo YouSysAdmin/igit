@@ -21,6 +21,7 @@ func step(t *testing.T, p PickList, msg tea.Msg) (PickList, tea.Cmd) {
 	next, cmd := p.Update(msg)
 	got, ok := next.(PickList)
 	require.True(t, ok)
+
 	return got, cmd
 }
 
@@ -49,6 +50,7 @@ func TestPickList_FilterAndCancel(t *testing.T) {
 	for _, r := range "alice" {
 		p, _ = step(t, p, keyRunes(string(r)))
 	}
+
 	assert.Contains(t, p.View(), "2 of 3")
 	assert.NotContains(t, p.View(), "Add docs")
 	p, _ = step(t, p, tea.KeyMsg{Type: tea.KeyDown})
@@ -59,6 +61,7 @@ func TestPickList_FilterAndCancel(t *testing.T) {
 	for _, r := range "zzz" {
 		p, _ = step(t, p, keyRunes(string(r)))
 	}
+
 	assert.Contains(t, p.View(), "no matches")
 	p, cmd := step(t, p, tea.KeyMsg{Type: tea.KeyEnter})
 	assert.Nil(t, cmd, "enter with no match does nothing")

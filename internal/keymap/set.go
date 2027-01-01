@@ -30,6 +30,7 @@ func LoadSet(path string) (*Set, error) {
 	if err != nil {
 		return nil, fmt.Errorf("opening keybindings file: %w", err)
 	}
+
 	defer f.Close()
 
 	maps, unmaps, err := parseModes(f)
@@ -42,6 +43,7 @@ func LoadSet(path string) (*Set, error) {
 	for _, u := range unmaps {
 		set.forMode(u.mode).Unbind(u.key)
 	}
+
 	for _, m := range maps {
 		km := set.forMode(m.mode)
 		if !km.offers(m.action) {
@@ -54,6 +56,7 @@ func LoadSet(path string) (*Set, error) {
 
 	set.Review.resolveConflicts()
 	set.Commit.resolveConflicts()
+
 	return set, nil
 }
 
@@ -74,14 +77,18 @@ func LoadSetOrDefault(path string) *Set {
 	if path == "" {
 		return DefaultSet()
 	}
+
 	if _, err := os.Stat(path); os.IsNotExist(err) {
 		return DefaultSet()
 	}
+
 	set, err := LoadSet(path)
 	if err != nil {
 		log.Printf("[WARN] failed to load keybindings from %s: %v, using defaults", path, err)
+
 		return DefaultSet()
 	}
+
 	return set
 }
 
@@ -90,6 +97,7 @@ func (s *Set) forMode(mode string) *Keymap {
 	if mode == modeCommit {
 		return s.Commit
 	}
+
 	return s.Review
 }
 
@@ -99,8 +107,10 @@ func (s *Set) Dump(w io.Writer) error {
 	if err := s.Review.dump(w, ""); err != nil {
 		return err
 	}
+
 	if _, err := fmt.Fprintf(w, "\n# commit mode (keys prefixed with %s:)\n\n", modeCommit); err != nil {
 		return fmt.Errorf("dump keybindings: %w", err)
 	}
+
 	return s.Commit.dump(w, modeCommit+":")
 }

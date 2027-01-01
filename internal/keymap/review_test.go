@@ -49,6 +49,7 @@ func TestDefault_allExpectedBindings(t *testing.T) {
 	for _, tt := range tests {
 		assert.Equal(t, tt.action, km.Resolve(tt.key), "key %q should map to %q", tt.key, tt.action)
 	}
+
 	// verify binding count matches expected
 	assert.Len(t, km.bindings, len(tests), "default keymap should have exactly %d bindings", len(tests))
 }

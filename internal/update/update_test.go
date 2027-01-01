@@ -319,6 +319,7 @@ func releaseServer(t *testing.T, tag string, files map[string]string) *testServe
 			body = fmt.Sprintf(`{"tag_name":%%q,"assets":[{"name":%q,"browser_download_url":%q},{"name":%q,"browser_download_url":%q}]}`,
 				assetName, base+"/asset", sumsName, base+"/sums")
 		}
+
 		_, _ = fmt.Fprintf(w, body, tag) //nolint:gosec // test fixture, tag is a literal
 	})
 	mux.HandleFunc("/asset", func(w http.ResponseWriter, _ *http.Request) {
@@ -330,11 +331,13 @@ func releaseServer(t *testing.T, tag string, files map[string]string) *testServe
 		if ts.corruptChecksums {
 			digest = strings.Repeat("0", len(digest))
 		}
+
 		_, _ = fmt.Fprintf(w, "%s  %s\n", digest, assetName)
 	})
 
 	ts.Server = httptest.NewServer(mux)
 	t.Cleanup(ts.Close)
+
 	return ts
 }
 
@@ -342,6 +345,7 @@ func writeArchive(t *testing.T, files map[string]string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "release.tar.gz")
 	require.NoError(t, os.WriteFile(path, buildArchive(t, files), 0o600))
+
 	return path
 }
 
@@ -357,7 +361,9 @@ func buildArchive(t *testing.T, files map[string]string) []byte {
 		_, err := tw.Write([]byte(content))
 		require.NoError(t, err)
 	}
+
 	require.NoError(t, tw.Close())
 	require.NoError(t, gz.Close())
+
 	return buf.Bytes()
 }

@@ -18,6 +18,7 @@ func (m *Model) setHeaderNote(text string) {
 	if !m.ready {
 		return
 	}
+
 	m.layout.viewport.Height = max(1, m.paneHeight()-1-m.noteRows())
 	if len(m.file.lines) > 0 {
 		m.syncViewportToCursor()
@@ -32,6 +33,7 @@ func (m Model) diffPaneInnerWidth() int {
 	if m.treePaneHidden() {
 		return m.layout.width - 2
 	}
+
 	return m.layout.width - m.layout.treeWidth - 4
 }
 
@@ -42,6 +44,7 @@ func (m Model) headerNoteLines() []string {
 	if m.headerNote == "" {
 		return nil
 	}
+
 	width := max(m.diffPaneInnerWidth()-3, 8)
 	lines := []string{""}
 	for _, l := range style.WrapWords(m.headerNote, width) {
@@ -51,6 +54,7 @@ func (m Model) headerNoteLines() []string {
 	if len(lines) > headerNoteMaxRows-1 {
 		lines = append(lines[:headerNoteMaxRows-2], "  …")
 	}
+
 	return append(lines, "")
 }
 
@@ -61,6 +65,7 @@ func (m Model) renderHeaderNote(width int) []string {
 	if len(lines) == 0 {
 		return nil
 	}
+
 	out := make([]string, 0, len(lines))
 	subjectDone := false
 	for _, l := range lines {
@@ -74,5 +79,6 @@ func (m Model) renderHeaderNote(width int) []string {
 			out = append(out, m.resolver.Style(style.StyleKeyFileEntry).MaxWidth(width).Render(l))
 		}
 	}
+
 	return out
 }

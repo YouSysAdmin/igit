@@ -37,10 +37,11 @@ func modeTabs() []modeTab {
 		tabs[i].to = x + len(tabs[i].label)
 		x = tabs[i].to + 1
 	}
+
 	return tabs
 }
 
-// PlanApplier stages a review stage plan. implemented by *gitops.Git.
+// PlanApplier stages a review stage plan. Implemented by *gitops.Git.
 type PlanApplier interface {
 	ApplyPlan(ctx context.Context, plan *stageplan.Plan) (stageplan.Result, error)
 }
@@ -76,6 +77,7 @@ type AppConfig struct {
 	PlanApplier PlanApplier // nil disables applying review stage marks
 	Unavailable string
 	StartMode   Mode
+
 	// StartNote explains a start mode the flags did not ask for. It reaches the
 	// status bar of whichever mode the session opens in.
 	StartNote string
@@ -87,26 +89,32 @@ func NewApp(cfg AppConfig) (App, error) {
 	if err != nil {
 		return App{}, err
 	}
+
 	app := App{mode: cfg.StartMode, review: review, unavailable: cfg.Unavailable}
 	if !depMissing(cfg.PlanApplier) {
 		app.planner = cfg.PlanApplier
 	}
+
 	if cfg.Commit != nil {
 		commit, err := NewCommitModel(*cfg.Commit)
 		if err != nil {
 			return App{}, err
 		}
+
 		app.commit = commit
 	}
+
 	if app.unavailable == "" {
 		app.unavailable = "commit mode is not available in this session"
 	}
-	// a commit start mode can come from an alias or the config file. falling
+
+	// a commit start mode can come from an alias or the config file. Falling
 	// back is not an error, the status bar carries the reason
 	if app.mode == ModeCommit && app.commit == nil {
 		app.mode = ModeReview
 		app.review.SetHint(app.unavailable + ", started in review mode")
 	}
+
 	if cfg.StartNote != "" {
 		if app.mode == ModeCommit && app.commit != nil {
 			app.commit.hint = cfg.StartNote
@@ -114,17 +122,20 @@ func NewApp(cfg AppConfig) (App, error) {
 			app.review.SetHint(cfg.StartNote)
 		}
 	}
-	// Init runs for the start mode only. the other mode loads on first switch.
+
+	// Init runs for the start mode only. The other mode loads on first switch.
 	app.commitInited = app.mode == ModeCommit
 	app.reviewInited = app.mode == ModeReview
+
 	return app, nil
 }
 
-// Init starts only the active mode. the other one loads lazily on first switch.
+// Init starts only the active mode. The other one loads lazily on first switch.
 func (a App) Init() tea.Cmd {
 	if a.mode == ModeCommit && a.commit != nil {
 		return a.commit.Init()
 	}
+
 	return a.review.Init()
 }
 
@@ -134,13 +145,14 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		a.size = &msg
-		// the mode bar takes the top row. the models get the rest
+		// the mode bar takes the top row. The models get the rest
 		inner := tea.WindowSizeMsg{Width: msg.Width, Height: max(msg.Height-modeBarHeight, 1)}
 		var cmds []tea.Cmd
 		a.review, cmds = a.updateReview(inner, cmds)
 		if a.commit != nil {
 			cmds = append(cmds, a.commit.Update(inner))
 		}
+
 		return a, tea.Batch(cmds...)
 	case tea.KeyMsg:
 		if !a.activeBusy() && a.isToggleKey(msg) {
@@ -156,18 +168,22 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.Y < modeBarHeight {
 			return a.clickModeBar(msg)
 		}
+
 		msg.Y -= modeBarHeight
+
 		return a.updateActive(msg)
 	case commitWithPlanMsg:
 		return a.applyPlan(msg.plan)
 	case planAppliedMsg:
 		return a.planApplied(msg)
 	}
+
 	var cmds []tea.Cmd
 	a.review, cmds = a.updateReview(msg, cmds)
 	if a.commit != nil {
 		cmds = append(cmds, a.commit.Update(msg))
 	}
+
 	return a, tea.Batch(cmds...)
 }
 
@@ -177,13 +193,15 @@ func (a App) View() string {
 	if a.mode == ModeCommit && a.commit != nil {
 		body = a.commit.View()
 	}
+
 	if a.size == nil {
 		return body
 	}
+
 	return a.modeBar(a.size.Width) + "\n" + body
 }
 
-// modeBar renders the clickable Review / Commit tabs in the review theme. an
+// modeBar renders the clickable Review / Commit tabs in the review theme. An
 // unavailable commit mode is drawn muted. The right edge names the toggle key.
 func (a App) modeBar(width int) string {
 	res := a.review.resolver
@@ -195,6 +213,7 @@ func (a App) modeBar(width int) string {
 		if i > 0 {
 			b.WriteString(" ")
 		}
+
 		switch {
 		case tab.mode == a.mode:
 			b.WriteString(active.Render(tab.label))
@@ -204,12 +223,14 @@ func (a App) modeBar(width int) string {
 			b.WriteString(inactive.Render(tab.label))
 		}
 	}
+
 	line := b.String()
 	hint := string(res.Color(style.ColorKeyMutedFg)) + toggleKeyHint(a.activeKeymap()) + string(style.ResetFg)
 	pad := width - lipgloss.Width(line) - lipgloss.Width(hint) - 1
 	if pad < 1 {
 		return line
 	}
+
 	return line + strings.Repeat(" ", pad) + hint
 }
 
@@ -219,6 +240,7 @@ func toggleKeyHint(km *keymap.Keymap) string {
 	if len(keys) == 0 {
 		return ""
 	}
+
 	return keymap.DisplayKey(keys[0]) + ": switch mode"
 }
 
@@ -227,6 +249,7 @@ func (a App) activeKeymap() *keymap.Keymap {
 	if a.mode == ModeCommit && a.commit != nil {
 		return a.commit.keymap
 	}
+
 	return a.review.keymap
 }
 
@@ -247,17 +270,19 @@ func (a App) quitFromCommit() (tea.Model, tea.Cmd) {
 	return a, a.review.RefreshCmd()
 }
 
-// clickModeBar switches modes when a tab is clicked. every other mouse event
+// clickModeBar switches modes when a tab is clicked. Every other mouse event
 // on the bar is swallowed.
 func (a App) clickModeBar(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	if msg.Button != tea.MouseButtonLeft || msg.Action != tea.MouseActionPress {
 		return a, nil
 	}
+
 	for _, tab := range modeTabs() {
 		if msg.X >= tab.from && msg.X < tab.to && tab.mode != a.mode {
 			return a.toggleMode()
 		}
 	}
+
 	return a, nil
 }
 
@@ -276,9 +301,11 @@ func (a *App) updateReview(msg tea.Msg, cmds []tea.Cmd) (Model, []tea.Cmd) {
 	if !ok {
 		return a.review, cmds
 	}
+
 	if a.commit != nil {
 		a.commit.setStyle(review.styleGen, review.resolver, review.renderer, review.sgr, review.highlighter)
 	}
+
 	return review, append(cmds, cmd)
 }
 
@@ -290,10 +317,13 @@ func (a App) updateActive(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.review.adoptStyle(a.commit.diff)
 			a.commit.styleGen = a.review.styleGen
 		}
+
 		return a, cmd
 	}
+
 	var cmds []tea.Cmd
 	a.review, cmds = a.updateReview(msg, cmds)
+
 	return a, tea.Batch(cmds...)
 }
 
@@ -303,6 +333,7 @@ func (a App) activeBusy() bool {
 	if a.mode == ModeCommit && a.commit != nil {
 		return a.commit.inputBusy()
 	}
+
 	return a.review.inputBusy()
 }
 
@@ -311,27 +342,34 @@ func (a App) isToggleKey(msg tea.KeyMsg) bool {
 	if a.mode == ModeCommit && a.commit != nil {
 		km = a.commit.keymap
 	}
+
 	key := msg.String()
 	if km.IsChordLeader(key) {
 		return false
 	}
+
 	return km.Resolve(key) == keymap.ActionToggleMode
 }
 
 // applyPlan stages the review marks and then enters commit mode. An empty plan
-// is a plain switch. without a planner the marks stay and a hint says so.
+// is a plain switch. Without a planner the marks stay and a hint says so.
 func (a App) applyPlan(plan *stageplan.Plan) (tea.Model, tea.Cmd) {
 	if a.commit == nil {
 		a.review.SetHint(a.unavailable)
+
 		return a, nil
 	}
+
 	if plan == nil || plan.Empty() {
 		return a.toggleMode()
 	}
+
 	if a.planner == nil {
 		a.review.SetHint("stage marks cannot be applied in this session")
+
 		return a, nil
 	}
+
 	if !a.commit.beginOp("staging the marks") {
 		a.review.SetHint(a.commit.hint)
 
@@ -363,6 +401,7 @@ func (a App) planApplied(msg planAppliedMsg) (tea.Model, tea.Cmd) {
 
 		return a, nil
 	}
+
 	a.review.removeStagedFromPlan(msg.result)
 	if a.mode == ModeReview {
 		next, cmd := a.toggleMode()
@@ -370,15 +409,19 @@ func (a App) planApplied(msg planAppliedMsg) (tea.Model, tea.Cmd) {
 		if !ok {
 			return next, cmd
 		}
+
 		a = app
 		a.commit.focusStagedOnLoad = true
 		a.commit.hint = planSummary(msg.result)
 		if len(msg.result.Skipped) > 0 {
 			a.commit.overlay.OpenError(overlay.ErrorSpec{Title: "some marks were not staged", Summary: planSummary(msg.result), Detail: skippedDetail(msg.result)})
 		}
+
 		return a, cmd
 	}
+
 	a.commit.hint = planSummary(msg.result)
+
 	return a, a.commit.Refresh()
 }
 
@@ -387,6 +430,7 @@ func planSummary(res stageplan.Result) string {
 	if n := len(res.Skipped); n > 0 {
 		s += fmt.Sprintf(", %d skipped (still marked in review mode)", n)
 	}
+
 	return s
 }
 
@@ -395,18 +439,21 @@ func skippedDetail(res stageplan.Result) string {
 	for _, sk := range res.Skipped {
 		fmt.Fprintf(&b, "%s: %s\n", sk.Path, sk.Reason)
 	}
+
 	return b.String()
 }
 
 // toggleMode switches between review and commit. Entering commit mode runs its
-// Init on first use and a refresh afterwards. returning to review re-fetches
+// Init on first use and a refresh afterwards. Returning to review re-fetches
 // the file list (staging may have changed the working tree) without dropping
 // annotations.
 func (a App) toggleMode() (tea.Model, tea.Cmd) {
 	if a.commit == nil {
 		a.review.SetHint(a.unavailable)
+
 		return a, nil
 	}
+
 	if a.mode == ModeReview {
 		a.mode = ModeCommit
 		var cmd tea.Cmd
@@ -416,9 +463,12 @@ func (a App) toggleMode() (tea.Model, tea.Cmd) {
 			a.commitInited = true
 			cmd = a.commit.Init()
 		}
+
 		return a, cmd
 	}
+
 	a.mode = ModeReview
 	a.reviewInited = true
+
 	return a, a.review.RefreshCmd()
 }

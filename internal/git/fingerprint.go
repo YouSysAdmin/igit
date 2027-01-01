@@ -36,14 +36,17 @@ func FileFingerprint(entry FileEntry, lines []DiffLine) string {
 		if line.ChangeType == ChangeDivider {
 			continue
 		}
+
 		if hasChanges && line.ChangeType != ChangeAdd && line.ChangeType != ChangeRemove {
 			continue
 		}
+
 		writeFingerprintField(h, string(line.ChangeType))
 		writeFingerprintField(h, line.Content)
 		if line.IsBinary {
 			writeFingerprintField(h, "binary")
 		}
+
 		if line.IsPlaceholder {
 			writeFingerprintField(h, "placeholder")
 		}
@@ -62,6 +65,7 @@ func ReviewFingerprintStable(lines []DiffLine) bool {
 			return false
 		}
 	}
+
 	return true
 }
 

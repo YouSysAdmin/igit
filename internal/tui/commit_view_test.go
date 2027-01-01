@@ -165,6 +165,7 @@ func TestCommitModel_SearchInDiff(t *testing.T) {
 	for _, r := range "TWO" {
 		c.Update(keyRunes(string(r)))
 	}
+
 	assert.Equal(t, "/TWO", c.statusBarText())
 	c.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	assert.False(t, c.diff.paneSearching())
@@ -196,6 +197,7 @@ func TestCommitModel_SidePaneWidthIncludesBorders(t *testing.T) {
 	for line := range strings.SplitSeq(c.View(), "\n") {
 		assert.LessOrEqual(t, lipgloss.Width(line), 120, "no row may exceed the window: %q", line)
 	}
+
 	assert.Equal(t, 120, c.sideWidth()+c.diff.layout.width)
 }
 
@@ -209,6 +211,7 @@ func TestCommitModel_StatusBarNeverWraps(t *testing.T) {
 		assert.LessOrEqual(t, lipgloss.Width(text), w-2, "width %d: %q", w, text)
 		assert.Contains(t, text, "main", "the branch summary always stays")
 	}
+
 	c.Update(tea.WindowSizeMsg{Width: 200, Height: 30})
 	assert.Contains(t, c.statusBarText(), "[tab] back", "everything fits in a wide window")
 	c.Update(tea.WindowSizeMsg{Width: 110, Height: 30})
@@ -234,6 +237,7 @@ func TestCommitModel_StatusBarCarriesTheSameRightBlockAsReview(t *testing.T) {
 	for _, ind := range indicators {
 		listed = append(listed, ind.action)
 	}
+
 	assert.Equal(t, owned, listed)
 	for _, a := range listed {
 		assert.NotEmpty(t, statusIconForAction[a], "every listed toggle has an icon")
@@ -246,6 +250,7 @@ func TestCommitModel_StatusBarCarriesTheSameRightBlockAsReview(t *testing.T) {
 	for _, ind := range review.statusIndicators() {
 		reviewIcons[ind.action] = true
 	}
+
 	for _, a := range owned {
 		assert.True(t, reviewIcons[a], "%s is a shared toggle, review mode lists it too", a)
 	}
@@ -266,7 +271,9 @@ func TestCommitModel_StatusIndicatorFollowsItsToggle(t *testing.T) {
 				return ind.active
 			}
 		}
+
 		t.Fatalf("%s is not listed", a)
+
 		return false
 	}
 	assert.False(t, state(keymap.ActionToggleWrap))
@@ -298,6 +305,7 @@ func TestCommitModel_OnlyFocusedPaneHasActiveBorder(t *testing.T) {
 	countActive := func(view string) int {
 		// the top border row of each pane starts with a corner. count corners painted in the active color
 		seq := strings.TrimSuffix(lipgloss.NewStyle().Foreground(activeBorder).Render("┌"), "\x1b[0m")
+
 		return strings.Count(view, seq)
 	}
 	assert.Equal(t, focusSide, c.focus)

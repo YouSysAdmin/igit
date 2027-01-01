@@ -33,6 +33,7 @@ func remoteNoteModel(t *testing.T) (Model, []git.DiffLine) {
 	m.file.name = "a.go"
 	m.file.lines = lines
 	m.remoteByKey = m.indexRemoteNotes()
+
 	return m, lines
 }
 

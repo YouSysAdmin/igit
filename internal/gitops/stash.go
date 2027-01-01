@@ -35,6 +35,7 @@ func (g *Git) Stashes(ctx context.Context) ([]StashEntry, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	return parseStashList(out)
 }
 
@@ -44,17 +45,21 @@ func parseStashList(out string) ([]StashEntry, error) {
 		if rec == "" {
 			continue
 		}
+
 		fields := strings.SplitN(rec, "\x1f", 4)
 		if len(fields) < 4 {
 			return nil, fmt.Errorf("stash list: malformed record %q", rec)
 		}
+
 		idx, err := parseStashIndex(fields[0])
 		if err != nil {
 			return nil, err
 		}
+
 		ts, _ := strconv.ParseInt(fields[2], 10, 64)
 		entries = append(entries, StashEntry{Index: idx, Hash: fields[1], Time: time.Unix(ts, 0), Message: fields[3]})
 	}
+
 	return entries, nil
 }
 
@@ -65,10 +70,12 @@ func parseStashIndex(ref string) (int, error) {
 	if start < 0 || end < start {
 		return 0, fmt.Errorf("stash list: malformed ref %q", ref)
 	}
+
 	n, err := strconv.Atoi(ref[start+1 : end])
 	if err != nil {
 		return 0, fmt.Errorf("stash list: malformed ref %q: %w", ref, err)
 	}
+
 	return n, nil
 }
 
@@ -78,16 +85,21 @@ func (g *Git) StashPush(ctx context.Context, o StashPushOpts) error {
 	if o.KeepIndex {
 		args = append(args, "--keep-index")
 	}
+
 	if o.IncludeUntracked {
 		args = append(args, "--include-untracked")
 	}
+
 	if o.Staged {
 		args = append(args, "--staged")
 	}
+
 	if o.Message != "" {
 		args = append(args, "-m", o.Message)
 	}
+
 	_, err := g.Run(ctx, git.RunOpts{GlobPathspecs: true}, args...)
+
 	return err
 }
 
@@ -115,6 +127,7 @@ func (g *Git) StashPop(ctx context.Context, index int, hash string) error {
 	}
 
 	_, err := g.Run(ctx, git.RunOpts{}, "stash", "pop", "-q", stashRef(index))
+
 	return err
 }
 
@@ -126,6 +139,7 @@ func (g *Git) StashApply(ctx context.Context, index int, hash string) error {
 	}
 
 	_, err := g.Run(ctx, git.RunOpts{}, "stash", "apply", "-q", stashRef(index))
+
 	return err
 }
 
@@ -137,6 +151,7 @@ func (g *Git) StashDrop(ctx context.Context, index int, hash string) error {
 	}
 
 	_, err := g.Run(ctx, git.RunOpts{}, "stash", "drop", "-q", stashRef(index))
+
 	return err
 }
 

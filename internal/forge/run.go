@@ -14,7 +14,7 @@ import (
 )
 
 // Runner executes an external command in dir with stdin and returns its
-// stdout. The default runs the process. tests inject a fake.
+// stdout. The default runs the process. Tests inject a fake.
 type Runner func(ctx context.Context, dir, name, stdin string, args ...string) (string, error)
 
 // CommandError is a failed gh or glab invocation with its stderr.
@@ -73,7 +73,7 @@ func execRunner(ctx context.Context, dir, name, stdin string, args ...string) (s
 const terminalPromptEnv = "GIT_TERMINAL_PROMPT"
 
 // decode reads the JSON a CLI printed. Blank output is the zero value, gh and
-// glab print nothing for an empty list. what names the payload in the error.
+// glab print nothing for an empty list. What names the payload in the error.
 func decode[T any](out, what string) (T, error) {
 	var v T
 	if strings.TrimSpace(out) == "" {

@@ -58,6 +58,7 @@ func (h *helpOverlay) render(ctx RenderCtx, _ *Manager) string {
 	if showHint {
 		viewportHeight = usable - 1
 	}
+
 	first, last := h.window(len(content), viewportHeight)
 
 	// pad to the width of the whole body, not of the visible slice, so the box
@@ -68,11 +69,13 @@ func (h *helpOverlay) render(ctx RenderCtx, _ *Manager) string {
 	for _, row := range content[first:last] {
 		visible = append(visible, style.PadRight(row, bodyWidth))
 	}
+
 	if showHint {
 		visible = append(visible, h.scrollHint(len(content), last, bodyWidth, ctx.Resolver))
 	}
 
 	boxStyle := ctx.Resolver.Style(style.StyleKeyHelpBox)
+
 	return boxStyle.Render(strings.Join(visible, "\n"))
 }
 
@@ -91,12 +94,15 @@ func (h *helpOverlay) buildBlocks(resolver Resolver) []sectionBlock {
 		for _, e := range sec.Entries {
 			maxW = max(maxW, lipgloss.Width(e.Keys))
 		}
+
 		for _, e := range sec.Entries {
 			keys := style.PadRight(keyColor+e.Keys+reset, maxW)
 			block.lines = append(block.lines, "  "+keys+"  "+e.Description)
 		}
+
 		blocks = append(blocks, block)
 	}
+
 	return blocks
 }
 
@@ -111,11 +117,13 @@ func (h *helpOverlay) layout(blocks []sectionBlock, innerWidth int) []string {
 	if h.widest(rows) > innerWidth {
 		rows = h.singleColumnRows(blocks)
 	}
+
 	for i, row := range rows {
 		if lipgloss.Width(row) > innerWidth {
 			rows[i] = ansi.Truncate(row, innerWidth, helpTruncTail)
 		}
 	}
+
 	return rows
 }
 
@@ -126,8 +134,10 @@ func (h *helpOverlay) singleColumnRows(blocks []sectionBlock) []string {
 		if i > 0 {
 			out = append(out, "")
 		}
+
 		out = append(out, b.lines...)
 	}
+
 	return out
 }
 
@@ -148,6 +158,7 @@ func (h *helpOverlay) twoColumnRows(blocks []sectionBlock) []string {
 			leftLines += len(b.lines) + 1
 			continue
 		}
+
 		rightBlocks = append(rightBlocks, b)
 	}
 
@@ -162,12 +173,15 @@ func (h *helpOverlay) twoColumnRows(blocks []sectionBlock) []string {
 		if i < len(left) {
 			l = left[i]
 		}
+
 		row := style.PadRight(l, leftWidth)
 		if i < len(right) {
 			row += strings.Repeat(" ", helpColumnGap) + right[i]
 		}
+
 		rows = append(rows, row)
 	}
+
 	return rows
 }
 
@@ -184,6 +198,7 @@ func (h *helpOverlay) widest(lines []string) int {
 			w = x
 		}
 	}
+
 	return w
 }
 
@@ -197,6 +212,7 @@ func (h *helpOverlay) scrollHint(total, end, bodyWidth int, resolver Resolver) s
 	if lipgloss.Width(hint) > bodyWidth {
 		return ansi.Truncate(hint, bodyWidth, helpTruncTail)
 	}
+
 	return style.PadRight(hint, bodyWidth)
 }
 

@@ -529,8 +529,10 @@ func TestModel_CollapsedCursorDownMultipleHunks(t *testing.T) {
 		if model.nav.diffCursor == prev {
 			break
 		}
+
 		positions = append(positions, model.nav.diffCursor)
 	}
+
 	// should visit: ctx1(0), new1(2), ctx2(3), new2(6), ctx3(7)
 	assert.Equal(t, []int{0, 2, 3, 6, 7}, positions, "cursor should skip all removed lines across hunks")
 }

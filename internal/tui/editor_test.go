@@ -23,7 +23,7 @@ import (
 
 // mockEditor returns a configured ExternalEditorMock whose Command returns a
 // no-op exec.Cmd and a complete func that reports the given content. cmdErr
-// short-circuits Command (returns nil cmd + cmdErr). the complete closure
+// short-circuits Command (returns nil cmd + cmdErr). The complete closure
 // preserves any runErr the caller passes.
 func mockEditor(content string, cmdErr error) *mocks.ExternalEditorMock {
 	return &mocks.ExternalEditorMock{
@@ -31,10 +31,12 @@ func mockEditor(content string, cmdErr error) *mocks.ExternalEditorMock {
 			if cmdErr != nil {
 				return nil, nil, cmdErr
 			}
+
 			cmd := exec.Command("/bin/true")
 			complete := func(runErr error) (string, error) {
 				return content, runErr
 			}
+
 			return cmd, complete, nil
 		},
 		SourceCommandFunc: func(string, int) (*exec.Cmd, error) {
@@ -52,6 +54,7 @@ func mockSourceEditor(err error) *mocks.ExternalEditorMock {
 			if err != nil {
 				return nil, err
 			}
+
 			return exec.Command("/bin/true"), nil
 		},
 	}
@@ -550,6 +553,7 @@ func TestSourceEditorTarget_SelectionErrorCases(t *testing.T) {
 			if tt.workDir != "" {
 				enableSourceEditor(&m, tt.workDir, true)
 			}
+
 			m.tree = tt.tree
 			m.file.name = tt.file
 			m.file.lines = tt.lines

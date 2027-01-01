@@ -49,6 +49,7 @@ func finalize(r finalizeReq) error {
 		return nil
 	case r.runErr != nil:
 		r.printSubmission()
+
 		return fmt.Errorf("TUI error: %w", r.runErr)
 	}
 
@@ -146,24 +147,29 @@ func writeAnnotationOutput(r annotationOutputReq) error {
 		if err := writeOutputFile(r.sessionOutput, r.output); err != nil {
 			return err
 		}
+
 		return nil
 	case r.opts.Review.Output != "":
 		if err := writeOutputFile(r.opts.Review.Output, r.output); err != nil {
 			return err
 		}
+
 		return nil
 	case r.opts.Review.OutputDir != "":
 		path := outputDirPath(r.opts.Review.OutputDir, r.repoLabel, r.now)
 		if err := writeOutputFile(path, r.output); err != nil {
 			return err
 		}
+
 		if r.stderr != nil {
 			_, _ = fmt.Fprintf(r.stderr, "annotations saved to %s\n", path)
 		}
 	}
+
 	if _, err := fmt.Fprint(r.stdout, r.output); err != nil {
 		return fmt.Errorf("write output: %w", err)
 	}
+
 	return nil
 }
 
@@ -186,14 +192,17 @@ func outputPathFuncs(opts options, repoLabel, workDir string) (defaultFn, saveAs
 		if opts.Review.OutputDir == "" {
 			return ""
 		}
+
 		return outputDirPath(opts.Review.OutputDir, repoLabel, nil)
 	}
 	saveAsFn = func() string {
 		if p := defaultFn(); p != "" {
 			return p
 		}
+
 		return filepath.Join(workDir, session.OutputFileName(repoLabel, time.Now()))
 	}
+
 	return defaultFn, saveAsFn
 }
 
@@ -202,5 +211,6 @@ func outputDirPath(dir, repoLabel string, now func() time.Time) string {
 	if now == nil {
 		now = time.Now
 	}
+
 	return filepath.Join(fsutil.ExpandHome(dir), session.OutputFileName(repoLabel, now()))
 }

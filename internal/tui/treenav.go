@@ -30,6 +30,7 @@ func (m Model) handleTreeAction(action keymap.Action) (tea.Model, tea.Cmd) {
 	m.pendingAnnotJump = nil    // clear pending annotation jump on manual navigation
 	m.nav.pendingHunkJump = nil // clear pending hunk jump on manual navigation
 	m.tree.EnsureVisible(m.treePageSize())
+
 	return m.loadSelectedIfChanged()
 }
 
@@ -39,6 +40,7 @@ func (m Model) handleSwitchToTree() (tea.Model, tea.Cmd) {
 	if !m.treePaneHidden() {
 		m.setFocus(paneTree)
 	}
+
 	return m, nil
 }
 
@@ -50,10 +52,13 @@ func (m Model) crossFileHunkNav(forward bool) (tea.Model, tea.Cmd) {
 	if !forward {
 		dir, jump = sidepane.DirectionPrev, false
 	}
+
 	if !m.tree.HasFile(dir) {
 		return m, nil
 	}
+
 	m.nav.pendingHunkJump = &jump
 	m.tree.StepFile(dir)
+
 	return m.loadSelectedIfChanged()
 }

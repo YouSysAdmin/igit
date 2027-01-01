@@ -93,6 +93,7 @@ func TestReanchor(t *testing.T) {
 				fetches++
 			}
 		}
+
 		assert.Equal(t, 1, fetches, "the fetch is tried once, not once per comment")
 	})
 
@@ -109,6 +110,7 @@ func TestReanchor(t *testing.T) {
 				diffs++
 			}
 		}
+
 		assert.Equal(t, 1, diffs)
 	})
 

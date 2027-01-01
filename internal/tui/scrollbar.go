@@ -15,12 +15,12 @@ const (
 	scrollbarThumbRune = "\x1b[1m┃\x1b[22m"
 
 	// the rendered navigation pane has 1 top border row before content rows begin.
-	// if the tree pane gets a header or any other pre-content row, this offset
+	// If the tree pane gets a header or any other pre-content row, this offset
 	// must be updated in lockstep.
 	navigationScrollbarFirstViewportRow = 1
 
 	// the rendered diff pane has 1 top border row + 1 header row before the
-	// viewport rows begin. the single-line header invariant is enforced by
+	// viewport rows begin. The single-line header invariant is enforced by
 	// truncateHeaderTitle in view.go - if the diff pane's pre-viewport row
 	// count ever changes (multi-line header, status pill above viewport,
 	// etc.), this offset must be updated in lockstep.
@@ -28,7 +28,7 @@ const (
 )
 
 // scrollbarSpec describes a scrollable pane's viewport for thumb placement.
-// callers (applyScrollbar / applyNavigationScrollbar) populate it from their
+// Callers (applyScrollbar / applyNavigationScrollbar) populate it from their
 // respective scroll-state sources. applyPaneScrollbar is otherwise pane-agnostic.
 type scrollbarSpec struct {
 	total            int // total content rows in the scrollable region
@@ -39,7 +39,7 @@ type scrollbarSpec struct {
 
 // applyScrollbar replaces the right-border rune of diff viewport rows with a
 // thicker thumb glyph (heavy-vertical, bold) to indicate scroll position.
-// see applyPaneScrollbar for no-op cases, layout-shape invariants, and ANSI
+// See applyPaneScrollbar for no-op cases, layout-shape invariants, and ANSI
 // envelope handling.
 func (m Model) applyScrollbar(rendered string) string {
 	return m.applyPaneScrollbar(rendered, scrollbarSpec{
@@ -53,8 +53,8 @@ func (m Model) applyScrollbar(rendered string) string {
 // applyNavigationScrollbar replaces the right-border rune of tree rows with
 // the same thumb used by the diff pane. state must come from the component's
 // ScrollState() AFTER Render(), so Offset reflects the latest cursor/scroll
-// position. passing a stale ScrollState would silently misposition the thumb.
-// see applyPaneScrollbar for no-op cases and ANSI envelope handling.
+// position. Passing a stale ScrollState would silently misposition the thumb.
+// See applyPaneScrollbar for no-op cases and ANSI envelope handling.
 func (m Model) applyNavigationScrollbar(rendered string, state sidepane.ScrollState) string {
 	return m.applyPaneScrollbar(rendered, scrollbarSpec{
 		total:            state.Total,
@@ -80,10 +80,10 @@ func (m Model) applyPaneScrollbar(rendered string, spec scrollbarSpec) string {
 	lines := strings.Split(rendered, "\n")
 	// shape check: rendered pane must have at least firstViewportRow+vh+1 rows
 	// (pre-content rows + vh viewport rows + bottom) and at most paneHeight()+2
-	// rows (lipgloss outer height with padding). more than the upper bound means
+	// rows (lipgloss outer height with padding). More than the upper bound means
 	// content soft-wrapped somewhere and the thumb would land on non-viewport rows.
 	// bail. less than the lower bound means the caller passed a truncated render.
-	// bail. tests using synthetic input hit the minimum bound. production hits the
+	// bail. Tests using synthetic input hit the minimum bound. production hits the
 	// maximum (vh = paneHeight()-1 for diff, vh = paneHeight() for navigation).
 	minRows := spec.firstViewportRow + vh + 1
 	maxRows := max(minRows, m.paneHeight()+2)
@@ -94,7 +94,7 @@ func (m Model) applyPaneScrollbar(rendered string, spec scrollbarSpec) string {
 	thumbSize := min(vh, max(1, vh*vh/total))
 
 	// the divisor below (total - vh) is guaranteed > 0 by the early-return above.
-	// no zero-divisor guard needed. when vh == 1, thumbSize == 1 and maxStart == 0,
+	// No zero-divisor guard needed. When vh == 1, thumbSize == 1 and maxStart == 0,
 	// so thumbStart resolves to 0 regardless of offset and the single thumb row
 	// anchors at the only viewport row.
 	maxStart := vh - thumbSize
@@ -104,15 +104,19 @@ func (m Model) applyPaneScrollbar(rendered string, spec scrollbarSpec) string {
 		if i < thumbStart || i >= thumbStart+thumbSize {
 			continue
 		}
+
 		rowIdx := spec.firstViewportRow + i
 		if rowIdx >= len(lines) {
 			break
 		}
+
 		before, after, ok := strings.CutLast(lines[rowIdx], scrollbarTrackRune)
 		if !ok {
 			continue
 		}
+
 		lines[rowIdx] = before + scrollbarThumbRune + after
 	}
+
 	return strings.Join(lines, "\n")
 }

@@ -31,19 +31,23 @@ func setupDiffSource(opts options) (diffSetup, error) {
 	if cwdErr != nil {
 		cwd = "."
 	}
+
 	root, ok := git.DiscoverRoot(cwd)
 	if !ok {
 		r, workDir, err := fileDiffSource(opts.Review.Only, cwd)
 		if err != nil {
 			return diffSetup{}, err
 		}
+
 		return diffSetup{source: r, workDir: workDir, startDir: cwd}, nil
 	}
+
 	g := git.NewGit(root)
 	r, workDir, err := gitDiffSource(g, opts, root)
 	if err != nil {
 		return diffSetup{}, err
 	}
+
 	return diffSetup{
 		source: r, isGit: true, gitRoot: root, workDir: workDir, startDir: cwd, blamer: g,
 		untrackedFn: g.UntrackedFiles, untrackedRenamesFn: g.UntrackedRenames, commitLogger: g,
@@ -60,6 +64,7 @@ func gitDiffSource(g *git.Git, opts options, repoRoot string) (tui.DiffSource, s
 	default:
 		r = g
 	}
+
 	return wrapFilters(r, opts), repoRoot, nil
 }
 
@@ -81,11 +86,13 @@ func filterUntracked(fn func() ([]string, error), include, exclude []string) fun
 	if fn == nil || (len(include) == 0 && len(exclude) == 0) {
 		return fn
 	}
+
 	return func() ([]string, error) {
 		paths, err := fn()
 		if err != nil {
 			return nil, err
 		}
+
 		return git.FilterPaths(paths, include, exclude), nil
 	}
 }
@@ -97,5 +104,6 @@ func fileDiffSource(only []string, cwd string) (tui.DiffSource, string, error) {
 	if len(only) == 0 {
 		return nil, "", errors.New("no git repository found (use --only to review standalone files)")
 	}
+
 	return git.NewFileReader(only, cwd), cwd, nil
 }

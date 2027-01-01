@@ -14,7 +14,7 @@ import (
 
 // maxAnnotationsFileSize caps the bytes read from --annotations. Annotation
 // files aggregate many records (LLM reviews, history exports) so 1 MiB is a
-// generous practical ceiling. anything larger almost certainly indicates the
+// generous practical ceiling. Anything larger almost certainly indicates the
 // flag was pointed at the wrong file.
 const maxAnnotationsFileSize = 1 << 20
 
@@ -77,22 +77,27 @@ func readAnnotationsFile(path string) ([]annot.Annotation, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open annotations file: %w", err)
 	}
+
 	if !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("open annotations file: %s: not a regular file", path)
 	}
+
 	if info.Size() > maxAnnotationsFileSize {
 		return nil, fmt.Errorf("annotations file %s exceeds %d bytes (got %d)", path, maxAnnotationsFileSize, info.Size())
 	}
+
 	f, err := os.Open(path) //nolint:gosec // user-supplied path is intentional
 	if err != nil {
 		return nil, fmt.Errorf("open annotations file: %w", err)
 	}
+
 	defer f.Close()
 
 	records, err := annot.Parse(io.LimitReader(f, maxAnnotationsFileSize+1))
 	if err != nil {
 		return nil, fmt.Errorf("parse annotations: %w", err)
 	}
+
 	return records, nil
 }
 
@@ -154,6 +159,7 @@ func (p *preloader) place(ranges []*diffRange, a annot.Annotation) (annot.Annota
 		for _, kind := range p.lineKinds(a.Type) {
 			if _, ok := lines[lineKey{line: a.Line, kind: kind}]; ok {
 				a.Type = kind
+
 				return a, true
 			}
 		}
@@ -217,25 +223,32 @@ func (p *preloader) resolveRange(ref string) (*diffRange, error) {
 					known[path] = git.FileUntracked
 				}
 			}
+
 			p.foldUntrackedRenames(ut, r)
 		}
 	}
+
 	if ref != "" || p.staged || len(files) > 0 {
 		return r, nil
 	}
+
 	stagedFiles, sErr := p.source.ChangedFiles("", true)
 	if sErr != nil {
 		p.warnf("resolve staged files: %v\n", sErr)
+
 		return r, nil
 	}
+
 	for _, fe := range stagedFiles {
 		if _, ok := known[fe.Path]; ok {
 			continue
 		}
+
 		if fe.Status == git.FileAdded {
 			known[fe.Path] = fe.Status
 		}
 	}
+
 	return r, nil
 }
 
@@ -250,11 +263,14 @@ func (p *preloader) foldUntrackedRenames(untracked []string, r *diffRange) {
 	if p.untrackedRenamesFn == nil || r.ref != "" || p.staged {
 		return
 	}
+
 	renames, err := p.untrackedRenamesFn(untracked)
 	if err != nil {
 		p.warnf("detect untracked renames: %v\n", err)
+
 		return
 	}
+
 	for _, fe := range renames {
 		r.known[fe.Path] = git.FileRenamed
 		r.renames[fe.Path] = fe.OldPath
@@ -271,6 +287,7 @@ func (p *preloader) lookupLineSet(r *diffRange, file string, status git.ChangeSt
 	if lines, ok := r.lineCache[file]; ok {
 		return lines
 	}
+
 	var (
 		dl   []git.DiffLine
 		err  error
@@ -286,8 +303,10 @@ func (p *preloader) lookupLineSet(r *diffRange, file string, status git.ChangeSt
 		if !p.staged && r.ref == "" && status == git.FileAdded {
 			fileStaged = true
 		}
+
 		dl, err = p.source.FileDiff(git.FileDiffRequest{Ref: r.ref, Path: file, OldPath: r.renames[file], Staged: fileStaged})
 	}
+
 	var lines map[lineKey]struct{}
 	if err != nil {
 		p.warnf("%s diff for %q: %v\n", used, file, err)
@@ -295,7 +314,9 @@ func (p *preloader) lookupLineSet(r *diffRange, file string, status git.ChangeSt
 	} else {
 		lines = buildLineSet(dl)
 	}
+
 	r.lineCache[file] = lines
+
 	return lines
 }
 
@@ -312,6 +333,7 @@ func buildLineSet(lines []git.DiffLine) map[lineKey]struct{} {
 		if dl.ChangeType == git.ChangeDivider {
 			continue
 		}
+
 		var n int
 		switch dl.ChangeType {
 		case git.ChangeRemove:
@@ -319,10 +341,13 @@ func buildLineSet(lines []git.DiffLine) map[lineKey]struct{} {
 		default:
 			n = dl.NewNum
 		}
+
 		if n == 0 {
 			continue
 		}
+
 		out[lineKey{line: n, kind: string(dl.ChangeType)}] = struct{}{}
 	}
+
 	return out
 }

@@ -47,6 +47,7 @@ func TestDiscard_conflicts(t *testing.T) {
 				return func() {
 					if content == "" {
 						require.NoError(t, os.Remove(filepath.Join(dir, tt.path)))
+
 						return
 					}
 
@@ -61,6 +62,7 @@ func TestDiscard_conflicts(t *testing.T) {
 			assert.NotContains(t, statusMap(t, g), tt.path)
 			if tt.want == "" {
 				assert.NoFileExists(t, filepath.Join(dir, tt.path))
+
 				return
 			}
 

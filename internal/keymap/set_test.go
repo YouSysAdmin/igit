@@ -101,6 +101,7 @@ func mustDump(t *testing.T, km *Keymap) string {
 	t.Helper()
 	var buf strings.Builder
 	require.NoError(t, km.dump(&buf, ""))
+
 	return buf.String()
 }
 

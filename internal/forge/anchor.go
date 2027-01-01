@@ -34,7 +34,7 @@ func anchor(ctx context.Context, run Runner, dir string, pr PullRequest, annots 
 	var plan Plan
 	for _, an := range annots {
 		if an.Line == 0 {
-			// the review endpoints anchor comments to lines only. a whole-file
+			// the review endpoints anchor comments to lines only. A whole-file
 			// note goes into the body with its path
 			plan.Outside = append(plan.Outside, an)
 			continue
@@ -170,7 +170,7 @@ func (a *anchorer) onMergeBase(ctx context.Context, an annot.Annotation, oldPath
 
 // comment anchors one annotation: removed lines sit on the old side, added
 // and context lines on the new side. A range has to stay inside one hunk, both
-// services reject one that does not, so it collapses to its first line. a
+// services reject one that does not, so it collapses to its first line. A
 // first line outside the diff cannot be posted.
 func (dl *diffLines) comment(a annot.Annotation) (Comment, bool) {
 	side, lines := "RIGHT", dl.newLines

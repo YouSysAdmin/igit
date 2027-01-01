@@ -45,6 +45,7 @@ func e2eRepo(t *testing.T) string {
 	write("a.txt", "L1\nl2\nl3\nl4\nl5\nl6\nMID\nl8\nL9\n")
 	write("whole.txt", "W\n")
 	write("new.txt", "new\n")
+
 	return dir
 }
 
@@ -59,6 +60,7 @@ func drain(t *testing.T, app App, cmd tea.Cmd) App {
 		if c == nil {
 			continue
 		}
+
 		msg := c()
 		switch m := msg.(type) {
 		case nil:
@@ -72,6 +74,7 @@ func drain(t *testing.T, app App, cmd tea.Cmd) App {
 			queue = append(queue, follow)
 		}
 	}
+
 	return app
 }
 
@@ -89,12 +92,14 @@ func keys(t *testing.T, app App, ks ...string) App {
 		default:
 			msg = keyRunes(k)
 		}
+
 		next, cmd := app.Update(msg)
 		var ok bool
 		app, ok = next.(App)
 		require.True(t, ok)
 		app = drain(t, app, cmd)
 	}
+
 	return app
 }
 
@@ -104,6 +109,7 @@ func gitOutput(t *testing.T, dir string, args ...string) string {
 	cmd.Dir = dir
 	out, err := cmd.Output()
 	require.NoError(t, err)
+
 	return string(out)
 }
 
@@ -139,6 +145,7 @@ func TestApp_E2E_ReviewMarksFlowIntoCommitMode(t *testing.T) {
 			app.review.nav.diffCursor = i
 		}
 	}
+
 	app = keys(t, app, "s")
 	assert.True(t, app.review.StagePlan().Has("a.txt"))
 	// mark whole.txt as a whole from the tree

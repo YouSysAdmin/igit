@@ -59,6 +59,7 @@ func (w *markerWriter) Write(p []byte) (int, error) {
 		w.found = true
 		close(w.ready)
 	}
+
 	return n, nil
 }
 
@@ -113,12 +114,16 @@ func TestFinalize(t *testing.T) {
 				} else {
 					assert.NoFileExists(t, outFile)
 				}
+
 				return
 			}
+
 			if tt.wantHandoff {
 				assert.Equal(t, tt.output, buf.String())
+
 				return
 			}
+
 			assert.Empty(t, buf.String())
 		})
 	}
@@ -128,6 +133,7 @@ func historyFileCount(t *testing.T, dir string) int {
 	t.Helper()
 	matches, err := filepath.Glob(filepath.Join(dir, "*", "*.md"))
 	require.NoError(t, err)
+
 	return len(matches)
 }
 
@@ -226,6 +232,7 @@ func TestTUIOutput_Open(t *testing.T) {
 				isTerminal: func(uintptr) bool { return tt.terminal },
 				openTTY: func() (*os.File, error) {
 					opened = true
+
 					return tty, tt.openErr
 				},
 			}
@@ -237,6 +244,7 @@ func TestTUIOutput_Open(t *testing.T) {
 			} else {
 				require.NoError(t, openErr)
 			}
+
 			assert.Same(t, tt.wantOutput, got)
 			assert.Equal(t, tt.wantOpened, opened)
 		})
@@ -256,24 +264,29 @@ func TestRun_RedirectedStdoutUsesTTY(t *testing.T) {
 			_, _ = fmt.Fprintf(os.Stderr, "parse helper args: %v\n", err)
 			os.Exit(1)
 		}
+
 		if runErr := run(opts); runErr != nil {
 			_, _ = fmt.Fprintf(os.Stderr, "run helper: %v\n", runErr)
 			os.Exit(1)
 		}
+
 		os.Exit(0)
 	}
 
 	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
 		t.Skip("PTY integration is supported on darwin and linux")
 	}
+
 	scriptBin, err := exec.LookPath("script")
 	if err != nil {
 		t.Skip("script utility is unavailable")
 	}
+
 	mkfifoBin, err := exec.LookPath("mkfifo")
 	if err != nil {
 		t.Skip("mkfifo utility is unavailable")
 	}
+
 	probePath := filepath.Join(t.TempDir(), "probe-tty.sh")
 	probe := "#!/bin/sh\n( : > /dev/tty ) 2>/dev/null || exit 77\n"
 	require.NoError(t, os.WriteFile(probePath, []byte(probe), 0o600))
@@ -282,12 +295,14 @@ func TestRun_RedirectedStdoutUsesTTY(t *testing.T) {
 	if runtime.GOOS == "linux" {
 		probeArgs = []string{"-q", "-e", "-c", probePath, "/dev/null"}
 	}
+
 	probeCmd := exec.Command(scriptBin, probeArgs...) //nolint:gosec // fixed utility with test-controlled arguments
 	probeCmd.Stdout, probeCmd.Stderr = io.Discard, io.Discard
 	if probeErr := probeCmd.Run(); probeErr != nil {
 		if probeCmd.ProcessState != nil && probeCmd.ProcessState.ExitCode() == 77 {
 			t.Skip("sandbox denies access to the test PTY")
 		}
+
 		require.NoError(t, probeErr)
 	}
 
@@ -315,6 +330,7 @@ func TestRun_RedirectedStdoutUsesTTY(t *testing.T) {
 	if runtime.GOOS == "linux" {
 		args = []string{"-q", "-e", "-f", "-c", wrapperPath, transcriptPath}
 	}
+
 	cmd := exec.Command(scriptBin, args...) //nolint:gosec // fixed utility with test-controlled arguments
 	cmd.Dir = repo
 	cmd.Env = mergeEnv(map[string]string{
@@ -359,6 +375,7 @@ func TestRun_RedirectedStdoutUsesTTY(t *testing.T) {
 		t.Fatalf("TUI never rendered on the terminal\nstdout: %q\nstderr: %s\nwait: %v\nread: %v",
 			terminal.String(), stderr.String(), waitErr, readErr)
 	}
+
 	_, err = io.WriteString(stdin, "q")
 	require.NoError(t, err)
 	require.NoError(t, stdin.Close())
@@ -378,10 +395,12 @@ func TestHoldMainTestFIFOWriter_UnblocksLateReader(t *testing.T) {
 	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
 		t.Skip("FIFO test is supported on darwin and linux")
 	}
+
 	mkfifoBin, err := exec.LookPath("mkfifo")
 	if err != nil {
 		t.Skip("mkfifo utility is unavailable")
 	}
+
 	path := filepath.Join(t.TempDir(), "late-reader.fifo")
 	require.NoError(t, exec.Command(mkfifoBin, path).Run()) //nolint:gosec // fixed utility with test-controlled path
 
@@ -400,6 +419,7 @@ func TestHoldMainTestFIFOWriter_UnblocksLateReader(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("late FIFO reader stayed blocked after writer helper returned")
 	}
+
 	require.NoError(t, writer.Close())
 }
 
@@ -436,17 +456,20 @@ func (p ptyTestProcess) openFIFO(t *testing.T, path string) *os.File {
 			waitErr := <-p.waitDone
 			t.Fatalf("open terminal transcript: %v, wait: %v, stderr: %s", result.err, waitErr, p.stderr.String())
 		}
+
 		return result.file
 	case waitErr := <-p.waitDone:
 		writer, writerErr := holdMainTestFIFOWriter(path)
 		if writerErr != nil {
 			t.Fatalf("open FIFO writer after script exit: %v, wait: %v, stderr: %s", writerErr, waitErr, p.stderr.String())
 		}
+
 		result := <-openDone
 		_ = writer.Close()
 		if result.file != nil {
 			_ = result.file.Close()
 		}
+
 		t.Fatalf("script exited before opening the terminal transcript: %v, stderr: %s", waitErr, p.stderr.String())
 	case <-time.After(5 * time.Second):
 		_ = p.cmd.Process.Kill()
@@ -455,13 +478,16 @@ func (p ptyTestProcess) openFIFO(t *testing.T, path string) *os.File {
 		if writerErr != nil {
 			t.Fatalf("open FIFO writer after timeout: %v, wait: %v, stderr: %s", writerErr, waitErr, p.stderr.String())
 		}
+
 		result := <-openDone
 		_ = writer.Close()
 		if result.file != nil {
 			_ = result.file.Close()
 		}
+
 		t.Fatalf("timed out opening terminal transcript, wait: %v, stderr: %s", waitErr, p.stderr.String())
 	}
+
 	return nil
 }
 
@@ -470,6 +496,7 @@ func holdMainTestFIFOWriter(path string) (*os.File, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open FIFO read-write: %w", err)
 	}
+
 	return file, nil
 }
 
@@ -479,17 +506,21 @@ func mergeEnv(overrides map[string]string) []string {
 	if len(overrides) == 0 {
 		return os.Environ()
 	}
+
 	env := make([]string, 0, len(os.Environ())+len(overrides))
 	for _, item := range os.Environ() {
 		key, _, _ := strings.Cut(item, "=")
 		if _, found := overrides[key]; found {
 			continue
 		}
+
 		env = append(env, item)
 	}
+
 	for k, v := range overrides {
 		env = append(env, k+"="+v)
 	}
+
 	return env
 }
 
@@ -497,6 +528,7 @@ func TestSourceEditorPolicy_worktreeReviewsOnly(t *testing.T) {
 	twoRef := func(base, against string) options {
 		var o options
 		o.Refs.Base, o.Refs.Against = base, against
+
 		return o
 	}
 

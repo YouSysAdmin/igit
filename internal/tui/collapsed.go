@@ -21,7 +21,7 @@ type collapsedState struct {
 }
 
 // renderCollapsedDiff renders the collapsed diff view showing only final text.
-// removed lines are hidden unless their hunk is expanded. added lines are styled
+// Removed lines are hidden unless their hunk is expanded. added lines are styled
 // as "modified" (amber ~) when paired with removes, or "pure add" (green +) otherwise.
 func (m Model) renderCollapsedDiff() string {
 	m.search.matchSet = m.buildSearchMatchSet()
@@ -40,6 +40,7 @@ func (m Model) renderCollapsedDiff() string {
 		if m.isCollapsedHidden(i, hunks) {
 			continue
 		}
+
 		hasVisibleContent = true
 
 		flags := m.lineRenderFlags(i, dec)
@@ -63,6 +64,7 @@ func (m Model) renderCollapsedDiff() string {
 		if flags.kind != rowDeletePlaceholder { // synthetic, it has no line to annotate
 			m.renderAnnotationOrInput(&row, i, dec)
 		}
+
 		m.renderCache.put(i, flags, row.String())
 		b.WriteString(row.String())
 	}
@@ -70,6 +72,7 @@ func (m Model) renderCollapsedDiff() string {
 	if !hasVisibleContent {
 		b.WriteString("  (file deleted)\n")
 	}
+
 	m.renderCache.lastLen = b.Len()
 
 	return b.String()
@@ -92,13 +95,14 @@ func (m Model) collapsedRowKind(idx int, hunks []int, modified map[int]bool) row
 
 // maxRenderedContentWidth returns the widest display width among the rows the diff pane
 // currently renders, measured on the same content applyHorizontalScroll cuts (change prefix
-// plus tab-expanded text, gutters excluded). it asks the same visibility questions as
+// plus tab-expanded text, gutters excluded). It asks the same visibility questions as
 // renderCollapsedDiff above, so the scroll bound cannot exceed the visible document.
-// returns 0 when no file is loaded.
+// Returns 0 when no file is loaded.
 func (m Model) maxRenderedContentWidth() int {
 	if len(m.file.lineWidths) == 0 {
 		return 0
 	}
+
 	if !m.modes.collapsed.enabled {
 		return slices.Max(m.file.lineWidths)
 	}
@@ -120,7 +124,7 @@ func (m Model) maxRenderedContentWidth() int {
 }
 
 // renderCollapsedAddLine renders an add line in collapsed mode with modify or add styling.
-// when search is active, matching lines use search highlight instead of add/modify styling.
+// When search is active, matching lines use search highlight instead of add/modify styling.
 func (m Model) renderCollapsedAddLine(b *strings.Builder, idx int, dl git.DiffLine, modified bool, dec decorations) {
 	_, textContent, hasHighlight := m.prepareLineContent(idx, dl)
 	isSearchMatch := m.search.matchSet[idx]
@@ -133,6 +137,7 @@ func (m Model) renderCollapsedAddLine(b *strings.Builder, idx int, dl git.DiffLi
 		lineHlStyle = m.resolver.Style(style.StyleKeyLineModifyHighlight)
 		gutter = " ~ "
 	}
+
 	if isSearchMatch {
 		sm := m.resolver.Style(style.StyleKeySearchMatch)
 		lineStyle = sm
@@ -147,9 +152,10 @@ func (m Model) renderCollapsedAddLine(b *strings.Builder, idx int, dl git.DiffLi
 		bgColor = m.resolver.Color(style.ColorKeyModifyLineBg)
 		prefixFg = m.resolver.Color(style.ColorKeyModifyLineFg)
 	}
+
 	if isSearchMatch {
 		// match the non-highlighted search-match path which uses the search-match
-		// lipgloss style (fg + bg). when chroma highlighting is on, lineHlStyle
+		// lipgloss style (fg + bg). When chroma highlighting is on, lineHlStyle
 		// drops the foreground for chroma to own content fg, so the prefix wrap
 		// must inject search-fg explicitly. bgColor must also flip to SearchBg so
 		// the wrapped continuation marker (rendered outside lipgloss via styledWrapMarker)
@@ -187,7 +193,7 @@ func (m Model) renderCollapsedAddLine(b *strings.Builder, idx int, dl git.DiffLi
 }
 
 // deletePlaceholderText returns the text shown for a delete-only hunk placeholder starting at hunkStart.
-// used by both renderDeletePlaceholder and cursorViewportY to stay in sync.
+// Used by both renderDeletePlaceholder and cursorViewportY to stay in sync.
 func (m Model) deletePlaceholderText(hunkStart int) string {
 	count := 0
 	for i := hunkStart; i < len(m.file.lines); i++ {
@@ -195,13 +201,16 @@ func (m Model) deletePlaceholderText(hunkStart int) string {
 		if ct == git.ChangeContext || ct == git.ChangeDivider {
 			break
 		}
+
 		if ct == git.ChangeRemove {
 			count++
 		}
 	}
+
 	if count == 1 {
 		return "⋯ 1 line deleted"
 	}
+
 	return fmt.Sprintf("⋯ %d lines deleted", count)
 }
 
@@ -211,12 +220,14 @@ func (m Model) deletePlaceholderVisualHeight(hunkStart int) int {
 	if !m.modes.wrap {
 		return 1
 	}
+
 	text := m.deletePlaceholderText(hunkStart)
+
 	return len(m.wrapContent(text, m.wrapWidth()))
 }
 
 // renderDeletePlaceholder renders a placeholder line for a delete-only hunk in collapsed mode.
-// shows the "N lines deleted" placeholder with remove styling so users know deletions exist and can expand with '.'.
+// Shows the "N lines deleted" placeholder with remove styling so users know deletions exist and can expand with '.'.
 // when search is active, matching placeholders use search highlight instead of remove styling.
 func (m Model) renderDeletePlaceholder(b *strings.Builder, idx, hunkStart int, dec decorations) {
 	text := m.deletePlaceholderText(hunkStart)
@@ -259,6 +270,7 @@ func (m Model) hunkStartFor(idx int, hunks []int) int {
 	if len(hunks) == 0 || idx < 0 || idx >= len(m.file.lines) {
 		return -1
 	}
+
 	if !isChangeRow(m.file.lines[idx]) {
 		return -1
 	}
@@ -303,22 +315,24 @@ func (m Model) buildModifiedSet(hunks []int) map[int]bool {
 }
 
 // cursorHunkStart returns the findHunks() start index for the hunk containing the cursor.
-// returns false if the cursor is not inside any hunk.
+// Returns false if the cursor is not inside any hunk.
 func (m Model) cursorHunkStart() (int, bool) {
 	hunks := m.findHunks()
 	best := m.hunkStartFor(m.nav.diffCursor, hunks)
 	if best < 0 {
 		return 0, false
 	}
+
 	return best, true
 }
 
 // toggleCollapsedMode switches between collapsed and expanded diff view.
-// only operates when the diff pane is focused and a file is loaded.
+// Only operates when the diff pane is focused and a file is loaded.
 func (m *Model) toggleCollapsedMode() {
 	if m.layout.focus != paneDiff || m.file.name == "" {
 		return
 	}
+
 	m.modes.collapsed.enabled = !m.modes.collapsed.enabled
 	m.modes.collapsed.expandedHunks = make(map[int]bool)
 	m.nav.onAnnotationRow = false // visible lines change, reset annotation cursor state
@@ -329,15 +343,17 @@ func (m *Model) toggleCollapsedMode() {
 }
 
 // toggleHunkExpansion toggles the expansion state of the hunk under the cursor.
-// only operates in collapsed mode. no-op in expanded mode or when cursor is not on a hunk.
+// Only operates in collapsed mode. No-op in expanded mode or when cursor is not on a hunk.
 func (m *Model) toggleHunkExpansion() {
 	if !m.modes.collapsed.enabled {
 		return
 	}
+
 	hunkStart, ok := m.cursorHunkStart()
 	if !ok {
 		return
 	}
+
 	if m.modes.collapsed.expandedHunks[hunkStart] {
 		delete(m.modes.collapsed.expandedHunks, hunkStart)
 		m.nav.onAnnotationRow = false // annotations on removed lines become invisible
@@ -346,46 +362,55 @@ func (m *Model) toggleHunkExpansion() {
 	} else {
 		m.modes.collapsed.expandedHunks[hunkStart] = true
 	}
+
 	m.clampHorizontalScroll() // re-collapsing a hunk re-hides its removes, lowering the bound
 	m.layout.viewport.SetContent(m.renderDiff())
 }
 
 // isCollapsedHidden returns true if the line at idx is hidden in collapsed mode.
-// a line is hidden when collapsed mode is active, the line is a remove line,
-// and its hunk is not expanded. the first line of a delete-only hunk is kept
+// A line is hidden when collapsed mode is active, the line is a remove line,
+// and its hunk is not expanded. The first line of a delete-only hunk is kept
 // visible as a placeholder so users can navigate to it and expand with '.'.
 func (m Model) isCollapsedHidden(idx int, hunks []int) bool {
 	if !m.modes.collapsed.enabled || idx < 0 || idx >= len(m.file.lines) {
 		return false
 	}
+
 	if m.file.lines[idx].ChangeType != git.ChangeRemove {
 		return false
 	}
+
 	hunkStart := m.hunkStartFor(idx, hunks)
 	if hunkStart < 0 {
 		return true
 	}
+
 	if m.modes.collapsed.expandedHunks[hunkStart] {
 		return false
 	}
+
 	// first line of a delete-only hunk serves as the visible placeholder
 	if idx == hunkStart && m.isDeleteOnlyHunk(hunkStart) {
 		return false
 	}
+
 	return true
 }
 
 // isDeleteOnlyPlaceholder returns true if the line at idx is rendered as a synthetic
-// delete-only placeholder ("N lines deleted") in collapsed mode. these lines should not
+// delete-only placeholder ("N lines deleted") in collapsed mode. These lines should not
 // display or accept annotations - annotations become visible when the hunk is expanded.
 func (m Model) isDeleteOnlyPlaceholder(idx int, hunks []int) bool {
 	if !m.modes.collapsed.enabled {
 		return false
 	}
+
 	if idx < 0 || idx >= len(m.file.lines) || m.file.lines[idx].ChangeType != git.ChangeRemove {
 		return false
 	}
+
 	hunkStart := m.hunkStartFor(idx, hunks)
+
 	return hunkStart >= 0 && idx == hunkStart && !m.modes.collapsed.expandedHunks[hunkStart] && m.isDeleteOnlyHunk(hunkStart)
 }
 
@@ -396,66 +421,80 @@ func (m Model) isDeleteOnlyHunk(hunkStart int) bool {
 		if ct == git.ChangeContext || ct == git.ChangeDivider {
 			break
 		}
+
 		if ct == git.ChangeAdd {
 			return false
 		}
 	}
+
 	return true
 }
 
 // firstVisibleInHunk returns the first visible line index starting from hunkStart.
-// in collapsed mode, this skips hidden removed lines. in expanded mode, returns hunkStart unchanged.
+// In collapsed mode, this skips hidden removed lines. In expanded mode, returns hunkStart unchanged.
 // returns -1 if the hunk has no visible lines (delete-only hunk in collapsed mode).
 func (m Model) firstVisibleInHunk(hunkStart int, hunks []int) int {
 	if !m.isCollapsedHidden(hunkStart, hunks) {
 		return hunkStart
 	}
+
 	for i := hunkStart + 1; i < len(m.file.lines); i++ {
 		if m.file.lines[i].ChangeType == git.ChangeDivider || m.file.lines[i].ChangeType == git.ChangeContext {
 			break // past the hunk boundary
 		}
+
 		if !m.isCollapsedHidden(i, hunks) {
 			return i
 		}
 	}
+
 	return -1 // no visible lines in this hunk (delete-only, not expanded)
 }
 
 // adjustCursorIfHidden moves the cursor to the nearest visible line if it is currently
-// on a hidden removed line in collapsed mode. searches forward first, then backward.
+// on a hidden removed line in collapsed mode. Searches forward first, then backward.
 // falls back to nearest divider if no content line is visible (delete-only file).
 func (m *Model) adjustCursorIfHidden() {
 	if !m.modes.collapsed.enabled || m.nav.diffCursor < 0 || m.nav.diffCursor >= len(m.file.lines) {
 		return
 	}
+
 	hunks := m.findHunks()
 	if !m.isCollapsedHidden(m.nav.diffCursor, hunks) {
 		return
 	}
+
 	// search forward for nearest visible non-divider line
 	for i := m.nav.diffCursor + 1; i < len(m.file.lines); i++ {
 		if m.file.lines[i].ChangeType != git.ChangeDivider && !m.isCollapsedHidden(i, hunks) {
 			m.nav.diffCursor = i
+
 			return
 		}
 	}
+
 	// search backward for nearest visible non-divider line
 	for i := m.nav.diffCursor - 1; i >= 0; i-- {
 		if m.file.lines[i].ChangeType != git.ChangeDivider && !m.isCollapsedHidden(i, hunks) {
 			m.nav.diffCursor = i
+
 			return
 		}
 	}
+
 	// no visible content line found (delete-only file). fall back to nearest divider
 	for i := m.nav.diffCursor + 1; i < len(m.file.lines); i++ {
 		if m.file.lines[i].ChangeType == git.ChangeDivider {
 			m.nav.diffCursor = i
+
 			return
 		}
 	}
+
 	for i := m.nav.diffCursor - 1; i >= 0; i-- {
 		if m.file.lines[i].ChangeType == git.ChangeDivider {
 			m.nav.diffCursor = i
+
 			return
 		}
 	}

@@ -29,7 +29,7 @@ var colorKeys = []string{
 }
 
 // optionalColorKeys lists color keys that may be omitted from theme files.
-// these correspond to CLI flags with no default value (terminal background is used instead,
+// These correspond to CLI flags with no default value (terminal background is used instead,
 // and StatusFg falls back to MutedFg).
 var optionalColorKeys = map[string]bool{
 	"color-cursor-bg":      true,
@@ -59,15 +59,19 @@ func (t Theme) Dump(w io.Writer) error {
 	if t.Name != "" {
 		fmt.Fprintf(&b, "# name: %s\n", t.Name)
 	}
+
 	if t.Description != "" {
 		fmt.Fprintf(&b, "# description: %s\n", t.Description)
 	}
+
 	if t.Author != "" {
 		fmt.Fprintf(&b, "# author: %s\n", t.Author)
 	}
+
 	if t.Bundled {
 		b.WriteString("# bundled: true\n")
 	}
+
 	if t.Name != "" || t.Description != "" || t.Author != "" || t.Bundled {
 		b.WriteString("\n")
 	}
@@ -90,6 +94,7 @@ func (t Theme) Dump(w io.Writer) error {
 			extra = append(extra, key)
 		}
 	}
+
 	slices.Sort(extra)
 	for _, key := range extra {
 		fmt.Fprintf(&b, "%s = %s\n", key, t.Colors[key])
@@ -98,6 +103,7 @@ func (t Theme) Dump(w io.Writer) error {
 	if _, err := io.WriteString(w, b.String()); err != nil {
 		return fmt.Errorf("writing theme: %w", err)
 	}
+
 	return nil
 }
 
@@ -108,6 +114,7 @@ func (t Theme) clone() Theme {
 		c.Colors = make(map[string]string, len(t.Colors))
 		maps.Copy(c.Colors, t.Colors)
 	}
+
 	return c
 }
 

@@ -28,6 +28,7 @@ func setupRunnerRepo(t *testing.T) *Runner {
 	writeRunnerFile(t, dir, "a.txt", "one\ntwo\nthree\n")
 	runnerGit(t, dir, "add", "a.txt")
 	runnerGit(t, dir, "commit", "-q", "-m", "init")
+
 	return NewRunner(dir)
 }
 
@@ -65,7 +66,7 @@ func TestRun_capturesStdoutAndStderrSeparately(t *testing.T) {
 
 func TestRun_okExitCodesAndStdin(t *testing.T) {
 	r := setupRunnerRepo(t)
-	// diff --quiet exits 1 when there are changes. with OkExitCodes that is a success
+	// diff --quiet exits 1 when there are changes. With OkExitCodes that is a success
 	writeRunnerFile(t, r.WorkDir(), "a.txt", "one\nTWO\nthree\n")
 	_, err := r.Run(t.Context(), RunOpts{}, "diff", "--quiet")
 	require.Error(t, err)

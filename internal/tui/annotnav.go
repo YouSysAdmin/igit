@@ -115,13 +115,16 @@ func (m Model) currentAnnotKey() cursorAnnotKey {
 	if m.nav.diffCursor == -1 {
 		return cursorAnnotKey{file: file, line: 0, typ: "", onAnnot: m.hasFileRow()}
 	}
+
 	if m.nav.diffCursor < 0 || m.nav.diffCursor >= len(m.file.lines) {
 		return cursorAnnotKey{file: file, line: -1, typ: "", onAnnot: false}
 	}
+
 	dl := m.file.lines[m.nav.diffCursor]
 	if dl.ChangeType == git.ChangeDivider {
 		return m.dividerAnnotKey(file)
 	}
+
 	line := m.diffLineNum(dl)
 	typ := string(dl.ChangeType)
 	onAnnot := m.store.Has(file, line, typ) || len(m.remoteByKey[m.annotationKey(line, typ)]) > 0
@@ -142,8 +145,10 @@ func (m Model) dividerAnnotKey(file string) cursorAnnotKey {
 		if prev.ChangeType == git.ChangeDivider {
 			continue
 		}
+
 		return cursorAnnotKey{file: file, line: m.diffLineNum(prev), typ: string(prev.ChangeType), onAnnot: false}
 	}
+
 	return cursorAnnotKey{file: file, line: -1, typ: "", onAnnot: false}
 }
 
@@ -157,12 +162,15 @@ func startingFlatIndex(flat []annotListItem, cur cursorAnnotKey, forward bool) i
 		if forward {
 			return idx + 1
 		}
+
 		return idx - 1
 	}
+
 	insIdx := annotInsertionPoint(flat, cur)
 	if forward {
 		return insIdx
 	}
+
 	return insIdx - 1
 }
 
@@ -174,11 +182,13 @@ func exactAnnotIndex(flat []annotListItem, cur cursorAnnotKey) (int, bool) {
 	if !cur.onAnnot {
 		return 0, false
 	}
+
 	for i, a := range flat {
 		if a.File == cur.file && a.Line == cur.line && a.Type == cur.typ {
 			return i, true
 		}
 	}
+
 	return 0, false
 }
 
@@ -192,6 +202,7 @@ func annotInsertionPoint(flat []annotListItem, cur cursorAnnotKey) int {
 			return i
 		}
 	}
+
 	return len(flat)
 }
 

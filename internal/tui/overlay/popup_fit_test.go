@@ -28,12 +28,14 @@ func TestAnnotList_KeepsSelectionAfterShrink(t *testing.T) {
 	for i := range 40 {
 		items = append(items, annotItem("a.go", i+1, "+", "c"))
 	}
+
 	mgr := NewManager()
 	mgr.OpenAnnotList(annotListSpec(items...))
 	composeOn(mgr, 120, 30)
 	for range 20 {
 		mgr.HandleKey(tea.KeyMsg{Type: tea.KeyDown}, keymap.ActionDown)
 	}
+
 	require.Contains(t, composeOn(mgr, 120, 30), "> a.go:21 ")
 
 	assert.Contains(t, composeOn(mgr, 120, 16), "> a.go:21 ")
@@ -80,6 +82,7 @@ func TestInfo_TabsInCommitBodyFitTheScreen(t *testing.T) {
 	for range 30 {
 		commits = append(commits, git.CommitInfo{Hash: "abc", Subject: "S", Body: strings.Repeat("\tab", 60)})
 	}
+
 	mgr := NewManager()
 	mgr.OpenInfo(InfoSpec{Commits: commits, CommitsApplicable: true, CommitsLoaded: true})
 
@@ -92,6 +95,7 @@ func TestThemeSelect_FilterTakesSpaceAndBoundLetter(t *testing.T) {
 	for _, r := range "my" {
 		mgr.HandleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}}, "")
 	}
+
 	mgr.HandleKey(tea.KeyMsg{Type: tea.KeySpace, Runes: []rune{' '}}, "")
 	out := mgr.HandleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'T'}}, keymap.ActionThemeSelect)
 
@@ -106,6 +110,7 @@ func TestMenu_ScrollsWhenTaller(t *testing.T) {
 	for i := range 30 {
 		items = append(items, MenuItem{ID: string(rune('a' + i)), Label: "item " + strings.Repeat("i", i+1)})
 	}
+
 	mgr := NewManager()
 	mgr.OpenMenu(MenuSpec{Items: items})
 	composeOn(mgr, 80, 16)

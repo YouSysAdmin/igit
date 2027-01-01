@@ -70,7 +70,7 @@ func (a *annotListOverlay) formatItem(item AnnotationItem, width int, selected b
 
 	var comment string
 	if commentSpace > 3 && item.Comment != "" {
-		// flatten newlines so multi-line comments render as a single row. a tab
+		// flatten newlines so multi-line comments render as a single row. A tab
 		// would be measured as nothing and painted as four cells
 		comment = strings.ReplaceAll(textutil.NormalizeNewlines(item.Comment), "\n", " ⏎ ")
 		comment = style.VisibleControls(strings.ReplaceAll(comment, "\t", "    "))
@@ -101,6 +101,7 @@ func (a *annotListOverlay) formatItem(item AnnotationItem, width int, selected b
 	if comment != "" {
 		return "  " + styledPrefix + "  " + comment
 	}
+
 	return "  " + styledPrefix
 }
 
@@ -124,10 +125,12 @@ func (a *annotListOverlay) handleKey(msg tea.KeyMsg, action keymap.Action) Outco
 	switch action {
 	case keymap.ActionUp:
 		a.moveCursorBy(-1)
+
 		return Outcome{Kind: OutcomeNone}
 
 	case keymap.ActionDown:
 		a.moveCursorBy(1)
+
 		return Outcome{Kind: OutcomeNone}
 
 	default:
@@ -146,6 +149,7 @@ func (a *annotListOverlay) handleMouse(msg tea.MouseMsg) Outcome {
 	if a.handleClick(msg) {
 		return a.chooseCurrent()
 	}
+
 	a.handleWheel(msg)
 
 	return Outcome{Kind: OutcomeNone}

@@ -41,6 +41,7 @@ func runUpdate(opts options, current string, out io.Writer, upd update.Updater) 
 		if err := upd.Apply(ctx, current, out); err != nil {
 			return fmt.Errorf("update igit: %w", err)
 		}
+
 		return nil
 	}
 
@@ -48,7 +49,9 @@ func runUpdate(opts options, current string, out io.Writer, upd update.Updater) 
 	if err != nil {
 		return fmt.Errorf("check for updates: %w", err)
 	}
+
 	_, _ = fmt.Fprintln(out, checkMessage(res))
+
 	return nil
 }
 

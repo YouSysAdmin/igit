@@ -23,6 +23,7 @@ func decoratedModel(t *testing.T) Model {
 	m.file.lines = lines
 	m.store.Add(annot.Annotation{File: "a.go", Line: 2, Type: "+", Comment: "on the added line"})
 	m.store.Add(annot.Annotation{File: "a.go", Line: 0, Comment: "about the file"})
+
 	return m
 }
 

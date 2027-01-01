@@ -41,6 +41,7 @@ func (m *Model) buildAnnotListItems() []annotListItem {
 		for _, a := range m.store.Get(f) {
 			items = append(items, annotListItem{Annotation: a})
 		}
+
 		for _, n := range m.remoteNotes[f] {
 			items = append(items, annotListItem{
 				Annotation: annot.Annotation{File: f, Line: n.Line, Type: remoteChangeType(n.Side), Comment: n.text()},
@@ -48,12 +49,14 @@ func (m *Model) buildAnnotListItems() []annotListItem {
 				side:       cmp.Or(n.Side, "RIGHT"),
 			})
 		}
+
 		// stable, so our own annotations keep their place ahead of the
 		// request's comments on the same line
 		slices.SortStableFunc(items[start:], func(a, b annotListItem) int {
 			return cmp.Compare(a.Line, b.Line)
 		})
 	}
+
 	return items
 }
 
@@ -63,6 +66,7 @@ func remoteChangeType(side string) string {
 	if side == "LEFT" {
 		return "-"
 	}
+
 	return "+"
 }
 
@@ -76,14 +80,16 @@ func (m Model) buildAnnotListSpec() overlay.AnnotListSpec {
 			Comment:          a.Comment,
 		}
 	}
+
 	return overlay.AnnotListSpec{Items: items}
 }
 
 // jumpToAnnotationTarget jumps to an annotation target returned by the overlay
 // manager. Existing entry point used by the @ popup and the mouse handler.
-// preserves the original silent-fail-on-unreachable behavior.
+// Preserves the original silent-fail-on-unreachable behavior.
 func (m Model) jumpToAnnotationTarget(target *overlay.AnnotationTarget) (tea.Model, tea.Cmd) {
 	model, cmd, _ := m.tryJumpToAnnotationTarget(target)
+
 	return model, cmd
 }
 
@@ -99,6 +105,7 @@ func (m Model) tryJumpToAnnotationTarget(target *overlay.AnnotationTarget) (tea.
 	if target == nil {
 		return m, nil, false
 	}
+
 	j := annotJump{
 		Annotation: annot.Annotation{File: target.File, Line: target.Line, Type: target.ChangeType},
 		side:       target.Side,
@@ -108,18 +115,23 @@ func (m Model) tryJumpToAnnotationTarget(target *overlay.AnnotationTarget) (tea.
 		if _, ok := m.jumpRow(j); !ok {
 			return m, nil, false
 		}
+
 		m.positionOnAnnotation(j)
+
 		return m, nil, true
 	}
 
 	if m.file.singleFile {
 		return m, nil, false
 	}
+
 	if !m.tree.SelectByPath(j.File) {
 		return m, nil, false
 	}
+
 	m.pendingAnnotJump = &j
 	model, cmd := m.loadSelectedIfChanged()
+
 	return model, cmd, true
 }
 
@@ -154,10 +166,12 @@ func (m Model) resolveJumpIndex(j annotJump) int {
 	if j.side == "" {
 		return m.findDiffLineIndex(j.Line, j.Type)
 	}
+
 	primary, num := git.ChangeAdd, func(dl git.DiffLine) int { return dl.NewNum }
 	if j.side == "LEFT" {
 		primary, num = git.ChangeRemove, func(dl git.DiffLine) int { return dl.OldNum }
 	}
+
 	for _, want := range []git.ChangeType{primary, git.ChangeContext} {
 		for i, dl := range m.file.lines {
 			if dl.ChangeType == want && num(dl) == j.Line {
@@ -165,6 +179,7 @@ func (m Model) resolveJumpIndex(j annotJump) int {
 			}
 		}
 	}
+
 	return -1
 }
 
@@ -184,18 +199,20 @@ func (m *Model) positionOnAnnotation(a annotJump) {
 			m.nav.onAnnotationRow = !m.isCollapsedHidden(row, hunks) && !m.isDeleteOnlyPlaceholder(row, hunks)
 		}
 	}
+
 	m.layout.focus = paneDiff
 	m.centerViewportOnCursor()
 }
 
 // ensureHunkExpanded expands the hunk containing diffLines[idx] when collapsed mode is active.
-// this ensures the target line is visible after a jump (e.g., annotation on a removed line).
+// This ensures the target line is visible after a jump (e.g., annotation on a removed line).
 // also expands delete-only placeholder hunks where the first line is "visible" as a synthetic
 // placeholder but annotations are not rendered (renderCollapsedDiff skips them).
 func (m *Model) ensureHunkExpanded(idx int) {
 	if !m.modes.collapsed.enabled {
 		return
 	}
+
 	hunks := m.findHunks()
 	if m.isCollapsedHidden(idx, hunks) || m.isDeleteOnlyPlaceholder(idx, hunks) {
 		hunkStart := m.hunkStartFor(idx, hunks)
@@ -206,16 +223,18 @@ func (m *Model) ensureHunkExpanded(idx int) {
 }
 
 // findDiffLineIndex finds the index into diffLines matching the given line number and change type.
-// uses diffLineNum() semantics: compares against OldNum for removes, NewNum for adds/context.
+// Uses diffLineNum() semantics: compares against OldNum for removes, NewNum for adds/context.
 // returns -1 if not found.
 func (m Model) findDiffLineIndex(line int, changeType string) int {
 	for i, dl := range m.file.lines {
 		if string(dl.ChangeType) != changeType {
 			continue
 		}
+
 		if m.diffLineNum(dl) == line {
 			return i
 		}
 	}
+
 	return -1
 }

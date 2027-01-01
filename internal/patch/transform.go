@@ -36,7 +36,9 @@ func transform(p *Patch, opts TransformOpts) *Patch {
 	for _, idx := range opts.IncludedLineIndices {
 		included[idx] = struct{}{}
 	}
+
 	tr := &transformer{patch: p, opts: opts, included: included}
+
 	return &Patch{header: tr.transformHeader(), hunks: tr.transformHunks()}
 }
 
@@ -69,6 +71,7 @@ func quotePath(path string) string {
 			b.WriteByte(c)
 		}
 	}
+
 	b.WriteByte('"')
 
 	return b.String()
@@ -84,12 +87,14 @@ func (t *transformer) transformHunks() []*Hunk {
 			newHunks = append(newHunks, formatted)
 		}
 	}
+
 	return newHunks
 }
 
 func (t *transformer) transformHunk(hunk *Hunk, startOffset, firstLineIdx int) (int, *Hunk) {
 	newLines := t.transformHunkLines(hunk, firstLineIdx)
 	newNewStart, newStartOffset := transformHunkHeader(newLines, hunk.oldStart, startOffset)
+
 	return newStartOffset, &Hunk{
 		bodyLines:     newLines,
 		oldStart:      hunk.oldStart,
@@ -146,6 +151,7 @@ func (t *transformer) transformHunkLines(hunk *Hunk, firstLineIdx int) []*Line {
 			if isOldFileLine || sawUnselectedNewFileLine {
 				flush()
 			}
+
 			kept = append(kept, current)
 		case isOldFileLine:
 			current.kind = KindContext
@@ -154,6 +160,7 @@ func (t *transformer) transformHunkLines(hunk *Hunk, firstLineIdx int) []*Line {
 			sawUnselectedNewFileLine = true
 		}
 	}
+
 	flush()
 
 	return t.withNoNewlineMarkers(kept)
@@ -206,7 +213,7 @@ func transformHunkHeader(body []*Line, oldStart, startOffset int) (newStart, nex
 	oldLength := countKinds(body, KindContext, KindDeletion)
 	newLength := countKinds(body, KindContext, KindAddition)
 
-	// a hunk that goes from zero to positive length starts one line later. one
+	// a hunk that goes from zero to positive length starts one line later. One
 	// that goes from positive to zero length starts one line earlier.
 	adjust := 0
 	switch {
@@ -215,7 +222,9 @@ func transformHunkHeader(body []*Line, oldStart, startOffset int) (newStart, nex
 	case newLength == 0:
 		adjust = -1
 	}
+
 	newStart = oldStart + startOffset + adjust
 	nextOffset = startOffset + newLength - oldLength
+
 	return newStart, nextOffset
 }

@@ -43,7 +43,7 @@ func (c *CommitModel) installRaw(spec gitops.DiffSpec, raw string) {
 	c.staging.mode = selectLine
 	c.staging.restoreRow = -1
 	c.diff.setHeaderNote("")
-	// review annotations are keyed by worktree line numbers. only the unstaged
+	// review annotations are keyed by worktree line numbers. Only the unstaged
 	// side of a worktree diff shares that numbering
 	c.diff.setPaneAnnotationsHidden(spec.Cached)
 	view := fmt.Sprintf("worktree:%t:%s", spec.Cached, spec.Path)
@@ -89,16 +89,20 @@ func rawToDiffLines(raw string) (lines []git.DiffLine, mapping []int, hunks int,
 	if strings.TrimSpace(raw) == "" {
 		return nil, nil, 0, false
 	}
+
 	p, err := patch.Parse(raw)
 	if err != nil {
 		return []git.DiffLine{{ChangeType: git.ChangeContext, Content: "(cannot parse diff: " + err.Error() + ")", IsPlaceholder: true}}, []int{-1}, 0, false
 	}
+
 	if p.HunkCount() == 0 {
 		if strings.Contains(raw, "Binary files") || strings.Contains(raw, "GIT binary patch") {
 			return []git.DiffLine{{ChangeType: git.ChangeContext, Content: "(binary file)", IsBinary: true}}, []int{-1}, 0, true
 		}
+
 		return nil, nil, 0, false
 	}
+
 	views := p.ViewLines()
 	lines = make([]git.DiffLine, 0, len(views))
 	mapping = make([]int, 0, len(views))
@@ -132,6 +136,7 @@ func splitPatchFiles(raw string) []patchFile {
 	if strings.TrimSpace(raw) == "" {
 		return nil
 	}
+
 	lines := strings.Split(raw, "\n")
 	var out []patchFile
 	start := -1
@@ -139,14 +144,18 @@ func splitPatchFiles(raw string) []patchFile {
 		if !strings.HasPrefix(line, "diff --git ") {
 			continue
 		}
+
 		if start >= 0 {
 			out = append(out, patchSection(lines[start:i]))
 		}
+
 		start = i
 	}
+
 	if start >= 0 {
 		out = append(out, patchSection(lines[start:]))
 	}
+
 	return out
 }
 

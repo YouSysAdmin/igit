@@ -517,7 +517,7 @@ func TestModel_ApplyHorizontalScrollNarrowViewportFallback(t *testing.T) {
 	assert.NotPanics(t, func() {
 		result := m.applyHorizontalScroll(longContent, style.Color("\033[48;2;46;52;64m"))
 		plain := ansi.Strip(result)
-		// fallback path returns plain cut. no indicators present
+		// fallback path returns plain cut. No indicators present
 		assert.NotContains(t, plain, "«", "narrow viewport fallback should drop indicators")
 		assert.NotContains(t, plain, "»", "narrow viewport fallback should drop indicators")
 	})
@@ -565,7 +565,7 @@ func TestModel_ApplyHorizontalScrollRightGlyphAlwaysOnDiffBg(t *testing.T) {
 
 	// right indicator: leading space carries the line bg so the colored content area extends
 	// naturally, but the right overflow glyph is always drawn on DiffBg so it reads as pane chrome.
-	// passing a non-empty line bg should produce both the line bg (for the separator space) and
+	// Passing a non-empty line bg should produce both the line bg (for the separator space) and
 	// a DiffBg ANSI sequence (for the glyph) in the output, and these must differ.
 	lineBg := style.Color("\033[48;2;170;187;204m") // pre-resolved ANSI for #aabbcc
 	longContent := strings.Repeat("x", 200)
@@ -591,7 +591,7 @@ func TestModel_ApplyHorizontalScrollEmptyLineBgSkipsSpaceBg(t *testing.T) {
 	m.sgr = style.SGR{}
 
 	// empty line bg (defensive test. production callers never pass ""): the leading space must
-	// not emit a bg setter so the caller's inherited bg is preserved for that cell. the glyph
+	// not emit a bg setter so the caller's inherited bg is preserved for that cell. The glyph
 	// itself still uses DiffBg, so exactly one bg reset is expected (after the glyph only).
 	longContent := strings.Repeat("x", 200)
 	result := m.applyHorizontalScroll(longContent, "")
@@ -1236,6 +1236,7 @@ func TestModel_RenderWrappedAnnotation_MultiLine(t *testing.T) {
 		m.layout.treeWidth = 20
 		m.file.lines = []git.DiffLine{{NewNum: 1, Content: "line1", ChangeType: git.ChangeContext}}
 		m.layout.focus = paneDiff
+
 		return m
 	}
 
@@ -1268,7 +1269,7 @@ func TestModel_RenderWrappedAnnotation_MultiLine(t *testing.T) {
 		out := b.String()
 		rows := strings.Split(strings.TrimRight(out, "\n"), "\n")
 		require.Len(t, rows, 2)
-		// file-level emoji width = 9. continuation should have 9 spaces of indent
+		// file-level emoji width = 9. Continuation should have 9 spaces of indent
 		assert.Contains(t, rows[1], strings.Repeat(" ", 9)+"beta", "continuation indented to align past 💬 file: prefix")
 	})
 
@@ -1330,6 +1331,7 @@ func benchDiffLines(n int) []git.DiffLine {
 			newNum++
 		}
 	}
+
 	return lines
 }
 
@@ -1376,14 +1378,16 @@ func benchModel(b *testing.B, n int) Model {
 	for i, dl := range lines {
 		highlighted[i] = "\033[38;5;114m" + dl.Content + "\033[39m"
 	}
+
 	m.file.highlighted = highlighted
 	// handleFileLoaded already rendered and filled the cache while the highlighter returned
-	// nothing. without this the benchmark measures cached unhighlighted blocks
+	// nothing. Without this the benchmark measures cached unhighlighted blocks
 	m.invalidateRenderCaches()
 	m.layout.focus = paneDiff
 	m.nav.diffCursor = len(lines) / 2
 	m.layout.viewport.SetContent(m.renderDiff())
 	m.layout.viewport.SetYOffset(m.nav.diffCursor)
+
 	return m
 }
 
@@ -1478,10 +1482,12 @@ func goldenModel(t *testing.T) Model {
 	for i, dl := range lines {
 		highlighted[i] = "\033[38;5;114m" + dl.Content + "\033[39m"
 	}
+
 	m.file.highlighted = highlighted
 	m.file.lineNumWidth = 2
 	m.layout.focus = paneDiff
 	m.nav.diffCursor = 0
+
 	return m
 }
 
@@ -1508,7 +1514,7 @@ func goldenStates() []struct {
 			m.file.blameAuthorLen = 6
 			// relative, not absolute: RelativeAge buckets by whole hours under 24h, so a
 			// hardcoded instant bakes the hour-of-generation into the golden and goes red at
-			// the next bucket boundary. an offset from now always renders "3h".
+			// the next bucket boundary. An offset from now always renders "3h".
 			blameAt := time.Now().Add(-3*time.Hour - 30*time.Minute)
 			m.file.blameData = map[int]git.BlameLine{
 				1: {Author: "eugene", Time: blameAt}, 15: {Author: "paskal", Time: blameAt},
@@ -1539,7 +1545,7 @@ func goldenStates() []struct {
 			m.file.intraRanges[4] = []worddiff.Range{{Start: 20, End: 34}}
 		}},
 		{"empty-body-annotation", func(t *testing.T, m *Model) {
-			// reachable via --annotations. must still reserve and paint a prefix-only row
+			// reachable via --annotations. Must still reserve and paint a prefix-only row
 			m.store.Add(annot.Annotation{File: "store.go", Line: 16, Type: " ", Comment: ""})
 		}},
 		{"annotations", func(t *testing.T, m *Model) {
@@ -1580,6 +1586,7 @@ func renderGolden(t *testing.T) string {
 		b.WriteString(m.renderDiff())
 		b.WriteString("\n")
 	}
+
 	return b.String()
 }
 
@@ -1594,6 +1601,7 @@ func TestModel_RenderDiffGolden(t *testing.T) {
 		require.NoError(t, os.MkdirAll("testdata", 0o750))
 		require.NoError(t, os.WriteFile(path, []byte(got), 0o600))
 		t.Log("golden updated:", path)
+
 		return
 	}
 
@@ -1620,6 +1628,7 @@ func TestModel_RenderDiffCacheMatchesColdRender(t *testing.T) {
 			if prev.name == next.name {
 				continue
 			}
+
 			t.Run(prev.name+"_then_"+next.name, func(t *testing.T) {
 				cold := goldenModel(t)
 				next.apply(t, &cold)
@@ -1713,7 +1722,7 @@ func TestDiffRenderCache(t *testing.T) {
 
 	t.Run("rebase keeps lastLen so the rebuilt render is still pre-sized", func(t *testing.T) {
 		// the render that follows a key change misses on every line and is the expensive
-		// one. zeroing the estimate here would skip Grow on exactly that render
+		// one. Zeroing the estimate here would skip Grow on exactly that render
 		c := &diffRenderCache{}
 		c.rebase(key(80), 3)
 		c.lastLen = 4096
@@ -1732,6 +1741,7 @@ func BenchmarkModel_AnnotatedKeystroke(b *testing.B) {
 			for i := 4; i < n; i += n/4 + 1 {
 				m.store.Add(annot.Annotation{File: "large.go", Line: i, Type: " ", Comment: "note"})
 			}
+
 			m.invalidateRenderCaches()
 			m.startAnnotation()
 			key := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'x'}}
@@ -1795,13 +1805,13 @@ func TestModel_HandleFileLoaded_InvalidatesRenderCaches(t *testing.T) {
 
 	assert.Empty(t, model.annot.rowCache, "annotation rows must be cleared after file load")
 	// handleFileLoaded re-renders after invalidating, so the cache is legitimately warm
-	// again for b.go. what must not survive is a block belonging to a.go
+	// again for b.go. What must not survive is a block belonging to a.go
 	block, _ := model.renderCache.get(0, lineRenderFlags{})
 	assert.NotEqual(t, "block from a.go", block, "a block from the previous file must not survive the switch")
 }
 
 // TestModel_ApplyTheme_InvalidatesRenderCaches pins the theme-apply
-// invalidation hook. both memos bake in resolver styling and the resolver is not
+// invalidation hook. Both memos bake in resolver styling and the resolver is not
 // comparable so it cannot live in globalRenderKey, making this call the only thing
 // standing between a theme change and stale colors.
 func TestModel_ApplyTheme_InvalidatesRenderCaches(t *testing.T) {

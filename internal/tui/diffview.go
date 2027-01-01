@@ -21,11 +21,12 @@ func (m Model) lineNumGutterWidth() int {
 	if m.file.singleColLineNum {
 		return m.file.lineNumWidth + 1
 	}
+
 	return m.file.lineNumWidth*2 + 2
 }
 
 // lineNumGutter returns the formatted line number gutter string for a diff line.
-// uses muted color via lipgloss style (StyleKeyLineNumber). safe here because the gutter
+// Uses muted color via lipgloss style (StyleKeyLineNumber). safe here because the gutter
 // is concatenated before content, so the lipgloss reset doesn't break outer backgrounds.
 // two-column layout: " OOO NNN" where OOO is right-aligned old num, NNN is right-aligned new num.
 // blank columns for adds (no old), removes (no new), and dividers (both blank).
@@ -41,6 +42,7 @@ func (m Model) lineNumGutter(dl git.DiffLine) string {
 		} else {
 			col = fmt.Sprintf("%*d", w, dl.NewNum)
 		}
+
 		return m.resolver.Style(style.StyleKeyLineNumber).Render(" " + col)
 	}
 
@@ -60,6 +62,7 @@ func (m Model) lineNumGutter(dl git.DiffLine) string {
 	}
 
 	gutter := " " + oldCol + " " + newCol
+
 	return m.resolver.Style(style.StyleKeyLineNumber).Render(gutter)
 }
 
@@ -70,7 +73,7 @@ func (m Model) blameGutterWidth() int {
 }
 
 // blameGutter returns the formatted blame gutter string for a diff line.
-// shows author name (truncated) and relative age for lines with NewNum. blank for removed lines and dividers.
+// Shows author name (truncated) and relative age for lines with NewNum. blank for removed lines and dividers.
 // now is the reference time for computing relative age, passed from the render entry point.
 func (m Model) blameGutter(dl git.DiffLine, now time.Time) string {
 	w := m.file.blameAuthorLen
@@ -95,6 +98,7 @@ func (m Model) blameGutter(dl git.DiffLine, now time.Time) string {
 
 	age := git.RelativeAge(bl.Time, now)
 	gutter := " " + author + " " + age
+
 	return m.resolver.Style(style.StyleKeyLineNumber).Render(gutter)
 }
 
@@ -104,14 +108,16 @@ func (m Model) hasBlameGutter() bool {
 }
 
 // lineGutters returns the formatted line number and blame gutter strings for a diff line.
-// returns empty strings for disabled gutters.
+// Returns empty strings for disabled gutters.
 func (m Model) lineGutters(dl git.DiffLine) (numGutter, blameGutter string) {
 	if m.modes.lineNumbers {
 		numGutter = m.lineNumGutter(dl)
 	}
+
 	if m.hasBlameGutter() {
 		blameGutter = m.blameGutter(dl, m.blameNow)
 	}
+
 	return numGutter, blameGutter
 }
 
@@ -121,9 +127,11 @@ func (m Model) gutterExtra() int {
 	if m.modes.lineNumbers {
 		w += m.lineNumGutterWidth()
 	}
+
 	if m.hasBlameGutter() {
 		w += m.blameGutterWidth()
 	}
+
 	return w
 }
 
@@ -133,9 +141,11 @@ func (m Model) gutterBlanks() (numBlank, blameBlank string) {
 	if m.modes.lineNumbers {
 		numBlank = strings.Repeat(" ", m.lineNumGutterWidth())
 	}
+
 	if m.hasBlameGutter() {
 		blameBlank = strings.Repeat(" ", m.blameGutterWidth())
 	}
+
 	return numBlank, blameBlank
 }
 
@@ -151,6 +161,7 @@ func (m Model) applyHorizontalScroll(content string, indicatorBg style.Color) st
 	if cutWidth <= 0 {
 		return content
 	}
+
 	origWidth := lipgloss.Width(content)
 	start := m.layout.scrollX
 	end := m.layout.scrollX + cutWidth
@@ -170,9 +181,11 @@ func (m Model) applyHorizontalScroll(content string, indicatorBg style.Color) st
 	if hasLeftOverflow {
 		innerStart++
 	}
+
 	if hasRightOverflow {
 		innerEnd--
 	}
+
 	if innerEnd <= innerStart {
 		// viewport too narrow to fit inner content plus indicators. fall back to plain cut
 		return ansi.Cut(content, start, end)
@@ -182,47 +195,50 @@ func (m Model) applyHorizontalScroll(content string, indicatorBg style.Color) st
 	if hasLeftOverflow {
 		b.WriteString(m.leftScrollIndicator(indicatorBg))
 	}
+
 	b.WriteString(ansi.Cut(content, innerStart, innerEnd))
 	if hasRightOverflow {
 		b.WriteString(m.rightScrollIndicator(indicatorBg))
 	}
+
 	return b.String()
 }
 
 // plainHorizontalCut truncates content to the diff content width and applies horizontal scroll
-// offset without emitting any overflow indicators. used for wrap-mode divider lines where
+// offset without emitting any overflow indicators. Used for wrap-mode divider lines where
 // indicators would contradict the "unwrapped mode only" design intent.
 func (m Model) plainHorizontalCut(content string) string {
 	cutWidth := m.diffContentWidth() - m.gutterExtra()
 	if cutWidth <= 0 {
 		return content
 	}
+
 	return ansi.Cut(content, m.layout.scrollX, m.layout.scrollX+cutWidth)
 }
 
 // leftScrollIndicator renders the left-side scroll overflow glyph using raw ANSI sequences
-// so it doesn't break outer lipgloss backgrounds. the left indicator replaces the first visible content column,
-// so it belongs to the line and uses lineBg for its background. empty string emits foreground only.
-// in no-colors mode, falls back to reverse video.
+// so it doesn't break outer lipgloss backgrounds. The left indicator replaces the first visible content column,
+// so it belongs to the line and uses lineBg for its background. Empty string emits foreground only.
+// In no-colors mode, falls back to reverse video.
 func (m Model) leftScrollIndicator(lineBg style.Color) string {
 	return m.scrollIndicatorANSI("«", lineBg, lineBg, false)
 }
 
 // rightScrollIndicator renders the right-side scroll overflow glyph prefixed with a space
-// separator so the glyph doesn't touch the last content character. uses raw ANSI sequences so it
-// doesn't break outer lipgloss backgrounds. the leading space carries lineBg so the colored line
+// separator so the glyph doesn't touch the last content character. Uses raw ANSI sequences so it
+// doesn't break outer lipgloss backgrounds. The leading space carries lineBg so the colored line
 // extends contiguously through the content area, while the right glyph itself is drawn on DiffBg so it
 // visually sits on pane chrome (matching the surrounding right-padding column) rather than on the
-// line's colored bg. in no-colors mode, falls back to reverse video.
+// line's colored bg. In no-colors mode, falls back to reverse video.
 func (m Model) rightScrollIndicator(lineBg style.Color) string {
 	return m.scrollIndicatorANSI("»", lineBg, m.resolver.Color(style.ColorKeyDiffPaneBg), true)
 }
 
 // scrollIndicatorANSI builds the ANSI-encoded indicator string shared by left and right variants.
 // leadingSpace controls whether a separator space is emitted before the glyph (drawn on spaceBg).
-// glyphBg is the background for the glyph itself. the two can differ so the right indicator can
+// glyphBg is the background for the glyph itself. The two can differ so the right indicator can
 // keep its separator on the line bg (letting the colored content area extend naturally) while
-// drawing its glyph on DiffBg to read as pane chrome. only emits the fg/bg reset sequences we
+// drawing its glyph on DiffBg to read as pane chrome. Only emits the fg/bg reset sequences we
 // actually set, so callers that pass an empty bg (or a theme with empty Muted) don't accidentally
 // trash inherited pane background or foreground.
 func (m Model) scrollIndicatorANSI(glyph string, spaceBg, glyphBg style.Color, leadingSpace bool) string {
@@ -231,32 +247,40 @@ func (m Model) scrollIndicatorANSI(glyph string, spaceBg, glyphBg style.Color, l
 		if leadingSpace {
 			prefix = " "
 		}
+
 		return prefix + "\033[7m" + glyph + "\033[27m"
 	}
+
 	var b strings.Builder
 	if leadingSpace {
 		if spaceBg != "" {
 			b.WriteString(string(spaceBg))
 		}
+
 		b.WriteString(" ")
 		if spaceBg != "" {
 			b.WriteString("\033[49m")
 		}
 	}
+
 	if glyphBg != "" {
 		b.WriteString(string(glyphBg))
 	}
+
 	fg := m.resolver.Color(style.ColorKeyMutedFg)
 	if fg != "" {
 		b.WriteString(string(fg))
 	}
+
 	b.WriteString(glyph)
 	if fg != "" {
 		b.WriteString("\033[39m")
 	}
+
 	if glyphBg != "" {
 		b.WriteString("\033[49m")
 	}
+
 	return b.String()
 }
 
@@ -280,18 +304,20 @@ func (m Model) renderDiff() string {
 	m.renderFileAnnotationHeader(&b, dec)
 
 	m.renderCache.rebase(m.globalRenderKey(dec), len(m.file.lines))
-	// a large diff assembles into megabytes. without this the builder reallocates its way
-	// there on every render. the previous render's size is the right estimate because
+	// a large diff assembles into megabytes. Without this the builder reallocates its way
+	// there on every render. The previous render's size is the right estimate because
 	// consecutive renders differ by a line or two.
 	if n := m.renderCache.lastLen; n > 0 {
 		b.Grow(n)
 	}
+
 	for i, dl := range m.file.lines {
 		flags := m.lineRenderFlags(i, dec)
 		if block, ok := m.renderCache.get(i, flags); ok {
 			b.WriteString(block)
 			continue
 		}
+
 		var lb strings.Builder
 		m.renderDiffLine(&lb, i, dl, dec)
 		m.renderAnnotationOrInput(&lb, i, dec)
@@ -299,7 +325,9 @@ func (m Model) renderDiff() string {
 		m.renderCache.put(i, flags, block)
 		b.WriteString(block)
 	}
+
 	m.renderCache.lastLen = b.Len()
+
 	return b.String()
 }
 
@@ -327,6 +355,7 @@ func (m Model) globalRenderKey(dec decorations) globalRenderKey {
 	if m.modes.showBlame {
 		k.blameMinute = m.blameNow.Truncate(time.Minute).Unix()
 	}
+
 	return k
 }
 
@@ -342,11 +371,14 @@ func (m Model) lineRenderFlags(idx int, dec decorations) lineRenderFlags {
 	// not reducible to a comparable key - mark it uncacheable rather than key on it.
 	if dec.editsRow(idx, m.nav.diffCursor) {
 		f.liveInput = true
+
 		return f
 	}
+
 	if dec.empty() {
 		return f
 	}
+
 	comment, has, remotes := m.decorationsFor(dec, m.file.lines[idx])
 	if has {
 		f.comment = comment
@@ -356,12 +388,14 @@ func (m Model) lineRenderFlags(idx int, dec decorations) lineRenderFlags {
 	if has || len(remotes) > 0 {
 		f.annotCursor = idx == m.nav.diffCursor && dec.editor.onCursor && m.layout.focus == paneDiff
 	}
+
 	f.remotes = len(remotes)
+
 	return f
 }
 
 // renderDiffLine writes a single styled diff line (with cursor highlight) to the builder.
-// when wrap mode is active, long lines are broken at word boundaries with continuation markers.
+// When wrap mode is active, long lines are broken at word boundaries with continuation markers.
 func (m Model) renderDiffLine(b *strings.Builder, idx int, dl git.DiffLine, dec decorations) {
 	lineContent, textContent, hasHighlight := m.prepareLineContent(idx, dl)
 	textContent = m.applyIntraLineHighlight(idx, dl.ChangeType, textContent)
@@ -372,6 +406,7 @@ func (m Model) renderDiffLine(b *strings.Builder, idx int, dl git.DiffLine, dec 
 	// wrap mode: break long lines at word boundaries (dividers are short, skip them)
 	if m.modes.wrap && dl.ChangeType != git.ChangeDivider {
 		m.renderWrappedDiffLine(b, dl, textContent, hasHighlight, gutters, isSearchMatch)
+
 		return
 	}
 
@@ -381,6 +416,7 @@ func (m Model) renderDiffLine(b *strings.Builder, idx int, dl git.DiffLine, dec 
 		if dl.IsFileHeader {
 			divider = m.resolver.Style(style.StyleKeyDirEntry).Bold(true)
 		}
+
 		content = divider.Render(" " + lineContent)
 	} else {
 		content = m.styleDiffContent(dl.ChangeType, m.linePrefix(dl.ChangeType), textContent, hasHighlight, isSearchMatch)
@@ -394,6 +430,7 @@ func (m Model) renderDiffLine(b *strings.Builder, idx int, dl git.DiffLine, dec 
 	} else {
 		content = m.applyHorizontalScroll(content, m.resolver.IndicatorBg(dl.ChangeType))
 	}
+
 	content = m.extendLineBg(content, lineBg)
 
 	b.WriteString(gutters.first + content + "\n")
@@ -416,6 +453,7 @@ func (m Model) cursorGlyph(isCursor, selected, staged bool) string {
 	case staged:
 		return m.renderer.StageMark(m.cfg.noColors)
 	}
+
 	return " "
 }
 
@@ -448,13 +486,14 @@ func (m Model) renderWrappedRows(b *strings.Builder, content string, gutters row
 		if i > 0 {
 			gutter, styled = gutters.rest, m.styledWrapMarker(bg, searchMatch)+styled
 		}
+
 		b.WriteString(gutter + m.extendLineBg(styled, bg) + "\n")
 	}
 }
 
 // renderWrappedDiffLine renders a diff line with word wrapping, producing continuation lines with wrap markers.
 // search matches are marked before the text is wrapped, so a match that crosses a row boundary is marked on
-// both rows: wrapContent carries the open background over. the marker never needs the no-colors reverse-video
+// both rows: wrapContent carries the open background over. The marker never needs the no-colors reverse-video
 // fallback here, because only the matched words are highlighted and not the whole row.
 func (m Model) renderWrappedDiffLine(b *strings.Builder, dl git.DiffLine, textContent string, hasHighlight bool, gutters rowGutters, isSearchMatch bool) {
 	if isSearchMatch {
@@ -472,30 +511,32 @@ func (m Model) renderWrappedDiffLine(b *strings.Builder, dl git.DiffLine, textCo
 }
 
 // wrappedLineCount returns the number of visual rows a diff line occupies.
-// returns 1 when wrap mode is off or for divider lines.
+// Returns 1 when wrap mode is off or for divider lines.
 // stays in sync with renderWrappedDiffLine by using the same wrapContent method and width calculation.
 func (m Model) wrappedLineCount(idx int) int {
 	if !m.modes.wrap || idx < 0 || idx >= len(m.file.lines) {
 		return 1
 	}
+
 	dl := m.file.lines[idx]
 	if dl.ChangeType == git.ChangeDivider {
 		return 1
 	}
 
 	_, textContent, _ := m.prepareLineContent(idx, dl)
+
 	return len(m.wrapContent(textContent, m.wrapWidth()))
 }
 
 // wrapContent wraps text content at the given width using word boundaries.
-// returns a slice of visual lines (at least one). handles ANSI escape sequences.
+// Returns a slice of visual lines (at least one). Handles ANSI escape sequences.
 func (m Model) wrapContent(content string, width int) []string {
 	return m.sgr.Wrap(content, width)
 }
 
 // prepareLineContent returns the display-ready content for a diff line: control characters
-// made visible and tabs replaced. the highlighted rows are built from the same text, see displayRows.
-// returns the raw line content, the best available content (highlighted if available), and whether highlight was used.
+// made visible and tabs replaced. The highlighted rows are built from the same text, see displayRows.
+// Returns the raw line content, the best available content (highlighted if available), and whether highlight was used.
 func (m Model) prepareLineContent(idx int, dl git.DiffLine) (lineContent, textContent string, hasHighlight bool) {
 	lineContent = displayText(dl.Content, m.cfg.tabSpaces)
 	hasHighlight = idx < len(m.file.highlighted)
@@ -503,11 +544,12 @@ func (m Model) prepareLineContent(idx int, dl git.DiffLine) (lineContent, textCo
 	if hasHighlight {
 		textContent = strings.ReplaceAll(m.file.highlighted[idx], "\t", m.cfg.tabSpaces)
 	}
+
 	return lineContent, textContent, hasHighlight
 }
 
 // applyIntraLineHighlight inserts ANSI background markers for intra-line word-diff ranges.
-// returns textContent unchanged when no intra-line ranges are available for the given line.
+// Returns textContent unchanged when no intra-line ranges are available for the given line.
 // uses WordAddBg/WordRemoveBg for color mode and reverse-video for no-color mode.
 func (m Model) applyIntraLineHighlight(idx int, changeType git.ChangeType, textContent string) string {
 	if idx >= len(m.file.intraRanges) || m.file.intraRanges[idx] == nil {
@@ -564,6 +606,7 @@ func (m Model) wrapPrefixForHighlight(prefix string, fg style.Color, hasHighligh
 	if !hasHighlight || fg == "" || prefix == "" {
 		return prefix
 	}
+
 	return string(fg) + prefix + string(style.ResetFg)
 }
 
@@ -579,36 +622,44 @@ func (m Model) styledWrapMarker(bg style.Color, searchMatch bool) string {
 		if indent > 0 {
 			pad = strings.Repeat(" ", indent)
 		}
+
 		return "\033[7m ↪ " + pad + "\033[27m"
 	}
+
 	if bg == "" {
 		bg = m.resolver.Color(style.ColorKeyDiffPaneBg)
 	}
+
 	muted := m.resolver.Color(style.ColorKeyMutedFg)
 	indent := m.effectiveWrapIndent()
 	var b strings.Builder
 	if bg != "" {
 		b.WriteString(string(bg))
 	}
+
 	if muted != "" {
 		b.WriteString(string(muted))
 	}
+
 	b.WriteString(" ↪ ")
 	if muted != "" {
 		b.WriteString("\033[39m")
 	}
+
 	if indent > 0 {
 		b.WriteString(strings.Repeat(" ", indent))
 	}
+
 	if bg != "" {
 		b.WriteString("\033[49m")
 	}
+
 	return b.String()
 }
 
 // highlightSearchMatches wraps each occurrence of the search term in the visible text
 // with ANSI background color sequence (preserving syntax foreground within matches).
-// works with both plain text and ANSI-coded content by stripping ANSI to find match positions.
+// Works with both plain text and ANSI-coded content by stripping ANSI to find match positions.
 // changeType is used to restore the correct line background after each match (add/remove bg)
 // instead of resetting to terminal default, which would break word-diff and line bg overlays.
 func (m Model) highlightSearchMatches(s string, changeType git.ChangeType) string {
@@ -640,31 +691,35 @@ func (m Model) highlightSearchMatches(s string, changeType git.ChangeType) strin
 }
 
 // styleDiffContent applies the appropriate line style based on change type.
-// does NOT extend backgrounds - callers must apply extendLineBg after applyHorizontalScroll
+// Does NOT extend backgrounds - callers must apply extendLineBg after applyHorizontalScroll
 // (non-wrap paths) or directly after styling (wrap paths where scroll is not used).
 func (m Model) styleDiffContent(changeType git.ChangeType, prefix, content string, hasHighlight, isSearchMatch bool) string {
 	if isSearchMatch && m.search.term != "" {
 		content = m.highlightSearchMatches(content, changeType)
 	}
+
 	prefix = m.wrapPrefixForHighlight(prefix, m.resolver.LineFg(changeType), hasHighlight)
+
 	return m.resolver.LineStyle(changeType, hasHighlight).Render(prefix + content)
 }
 
 // extendLineBg extends a styled line's background to the full diff content width
-// using raw ANSI sequences. this ensures add/remove/modify backgrounds fill the entire line.
+// using raw ANSI sequences. This ensures add/remove/modify backgrounds fill the entire line.
 // subtracts line number gutter width when line numbers are enabled.
 func (m Model) extendLineBg(styled string, bg style.Color) string {
 	if bg == "" {
 		return styled
 	}
+
 	// target = content area minus cursor bar (1) minus gutters (if on)
-	// diffContentWidth() already excludes cursor bar. subtract gutters if enabled
+	// diffContentWidth() already excludes cursor bar. Subtract gutters if enabled
 	// diffContentWidth() already includes right padding, just subtract gutters
 	targetWidth := m.diffContentWidth() - m.gutterExtra()
 	currentWidth := lipgloss.Width(styled)
 	if pad := targetWidth - currentWidth; pad > 0 {
 		return styled + string(bg) + strings.Repeat(" ", pad) + "\033[49m"
 	}
+
 	return styled
 }
 
@@ -683,11 +738,12 @@ func (m Model) wrapWidth() int {
 	if base-m.cfg.wrapIndent < wrapMinContent {
 		return base
 	}
+
 	return base - m.cfg.wrapIndent
 }
 
 // effectiveWrapIndent returns the wrap-indent that is actually applied for the
-// current pane width. mirrors the clamp in wrapWidth so the styledWrapMarker's
+// current pane width. Mirrors the clamp in wrapWidth so the styledWrapMarker's
 // indent padding stays in sync - when wrapWidth disables the indent due to a
 // narrow pane, the marker likewise emits no indent padding.
 func (m Model) effectiveWrapIndent() int {
@@ -695,16 +751,18 @@ func (m Model) effectiveWrapIndent() int {
 	if base-m.cfg.wrapIndent < wrapMinContent {
 		return 0
 	}
+
 	return m.cfg.wrapIndent
 }
 
 // diffContentWidth returns the available width for diff line content.
-// accounts for borders, cursor bar, and 1 char right padding to prevent text from touching the pane border.
+// Accounts for borders, cursor bar, and 1 char right padding to prevent text from touching the pane border.
 func (m Model) diffContentWidth() int {
 	if m.treePaneHidden() {
 		// tree hidden or single file: diff pane borders (2) + cursor bar (1) + right padding (1)
 		return max(10, m.layout.width-4)
 	}
+
 	// multi-file: diff pane width minus borders (4) minus tree width, minus bar (1), minus right padding (1)
 	return max(10, m.layout.width-m.layout.treeWidth-4-2)
 }
@@ -733,6 +791,7 @@ type globalRenderKey struct {
 	// and matches how annotCacheKey already keys on the resolved wrapW.
 	contentWidth int
 	scrollX      int
+
 	// layout.focus is deliberately NOT here. Every focus read inside the cached loop is the
 	// `focus == paneDiff` term of isCursorLine and of the annotCursor condition, both captured
 	// per line by lineRenderFlags, and both can only differ on the cursor line - so a focus
@@ -746,6 +805,7 @@ type globalRenderKey struct {
 	wordDiff    bool
 	noColors    bool
 	annotating  bool
+
 	// searchTerm, not just the per-line match bool: highlightSearchMatches locates the
 	// highlighted byte range from the term, so two different terms matching the same set
 	// of lines still paint differently.
@@ -811,6 +871,7 @@ func (c *diffRenderCache) rebase(key globalRenderKey, lines int) {
 	if c.key == key && len(c.blocks) == lines {
 		return
 	}
+
 	c.key = key
 	c.blocks = make([]string, lines)
 	c.flags = make([]lineRenderFlags, lines)
@@ -823,9 +884,11 @@ func (c *diffRenderCache) get(idx int, flags lineRenderFlags) (string, bool) {
 	if flags.liveInput || idx < 0 || idx >= len(c.blocks) || !c.filled[idx] {
 		return "", false
 	}
+
 	if c.flags[idx] != flags {
 		return "", false
 	}
+
 	return c.blocks[idx], true
 }
 
@@ -834,6 +897,7 @@ func (c *diffRenderCache) put(idx int, flags lineRenderFlags, block string) {
 	if flags.liveInput || idx < 0 || idx >= len(c.blocks) {
 		return
 	}
+
 	c.blocks[idx] = block
 	c.flags[idx] = flags
 	c.filled[idx] = true
@@ -854,7 +918,7 @@ func (c *diffRenderCache) clear() {
 	clear(c.blocks)
 	clear(c.filled)
 	clear(c.flags)
-	// the estimate belongs to content that is now gone. keeping it would pre-size the
+	// the estimate belongs to content that is now gone. Keeping it would pre-size the
 	// builder for a 50k-line diff while rendering the 20-line file that replaced it
 	c.lastLen = 0
 }

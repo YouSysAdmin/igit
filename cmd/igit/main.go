@@ -44,9 +44,11 @@ func main() {
 		if isFlagsErr && flagsErr.Type == flags.ErrHelp {
 			os.Exit(0)
 		}
+
 		if !isFlagsErr {
 			fmt.Fprintf(os.Stderr, "error: %v\n", parseErr)
 		}
+
 		os.Exit(1)
 	}
 
@@ -63,6 +65,7 @@ func main() {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
 			os.Exit(1)
 		}
+
 		os.Exit(0)
 	}
 
@@ -77,6 +80,7 @@ func main() {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
 			os.Exit(1)
 		}
+
 		os.Exit(0)
 	}
 
@@ -87,6 +91,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "error: %v\n", thErr)
 		os.Exit(1)
 	}
+
 	if done {
 		os.Exit(0)
 	}
@@ -98,6 +103,7 @@ func main() {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
 			os.Exit(1)
 		}
+
 		os.Exit(0)
 	}
 
@@ -111,9 +117,11 @@ func buildVersion(rev string, info *debug.BuildInfo) string {
 	if rev != "" && rev != "unknown" {
 		return rev
 	}
+
 	if info != nil && info.Main.Version != "" && info.Main.Version != "(devel)" {
 		return info.Main.Version
 	}
+
 	return "unknown"
 }
 
@@ -138,6 +146,7 @@ func run(opts options) error {
 	if err != nil {
 		return err
 	}
+
 	defer closeOutput()
 
 	// a pull-request session resolves the request first and then reviews
@@ -160,6 +169,7 @@ func run(opts options) error {
 	if err != nil {
 		return err
 	}
+
 	source := setup.source
 	gitRoot, workDir := setup.gitRoot, setup.workDir
 	// read once and hand to both the review config and the mode decision: a
@@ -168,6 +178,7 @@ func run(opts options) error {
 	if setup.isGit && gitRoot != "" {
 		inProgress = gitops.New(gitRoot).InProgress(context.Background())
 	}
+
 	untrackedFn := filterUntracked(setup.untrackedFn, opts.Include, opts.Exclude)
 	isGit := setup.isGit
 
@@ -281,7 +292,7 @@ func run(opts options) error {
 	// capture the signal flag once: a signal can land between reads, so a graceful
 	// runErr==nil exit must not observe wasSignaled flipping to true mid-tail.
 	signaled := guard.wasSignaled()
-	// restore default signal disposition before finalize. the history shells out
+	// restore default signal disposition before finalize. The history shells out
 	// to git and writes files, so a slow or hung finalize must stay interruptible
 	// by a second signal (default disposition terminates) rather than being caught
 	// and swallowed by the guard. defer stop() above stays as a panic safety net -
@@ -343,21 +354,24 @@ func programOptionsFor(opts options) (programOptions []tea.ProgramOption, closeO
 		isTerminal: term.IsTerminal,
 		openTTY: func() (*os.File, error) {
 			// stdin mode and Bubble Tea's default input fallback open a separate
-			// read handle. each side owns and closes its handle independently.
+			// read handle. Each side owns and closes its handle independently.
 			return os.OpenFile("/dev/tty", os.O_WRONLY, 0)
 		},
 	}).open()
 	if err != nil {
 		return nil, nil, err
 	}
+
 	closeOutput = func() {}
 	if tuiOut != os.Stdout {
 		closeOutput = func() { _ = tuiOut.Close() }
 	}
+
 	programOptions = append(programOptions, tea.WithOutput(tuiOut))
 	if !opts.Display.NoMouse {
 		programOptions = append(programOptions, tea.WithMouseCellMotion())
 	}
+
 	return programOptions, closeOutput, nil
 }
 
@@ -373,10 +387,12 @@ func (r tuiOutput) open() (*os.File, error) {
 	if r.isTerminal(r.stdout.Fd()) {
 		return r.stdout, nil
 	}
+
 	tty, err := r.openTTY()
 	if err != nil {
 		return nil, fmt.Errorf("igit requires an interactive terminal for the TUI: %w", err)
 	}
+
 	return tty, nil
 }
 
@@ -389,6 +405,7 @@ func sourceEditorPolicy(opts options, workDir string) tui.SourceEditorPolicy {
 	if workDir == "" || opts.Refs.Against != "" {
 		return tui.SourceEditorPolicy{}
 	}
+
 	return tui.SourceEditorPolicy{
 		Available: true,
 		Root:      workDir,
@@ -404,6 +421,7 @@ func resolveKeysPath(opts options) string {
 	if opts.Keys == "" {
 		return defaultKeysPath()
 	}
+
 	return opts.Keys
 }
 
@@ -411,16 +429,18 @@ func resolveKeysPath(opts options) string {
 // commit-log section: a VCS-backed log source must be present and the mode
 // must be ref-based (no stdin, staged, all-files, or empty ref). Computed
 // once in the composition root so the Model does not re-derive from CLI
-// flags. --only is fine when combined with a ref in a real repo. the empty
+// flags. --only is fine when combined with a ref in a real repo. The empty
 // ref check excludes the standalone --only / FileReader case where the
 // commitLogger is nil anyway.
 func commitLogApplicable(opts options, cl git.CommitLogger) bool {
 	if cl == nil {
 		return false
 	}
+
 	if opts.Review.Staged {
 		return false
 	}
+
 	return opts.ref() != ""
 }
 
@@ -435,5 +455,6 @@ func compactApplicable(r tui.DiffSource) bool {
 	if _, ok := r.(*git.FileReader); ok {
 		return false
 	}
+
 	return true
 }

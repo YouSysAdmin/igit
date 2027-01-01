@@ -36,8 +36,10 @@ func (s *Store) Add(a Annotation) {
 	if i, ok := s.find(a.File, a.Line, a.Type); ok {
 		existing[i].Comment = a.Comment
 		existing[i].EndLine = a.EndLine
+
 		return
 	}
+
 	s.annotations[a.File] = append(existing, a)
 }
 
@@ -48,17 +50,20 @@ func (s *Store) Delete(file string, line int, changeType string) bool {
 	if !ok {
 		return false
 	}
+
 	existing := s.annotations[file]
 	s.annotations[file] = append(existing[:i], existing[i+1:]...)
 	if len(s.annotations[file]) == 0 {
 		delete(s.annotations, file)
 	}
+
 	return true
 }
 
 // Has checks if an annotation exists at the given file, line and change type.
 func (s *Store) Has(file string, line int, changeType string) bool {
 	_, ok := s.find(file, line, changeType)
+
 	return ok
 }
 
@@ -69,6 +74,7 @@ func (s *Store) find(file string, line int, changeType string) (int, bool) {
 			return i, true
 		}
 	}
+
 	return 0, false
 }
 
@@ -77,6 +83,7 @@ func (s *Store) Get(file string) []Annotation {
 	result := make([]Annotation, len(s.annotations[file]))
 	copy(result, s.annotations[file])
 	slices.SortFunc(result, func(a, b Annotation) int { return cmp.Compare(a.Line, b.Line) })
+
 	return result
 }
 
@@ -86,6 +93,7 @@ func (s *Store) Count() int {
 	for _, anns := range s.annotations {
 		count += len(anns)
 	}
+
 	return count
 }
 
@@ -103,6 +111,7 @@ func (s *Store) All() map[string][]Annotation {
 		slices.SortFunc(copied, func(a, b Annotation) int { return cmp.Compare(a.Line, b.Line) })
 		result[file] = copied
 	}
+
 	return result
 }
 
@@ -132,6 +141,7 @@ func (s *Store) FormatOutput() string {
 			if !first {
 				buf.WriteString("\n")
 			}
+
 			first = false
 			body := s.escapeHeaderLines(a.Comment)
 			switch {
@@ -144,6 +154,7 @@ func (s *Store) FormatOutput() string {
 			}
 		}
 	}
+
 	return buf.String()
 }
 
@@ -154,6 +165,7 @@ func (s *Store) WriteFile(path string) (string, error) {
 	if err := fsutil.SaveFile(path, []byte(content)); err != nil {
 		return "", fmt.Errorf("write annotations to %s: %w", path, err)
 	}
+
 	return content, nil
 }
 
@@ -167,11 +179,13 @@ func (s *Store) escapeHeaderLines(body string) string {
 	if !strings.Contains(body, "## ") {
 		return body
 	}
+
 	lines := strings.Split(body, "\n")
 	for i, line := range lines {
 		if strings.HasPrefix(strings.TrimLeft(line, " "), "## ") {
 			lines[i] = " " + line
 		}
 	}
+
 	return strings.Join(lines, "\n")
 }

@@ -34,6 +34,7 @@ func randomDiff(r *rand.Rand) []git.DiffLine {
 		default:
 			dl.ChangeType = git.ChangeDivider
 		}
+
 		lines = append(lines, dl)
 	}
 
@@ -76,10 +77,12 @@ func TestLayout_PaintedRowsMatchComputedRows(t *testing.T) {
 			if m.hasFileRow() {
 				computed = m.wrappedAnnotationLineCount(annotKeyFile)
 			}
+
 			hunks, set := m.findHunks(), m.buildAnnotationSet()
 			for i := range lines {
 				computed += m.hunkLineHeight(i, hunks, set)
 			}
+
 			painted := m.renderDiff()
 			require.Equal(t, strings.Count(painted, "\n"), computed, "seed %d after %s", seed, key)
 

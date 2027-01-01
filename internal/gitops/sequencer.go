@@ -44,9 +44,11 @@ func (p InProgress) Label() string {
 	if !p.Active() {
 		return ""
 	}
+
 	if p.Total > 0 {
 		return fmt.Sprintf("%s %d/%d", p.State, p.Step, p.Total)
 	}
+
 	return string(p.State)
 }
 
@@ -63,6 +65,7 @@ func (g *Git) gitDir(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
+
 	return strings.TrimSpace(out), nil
 }
 
@@ -77,13 +80,16 @@ func (g *Git) InProgress(ctx context.Context) InProgress {
 	if err != nil {
 		return InProgress{}
 	}
+
 	exists := func(name string) bool {
 		_, statErr := os.Stat(filepath.Join(dir, name))
+
 		return statErr == nil
 	}
 	switch {
 	case exists("rebase-merge"):
 		step, total := rebaseProgress(dir, "rebase-merge", "msgnum", "end")
+
 		return InProgress{State: StateRebasing, Step: step, Total: total}
 	case exists("rebase-apply"):
 		step, total := rebaseProgress(dir, "rebase-apply", "next", "last")
@@ -138,12 +144,15 @@ func rebaseProgress(gitDir, stateDir, stepFile, totalFile string) (step, total i
 		if err != nil {
 			return 0
 		}
+
 		n, convErr := strconv.Atoi(strings.TrimSpace(string(raw)))
 		if convErr != nil {
 			return 0
 		}
+
 		return n
 	}
+
 	return read(stepFile), read(totalFile)
 }
 
@@ -165,6 +174,7 @@ func abortArgs(state RepoState) []string {
 		return []string{"am", "--abort"}
 	case StateNone:
 	}
+
 	return nil
 }
 
@@ -175,6 +185,7 @@ func (g *Git) AbortOperation(ctx context.Context, state RepoState) error {
 	if args == nil {
 		return errors.New("nothing to abort")
 	}
+
 	_, err := g.Run(ctx, git.RunOpts{GlobPathspecs: true}, args...)
 
 	return err
@@ -199,5 +210,6 @@ func (g *Git) ContinueCmd(state RepoState) (*exec.Cmd, error) {
 	case StateBisecting, StateNone:
 		return nil, errors.New("nothing to continue")
 	}
+
 	return g.Command(nil, args...), nil
 }

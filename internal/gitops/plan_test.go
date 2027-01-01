@@ -25,6 +25,7 @@ func blockRange(t *testing.T, g *Git, path string, wanted ...string) stageplan.R
 			if v.Content != w {
 				continue
 			}
+
 			switch v.Kind {
 			case patch.KindAddition:
 				block = append(block, git.DiffLine{NewNum: v.NewNum, Content: v.Content, ChangeType: git.ChangeAdd})
@@ -34,7 +35,9 @@ func blockRange(t *testing.T, g *Git, path string, wanted ...string) stageplan.R
 			}
 		}
 	}
+
 	require.NotEmpty(t, block)
+
 	return stageplan.NewRange(block)
 }
 
@@ -66,6 +69,7 @@ func TestApplyPlan_e2e(t *testing.T) {
 			n2 = append(n2, git.DiffLine{NewNum: v.NewNum, Content: v.Content, ChangeType: git.ChangeAdd})
 		}
 	}
+
 	plan.ToggleRange("new.txt", stageplan.NewRange(n2))
 	// a mark whose content changed afterwards
 	plan.ToggleRange("drift.txt", stageplan.NewRange([]git.DiffLine{{NewNum: 1, Content: "old d", ChangeType: git.ChangeAdd}}))

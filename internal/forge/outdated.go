@@ -29,7 +29,9 @@ func (l *lineMap) forward(old int) (int, bool) {
 	if l.unchanged {
 		return old, true
 	}
+
 	n, ok := l.newOf[old]
+
 	return n, ok
 }
 
@@ -57,6 +59,7 @@ func reanchor(ctx context.Context, run Runner, dir string, pr PullRequest, comme
 	for _, c := range comments {
 		out = append(out, r.place(ctx, c))
 	}
+
 	return out
 }
 
@@ -78,11 +81,13 @@ func (r *reanchorer) place(ctx context.Context, c LineComment) LineComment {
 	if !c.Outdated || c.OrigLine == 0 || c.OrigSHA == "" {
 		return c
 	}
+
 	// original_line on the left side numbers the base as it stood at review
 	// time, which a diff of the head cannot map. Keep it and let the file-level
 	// fallback catch it when the base moved.
 	if c.Side == "LEFT" {
 		c.Line = c.OrigLine
+
 		return c
 	}
 
@@ -148,15 +153,18 @@ func parseLineMap(raw string) (*lineMap, error) {
 	if strings.TrimSpace(raw) == "" {
 		return &lineMap{unchanged: true}, nil
 	}
+
 	p, err := patch.Parse(raw)
 	if err != nil {
 		return nil, fmt.Errorf("parse diff: %w", err)
 	}
+
 	lm := &lineMap{newOf: map[int]int{}}
 	for _, vl := range p.ViewLines() {
 		if vl.Kind == patch.KindContext && vl.OldNum > 0 && vl.NewNum > 0 {
 			lm.newOf[vl.OldNum] = vl.NewNum
 		}
 	}
+
 	return lm, nil
 }

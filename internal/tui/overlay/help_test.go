@@ -45,6 +45,7 @@ func makeBase(width, height int) string {
 	for i := range lines {
 		lines[i] = line
 	}
+
 	return strings.Join(lines, "\n")
 }
 
@@ -245,8 +246,10 @@ func helpTallSpec() HelpSpec {
 				Description: fmt.Sprintf("section %d entry %d does something reasonably wordy", s, e),
 			})
 		}
+
 		sections = append(sections, HelpSection{Title: fmt.Sprintf("Section%d", s), Entries: entries})
 	}
+
 	return HelpSpec{Sections: sections}
 }
 
@@ -280,6 +283,7 @@ func TestHelpOverlay_SingleColumnWhenNarrow(t *testing.T) {
 				return true
 			}
 		}
+
 		return false
 	}
 
@@ -416,12 +420,14 @@ func TestHelpOverlay_AllSectionsReachableOnSmallTerminal(t *testing.T) {
 			if strings.Contains(box, sec.Title) {
 				seen[sec.Title] = true
 			}
+
 			for _, e := range sec.Entries {
 				if strings.Contains(box, e.Description) {
 					seen[e.Description] = true
 				}
 			}
 		}
+
 		mgr.HandleKey(tea.KeyMsg{Type: tea.KeyPgDown}, keymap.ActionPageDown)
 	}
 

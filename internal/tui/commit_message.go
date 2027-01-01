@@ -35,20 +35,23 @@ type commitDraft struct {
 	text  string
 }
 
-// prepareCommitPrompt gathers prompt data off the UI goroutine. the prompt
+// prepareCommitPrompt gathers prompt data off the UI goroutine. The prompt
 // opens when commitPromptMsg arrives.
 func (c *CommitModel) prepareCommitPrompt(amend bool) tea.Cmd {
 	repo := c.repo
+
 	return func() tea.Msg {
 		ctx := context.Background()
 		has, err := repo.HasStagedChanges(ctx)
 		if err != nil {
 			return commitPromptMsg{amend: amend, err: err}
 		}
+
 		history, err := repo.CommitMessages(ctx, commitHistoryLen)
 		if err != nil {
 			return commitPromptMsg{amend: amend, err: err}
 		}
+
 		msg := commitPromptMsg{amend: amend, hasStaged: has, history: history}
 		if amend {
 			msg.last, err = repo.LastCommitMessage(ctx)
@@ -56,6 +59,7 @@ func (c *CommitModel) prepareCommitPrompt(amend bool) tea.Cmd {
 				return commitPromptMsg{amend: amend, err: err}
 			}
 		}
+
 		return msg
 	}
 }
@@ -63,12 +67,16 @@ func (c *CommitModel) prepareCommitPrompt(amend bool) tea.Cmd {
 func (c *CommitModel) handleCommitPrompt(msg commitPromptMsg) tea.Cmd {
 	if msg.err != nil {
 		c.showError("commit", msg.err)
+
 		return nil
 	}
+
 	if !msg.amend && !msg.hasStaged {
 		c.hint = "nothing staged: stage changes first"
+
 		return nil
 	}
+
 	spec := overlay.PromptSpec{
 		ID:          "commit",
 		Title:       "commit message",
@@ -91,6 +99,7 @@ func (c *CommitModel) handleCommitPrompt(msg commitPromptMsg) tea.Cmd {
 	}
 
 	c.overlay.OpenPrompt(spec)
+
 	return nil
 }
 
@@ -107,17 +116,20 @@ func (c *CommitModel) handlePromptSubmitted(id, value string) tea.Cmd {
 	if cmd, ok := c.handleHistoryPrompt(id, value, p); ok {
 		return cmd
 	}
+
 	switch id {
 	case "commit":
 		return c.commitWith(msg, c.commitOpts(false))
 	case "amend-edit":
-		// the prompt edits the subject only. keep the previous body when the
+		// the prompt edits the subject only. Keep the previous body when the
 		// subject changed but a body existed
 		if body := bodyOf(p.seed); body != "" {
 			msg += "\n\n" + body
 		}
+
 		return c.commitWith(msg, c.commitOpts(true))
 	}
+
 	return nil
 }
 
@@ -126,6 +138,7 @@ func bodyOf(s string) string {
 	if !found {
 		return ""
 	}
+
 	return strings.TrimSpace(rest)
 }
 
@@ -139,8 +152,10 @@ func (c *CommitModel) handlePromptEditor(id, value string) tea.Cmd {
 		if body := bodyOf(p.seed); body != "" {
 			seed = value + "\n\n" + body
 		}
+
 		return c.commitInEditorWith(c.commitOpts(true), seed)
 	}
+
 	return c.commitInEditor(seed)
 }
 
@@ -158,10 +173,13 @@ func (c *CommitModel) commitWith(msg string, opts gitops.CommitOpts) tea.Cmd {
 	} else {
 		cmd, cleanup, err = c.repo.CommitEditorCmd(opts, "")
 	}
+
 	if err != nil {
 		c.hint = name + ": " + err.Error()
+
 		return nil
 	}
+
 	return c.runInteractive(interactive{name: name, cmd: cmd, capture: captureStderr, cleanup: cleanup})
 }
 
@@ -200,8 +218,10 @@ func (c *CommitModel) commitInEditorWith(opts gitops.CommitOpts, seed string) te
 func (c *CommitModel) openAmendMenu() {
 	if c.status.Head.Unborn {
 		c.hint = "nothing to amend: no commits yet"
+
 		return
 	}
+
 	c.overlay.OpenMenu(overlay.MenuSpec{Title: "amend HEAD", Items: []overlay.MenuItem{
 		{Key: 'k', Label: "amend with staged changes, keep message", ID: "amend-keep"},
 		{Key: 'e', Label: "amend and edit the message", ID: "amend-edit"},

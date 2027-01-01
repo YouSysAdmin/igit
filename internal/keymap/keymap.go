@@ -74,7 +74,9 @@ func (km *Keymap) KeysFor(action Action) []string {
 			keys = append(keys, k)
 		}
 	}
+
 	slices.Sort(keys)
+
 	return keys
 }
 
@@ -96,15 +98,19 @@ func (km *Keymap) chordPrefixes() map[string]struct{} {
 	if km.chordPrefixCache != nil {
 		return km.chordPrefixCache
 	}
+
 	cache := make(map[string]struct{})
 	for k := range km.bindings {
 		leader, _, ok := strings.Cut(k, ">")
 		if !ok || leader == "" {
 			continue
 		}
+
 		cache[leader] = struct{}{}
 	}
+
 	km.chordPrefixCache = cache
+
 	return cache
 }
 
@@ -150,6 +156,7 @@ func (km *Keymap) HelpSections() []HelpSection {
 		for _, k := range keys {
 			shown = append(shown, DisplayKey(k))
 		}
+
 		entry := HelpEntryWithKeys{
 			Action:      desc.Action,
 			Description: desc.Description,
@@ -162,6 +169,7 @@ func (km *Keymap) HelpSections() []HelpSection {
 			sectionIdx[desc.Section] = idx
 			sections = append(sections, HelpSection{Name: desc.Section})
 		}
+
 		sections[idx].Entries = append(sections[idx].Entries, entry)
 	}
 
@@ -179,9 +187,11 @@ func (km *Keymap) dump(w io.Writer, prefix string) error {
 				return fmt.Errorf("dump keybindings: %w", err)
 			}
 		}
+
 		if _, err := fmt.Fprintf(w, "# %s\n", sec.Name); err != nil {
 			return fmt.Errorf("dump keybindings: %w", err)
 		}
+
 		for _, entry := range sec.Entries {
 			keys := km.KeysFor(entry.Action)
 			for _, k := range keys {
@@ -191,6 +201,7 @@ func (km *Keymap) dump(w io.Writer, prefix string) error {
 			}
 		}
 	}
+
 	return nil
 }
 
@@ -207,9 +218,11 @@ func DisplayKey(key string) string {
 	if leader, second, ok := strings.Cut(key, ">"); ok {
 		return DisplayKey(leader) + ">" + DisplayKey(second)
 	}
+
 	if alias, ok := reverseAliases[key]; ok {
 		return alias
 	}
+
 	return key
 }
 
@@ -225,12 +238,13 @@ type mapEntry struct {
 const modeCommit = "commit"
 
 // splitMode strips an optional "<mode>:" prefix from a raw key. Only the
-// commit mode is recognized. anything else is returned unchanged so keys that
+// commit mode is recognized. Anything else is returned unchanged so keys that
 // legitimately contain a colon keep working.
 func splitMode(rawKey string) (mode, key string) {
 	if rest, ok := strings.CutPrefix(rawKey, modeCommit+":"); ok && rest != "" {
 		return modeCommit, rest
 	}
+
 	return "", rawKey
 }
 
@@ -289,6 +303,7 @@ func parseKey(rawKey string, lineNum int) (key string, ok bool) {
 
 	if why, unsendable := unsendableKeys[strings.ToLower(rawKey)]; unsendable {
 		log.Printf("[WARN] keybindings:%d: %s cannot be bound, %s, skipping", lineNum, rawKey, why)
+
 		return "", false
 	}
 
@@ -306,22 +321,30 @@ func parseChordKey(rawKey string, lineNum int) (string, bool) {
 	leader, second := parts[0], parts[1]
 	if leader == "" || second == "" {
 		log.Printf("[WARN] keybindings:%d: chord halves cannot be empty, skipping", lineNum)
+
 		return "", false
 	}
+
 	if strings.Contains(second, ">") {
 		log.Printf("[WARN] keybindings:%d: only 2-stage chords supported, skipping", lineNum)
+
 		return "", false
 	}
+
 	leaderNorm := normalizeKey(leader)
 	if !strings.HasPrefix(leaderNorm, "ctrl+") && !strings.HasPrefix(leaderNorm, "alt+") {
 		log.Printf("[WARN] keybindings:%d: chord leader must be ctrl+ or alt+ combo, skipping", lineNum)
+
 		return "", false
 	}
+
 	secondNorm := normalizeKey(second)
 	if secondNorm == "esc" {
 		log.Printf("[WARN] keybindings:%d: esc cannot be a chord second-stage key (reserved for cancel), skipping", lineNum)
+
 		return "", false
 	}
+
 	return leaderNorm + ">" + secondNorm, true
 }
 
@@ -353,6 +376,7 @@ func parseModes(r io.Reader) (maps, unmaps []mapEntry, err error) {
 				log.Printf("[WARN] keybindings:%d: map requires key and action, skipping", lineNum)
 				continue
 			}
+
 			mode, rawKey := splitMode(fields[1])
 			rawAction := Action(fields[2])
 			action, deprecated, ok := resolveAction(rawAction)
@@ -360,6 +384,7 @@ func parseModes(r io.Reader) (maps, unmaps []mapEntry, err error) {
 				log.Printf("[WARN] keybindings:%d: unknown action %q, skipping", lineNum, rawAction)
 				continue
 			}
+
 			if deprecated {
 				warnOnceDeprecatedAlias(rawAction, action)
 			}
@@ -382,9 +407,11 @@ func parseModes(r io.Reader) (maps, unmaps []mapEntry, err error) {
 			log.Printf("[WARN] keybindings:%d: unknown command %q in line %q, skipping", lineNum, cmd, line)
 		}
 	}
+
 	if err := scanner.Err(); err != nil {
 		return nil, nil, fmt.Errorf("reading keybindings: %w", err)
 	}
+
 	return maps, unmaps, nil
 }
 
@@ -398,10 +425,12 @@ func (km *Keymap) resolveConflicts() {
 		if !ok || leader == "" {
 			continue
 		}
+
 		if _, exists := km.bindings[leader]; exists {
 			log.Printf("[WARN] keybindings: %s bound as both standalone and chord prefix, standalone dropped", leader)
 			delete(km.bindings, leader)
 		}
 	}
+
 	km.chordPrefixCache = nil
 }

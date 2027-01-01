@@ -114,6 +114,7 @@ func (l *ListNav) handleClick(msg tea.MouseMsg) bool {
 	if row < first || row >= last {
 		return false
 	}
+
 	l.cursor = row
 
 	return true

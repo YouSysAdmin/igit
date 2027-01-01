@@ -80,7 +80,7 @@ const (
 )
 
 // commit-mode actions. Navigation, quit, help, theme and view-toggle actions
-// are shared with the review keymap by name. the constants below exist only
+// are shared with the review keymap by name. The constants below exist only
 // in commit mode.
 const (
 	ActionStageToggle      Action = "stage_toggle"
@@ -171,7 +171,7 @@ var validActions = map[Action]bool{
 // deprecatedActionAliases maps obsolete action names parsed from user
 // keybinding files onto their canonical replacement. The action was renamed
 // from "commit_info" to "info" when the popup expanded to cover description
-// and aggregate stats. honoring the old name lets pre-existing
+// and aggregate stats. Honoring the old name lets pre-existing
 // ~/.config/igit/keybindings files keep working without manual edits.
 // The parser surfaces a single [WARN] per deprecated alias for the lifetime
 // of the process (see warnOnceDeprecatedAlias) so that a file with several
@@ -188,16 +188,18 @@ func resolveAction(a Action) (canonical Action, deprecated, ok bool) {
 	if validActions[a] || commitActions[a] {
 		return a, false, true
 	}
+
 	if alias, found := deprecatedActionAliases[a]; found {
 		return alias, true, true
 	}
+
 	return "", false, false
 }
 
 // loggedDeprecatedAliases tracks which deprecated aliases have already
 // surfaced a [WARN] line during the program's lifetime. Process-wide so a
 // keybindings file with several occurrences of "map i commit_info" produces
-// exactly one warning instead of one per line. mirrors the behavior promised
+// exactly one warning instead of one per line. Mirrors the behavior promised
 // by the PR introducing the alias.
 var loggedDeprecatedAliases sync.Map
 
@@ -208,5 +210,6 @@ func warnOnceDeprecatedAlias(alias, canonical Action) {
 	if _, loaded := loggedDeprecatedAliases.LoadOrStore(string(alias), struct{}{}); loaded {
 		return
 	}
+
 	log.Printf("[WARN] keybindings: action %q is deprecated, use %q", alias, canonical)
 }

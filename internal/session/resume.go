@@ -38,14 +38,14 @@ const headerTimeLayout = "2006-01-02 15:04:05"
 const entryExt = ".md"
 
 // annotationsMarker and diffMarker delimit the annotations section of a
-// history file. everything after diffMarker is the diff snapshot.
+// history file. Everything after diffMarker is the diff snapshot.
 const (
 	annotationsMarker = "## Annotations\n"
 	diffMarker        = "\n---\n\n## Diff\n"
 )
 
 // List returns the saved reviews of the repository Params names, newest first,
-// the ones earlier versions saved included. Unreadable entries are skipped. a
+// the ones earlier versions saved included. Unreadable entries are skipped. A
 // missing directory yields no entries and no error.
 func (s *Service) List(p Params) ([]Entry, error) {
 	dir := s.historyDir(p)
@@ -91,15 +91,18 @@ func ReadEntry(file string) (Entry, error) {
 	if err != nil {
 		return Entry{}, fmt.Errorf("history: read %s: %w", file, err)
 	}
+
 	text := string(data)
 	e := Entry{File: file, Scope: strings.TrimSuffix(filepath.Base(file), entryExt)}
 	if info, serr := os.Stat(file); serr == nil {
 		e.Time = info.ModTime()
 	}
+
 	head, rest, ok := strings.Cut(text, annotationsMarker)
 	if !ok {
 		return Entry{}, fmt.Errorf("history: %s has no annotations section", file)
 	}
+
 	e.parseHeader(head)
 	body, _, _ := strings.Cut(rest, diffMarker)
 	e.annotations = strings.TrimPrefix(body, "\n")
@@ -107,7 +110,9 @@ func ReadEntry(file string) (Entry, error) {
 	if err != nil {
 		return Entry{}, fmt.Errorf("history: %s: %w", file, err)
 	}
+
 	e.Records = records
+
 	return e, nil
 }
 
@@ -119,6 +124,7 @@ func (e *Entry) parseHeader(head string) {
 		if !ok {
 			continue
 		}
+
 		switch key {
 		case "# Review":
 			if t, perr := time.ParseInLocation(headerTimeLayout, value, time.Local); perr == nil {

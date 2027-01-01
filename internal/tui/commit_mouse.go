@@ -9,24 +9,28 @@ import (
 
 // handleMouse routes mouse events: the diff column is handed to the embedded
 // review model (wheel scrolling with its debounce, clicks placing the cursor)
-// with X shifted past the side pane. the side pane maps the wheel to cursor
+// with X shifted past the side pane. The side pane maps the wheel to cursor
 // moves and a left click to row selection, as in review mode.
 func (c *CommitModel) handleMouse(msg tea.MouseMsg) tea.Cmd {
 	if c.overlay.Active() {
 		if c.overlay.Kind() == overlay.KindThemeSelect {
-			// the theme selector belongs to the embedded review model. it composes
+			// the theme selector belongs to the embedded review model. It composes
 			// over the whole window, so the coordinates need no shift
 			next, cmd := c.diff.handleOverlayMouse(msg)
 			c.setDiff(next)
 
 			return cmd
 		}
+
 		c.overlay.HandleMouse(msg)
+
 		return nil
 	}
+
 	if !c.ready {
 		return nil
 	}
+
 	c.hint = ""
 	sideW := c.sideWidth()
 	if msg.X >= sideW {
@@ -34,14 +38,17 @@ func (c *CommitModel) handleMouse(msg tea.MouseMsg) tea.Cmd {
 		if msg.Button == tea.MouseButtonLeft && msg.Action == tea.MouseActionPress && c.diff.paneRowCount() > 0 {
 			c.focus = focusDiff
 		}
+
 		next, cmd := c.diff.handleMouse(msg)
 		c.setDiff(next)
 
 		return cmd
 	}
+
 	if msg.Action != tea.MouseActionPress {
 		return nil
 	}
+
 	switch msg.Button { //nolint:exhaustive // other buttons are ignored in the side pane
 	case tea.MouseButtonWheelDown:
 		return c.moveSide(keymap.ActionDown)
@@ -50,6 +57,7 @@ func (c *CommitModel) handleMouse(msg tea.MouseMsg) tea.Cmd {
 	case tea.MouseButtonLeft:
 		return c.sideClick(msg.Y)
 	}
+
 	return nil
 }
 

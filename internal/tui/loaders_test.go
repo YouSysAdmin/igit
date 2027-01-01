@@ -110,6 +110,7 @@ func TestModel_LoadFileDiffThreadsRenameOrigin(t *testing.T) {
 	m.diffSource = &mocks.DiffSourceMock{
 		FileDiffFunc: func(req git.FileDiffRequest) ([]git.DiffLine, error) {
 			gotReq = req
+
 			return []git.DiffLine{{NewNum: 1, Content: "x", ChangeType: git.ChangeAdd}}, nil
 		},
 	}
@@ -234,6 +235,7 @@ func TestModel_FilterOnly(t *testing.T) {
 		for i, p := range paths {
 			entries[i] = git.FileEntry{Path: p}
 		}
+
 		return entries
 	}
 
@@ -420,6 +422,7 @@ func TestModel_UntrackedStartup(t *testing.T) {
 		for _, e := range flMsg.entries {
 			paths = append(paths, e.Path)
 		}
+
 		assert.Contains(t, paths, "main.go")
 		assert.Contains(t, paths, "newfile.go")
 	})
@@ -428,6 +431,7 @@ func TestModel_UntrackedStartup(t *testing.T) {
 		renderer := &mocks.DiffSourceMock{
 			ChangedFilesFunc: func(ref string, staged bool) ([]git.FileEntry, error) {
 				assert.True(t, staged, "staged flag should be propagated to ChangedFiles")
+
 				return []git.FileEntry{{Path: "staged.go", Status: git.FileAdded}}, nil
 			},
 		}
@@ -446,6 +450,7 @@ func TestModel_UntrackedStartup(t *testing.T) {
 		for _, e := range flMsg.entries {
 			paths = append(paths, e.Path)
 		}
+
 		assert.Contains(t, paths, "staged.go")
 		assert.Contains(t, paths, "newfile.go")
 	})
@@ -488,6 +493,7 @@ func TestModel_UntrackedToggle(t *testing.T) {
 		for _, e := range flMsg.entries {
 			paths = append(paths, e.Path)
 		}
+
 		assert.Contains(t, paths, "main.go")
 		assert.Contains(t, paths, "newfile.go")
 
@@ -604,6 +610,7 @@ func TestModel_UntrackedRenames(t *testing.T) {
 		for _, e := range flMsg.entries {
 			byPath[e.Path] = e.Status
 		}
+
 		assert.Equal(t, git.FileRenamed, byPath["new.txt"])
 		assert.Equal(t, git.FileUntracked, byPath["extra.txt"])
 		assert.NotContains(t, byPath, "old.txt", "rename origin deletion is dropped")
@@ -700,6 +707,7 @@ func TestModel_mergeUntrackedEntries(t *testing.T) {
 			for _, e := range got {
 				byPath[e.Path] = e.Status
 			}
+
 			assert.Equal(t, tt.want, byPath)
 		})
 	}
@@ -713,6 +721,7 @@ func TestModel_StagedOnlyFiles(t *testing.T) {
 				if staged {
 					return []git.FileEntry{{Path: "newfile.go", Status: git.FileAdded}}, nil
 				}
+
 				return nil, nil // no unstaged changes
 			},
 			FileDiffFunc: func(git.FileDiffRequest) ([]git.DiffLine, error) {
@@ -739,6 +748,7 @@ func TestModel_StagedOnlyFiles(t *testing.T) {
 				if staged {
 					return []git.FileEntry{{Path: "main.go", Status: git.FileModified}}, nil
 				}
+
 				return []git.FileEntry{{Path: "main.go", Status: git.FileModified}}, nil
 			},
 			FileDiffFunc: func(git.FileDiffRequest) ([]git.DiffLine, error) {
@@ -763,6 +773,7 @@ func TestModel_StagedOnlyFiles(t *testing.T) {
 				if staged {
 					return []git.FileEntry{{Path: "newfile.go", Status: git.FileAdded}}, nil
 				}
+
 				return []git.FileEntry{{Path: "main.go", Status: git.FileModified}}, nil
 			},
 			FileDiffFunc: func(git.FileDiffRequest) ([]git.DiffLine, error) {
@@ -787,6 +798,7 @@ func TestModel_StagedOnlyFiles(t *testing.T) {
 				if staged {
 					return nil, errors.New("git error")
 				}
+
 				return nil, nil
 			},
 			FileDiffFunc: func(git.FileDiffRequest) ([]git.DiffLine, error) {
@@ -838,7 +850,7 @@ func TestModel_HandleFileLoadedUntrackedFallback(t *testing.T) {
 		result, _ = m.Update(msg2)
 		m = result.(Model)
 		// reaching here without panic means the fallback path handled the untracked file correctly.
-		// if testdata/newfile.go doesn't exist on disk, diffLines stays nil - that's expected
+		// If testdata/newfile.go doesn't exist on disk, diffLines stays nil - that's expected
 		assert.Equal(t, "newfile.go", m.file.name)
 	})
 
@@ -881,6 +893,7 @@ func TestModel_HandleFileLoadedStagedOnlyFallback(t *testing.T) {
 				if req.Staged {
 					return cachedLines, nil
 				}
+
 				return nil, nil // empty unstaged diff for staged-only file
 			},
 		}
@@ -940,6 +953,7 @@ func TestModel_HandleFileLoadedStagedOnlyFallback(t *testing.T) {
 				if req.Staged {
 					return []git.DiffLine{{NewNum: 1, Content: "staged", ChangeType: git.ChangeContext}}, nil
 				}
+
 				return nil, nil
 			},
 		}
@@ -971,8 +985,10 @@ func TestModel_HandleFileLoadedStagedOnlyFallback(t *testing.T) {
 			FileDiffFunc: func(req git.FileDiffRequest) ([]git.DiffLine, error) {
 				if req.Staged {
 					stagedCtx = req.ContextLines
+
 					return cachedLines, nil
 				}
+
 				return nil, nil
 			},
 		}
@@ -1074,7 +1090,7 @@ func TestModel_FileLoadedResetsCursor(t *testing.T) {
 
 func TestModel_FileLoadedAcceptedAfterCursorMove(t *testing.T) {
 	// simulate: user presses n to load b.go (seq=1), then j/k moves cursor to c.go before response arrives.
-	// the response for b.go should still be accepted because it carries the latest sequence number.
+	// The response for b.go should still be accepted because it carries the latest sequence number.
 	files := []string{"a.go", "b.go", "c.go"}
 	m := testModel(files, nil)
 	m.tree = testNewFileTree(files)
@@ -1112,7 +1128,7 @@ func TestModel_TriggerReload_DropsStaleFileLoadedMsg(t *testing.T) {
 	m.file.name = "a.go"
 	m.file.lines = []git.DiffLine{sentinelLine}
 
-	// capture seq before reload. this is the seq the in-flight load was dispatched with
+	// capture seq before reload. This is the seq the in-flight load was dispatched with
 	oldSeq := m.file.loadSeq
 
 	m.triggerReload() // bumps file.loadSeq - the old seq is now stale
@@ -1282,6 +1298,7 @@ func TestModel_TriggerReload_RefetchesCommits(t *testing.T) {
 			break
 		}
 	}
+
 	require.NotNil(t, gotCommits, "batch must include a commitsLoadedMsg")
 	assert.Equal(t, 1, fake.calls, "CommitLog must be called once by the refetch")
 	assert.Equal(t, []git.CommitInfo{{Hash: "fresh"}}, gotCommits.list, "refetched commits must be fresh, not stale")
@@ -1293,6 +1310,7 @@ func TestModel_TriggerReload_BumpsSeqAndCallsLoadFiles(t *testing.T) {
 	renderer := &mocks.DiffSourceMock{
 		ChangedFilesFunc: func(ref string, staged bool) ([]git.FileEntry, error) {
 			callCount++
+
 			return []git.FileEntry{{Path: "main.go"}}, nil
 		},
 		FileDiffFunc: func(git.FileDiffRequest) ([]git.DiffLine, error) {
@@ -1497,6 +1515,7 @@ func TestModel_LoadFileDiffPassesContextLines(t *testing.T) {
 		ChangedFilesFunc: func(ref string, staged bool) ([]git.FileEntry, error) { return nil, nil },
 		FileDiffFunc: func(req git.FileDiffRequest) ([]git.DiffLine, error) {
 			captured = req.ContextLines
+
 			return nil, nil
 		},
 	}
@@ -1518,6 +1537,7 @@ func TestModel_LoadFileDiffPassesZeroWhenNotApplicable(t *testing.T) {
 		ChangedFilesFunc: func(ref string, staged bool) ([]git.FileEntry, error) { return nil, nil },
 		FileDiffFunc: func(req git.FileDiffRequest) ([]git.DiffLine, error) {
 			captured = req.ContextLines
+
 			return nil, nil
 		},
 	}
@@ -1539,6 +1559,7 @@ func TestModel_ReloadCurrentFileBumpsLoadSeqAndFetches(t *testing.T) {
 		ChangedFilesFunc: func(ref string, staged bool) ([]git.FileEntry, error) { return nil, nil },
 		FileDiffFunc: func(req git.FileDiffRequest) ([]git.DiffLine, error) {
 			calls++
+
 			return nil, nil
 		},
 	}
@@ -1754,6 +1775,7 @@ func TestModel_LoadFilesReconcilesReviewedFingerprints(t *testing.T) {
 		m := testNewModel(t, renderer, annot.NewStore(), noopHighlighter(), ModelConfig{})
 		m.tree.Rebuild([]git.FileEntry{entry})
 		m.tree.SetReviewed(entry.Path, git.FileFingerprint(entry, original))
+
 		return m
 	}
 
@@ -1786,6 +1808,7 @@ func TestModel_LoadFilesReconcilesReviewedFingerprints(t *testing.T) {
 	t.Run("missing file clears reviewed state", func(t *testing.T) {
 		m := setup(t, nil, func(git.FileDiffRequest) ([]git.DiffLine, error) {
 			t.Fatal("removed reviewed file must not fetch a diff")
+
 			return nil, nil
 		})
 
@@ -1839,6 +1862,7 @@ func TestModel_LoadFilesFingerprintsOnlyReviewedPaths(t *testing.T) {
 			mu.Lock()
 			requested = append(requested, req.Path)
 			mu.Unlock()
+
 			return []git.DiffLine{{Content: req.Path, ChangeType: git.ChangeAdd}}, nil
 		},
 	}
@@ -2000,7 +2024,9 @@ func TestModel_HandleFileLoaded_StartAtChange(t *testing.T) {
 		if prep != nil {
 			prep(&m)
 		}
+
 		result, _ := m.handleFileLoaded(fileLoadedMsg{file: "a.go", seq: m.file.loadSeq, lines: lines})
+
 		return result.(Model)
 	}
 
@@ -2067,13 +2093,14 @@ func TestModel_HandleFileLoaded_StartAtChange(t *testing.T) {
 		assert.Nil(t, m.pendingAnnotJump)
 	})
 
-	// fileLoadedMsg can arrive before the first WindowSizeMsg. the change must still be on
+	// fileLoadedMsg can arrive before the first WindowSizeMsg. The change must still be on
 	// screen once the resize lands, not merely selected somewhere far below the fold
 	t.Run("change is visible when the window size arrives after the load", func(t *testing.T) {
 		lines := make([]git.DiffLine, 0, 401)
 		for i := 1; i <= 400; i++ {
 			lines = append(lines, git.DiffLine{OldNum: i, NewNum: i, Content: "ctx", ChangeType: git.ChangeContext})
 		}
+
 		lines = append(lines, git.DiffLine{NewNum: 401, Content: "add", ChangeType: git.ChangeAdd})
 
 		m := testModel([]string{"a.go"}, nil)
@@ -2096,9 +2123,9 @@ func TestModel_HandleFileLoaded_StartAtChange(t *testing.T) {
 	})
 }
 
-// pins the centerViewportOnCursor call in the start-at-change branch of handleFileLoaded. it is the
+// pins the centerViewportOnCursor call in the start-at-change branch of handleFileLoaded. It is the
 // only render on the no-hunk path, and on the hunk path it is what re-applies an offset that
-// centerHunkInViewport clamped against the previous file's length. deleting it as a duplicate render
+// centerHunkInViewport clamped against the previous file's length. Deleting it as a duplicate render
 // leaves the pane painting the old file.
 func TestModel_StartAtChange_RendersTheLoadedFile(t *testing.T) {
 	short := []git.DiffLine{{OldNum: 1, NewNum: 1, Content: "short file", ChangeType: git.ChangeContext}}
@@ -2110,6 +2137,7 @@ func TestModel_StartAtChange_RendersTheLoadedFile(t *testing.T) {
 		m := testModel(files, nil)
 		m.session.startAtChange = true
 		m.layout.viewport.Width, m.layout.viewport.Height = 80, 20
+
 		return m
 	}
 
@@ -2118,6 +2146,7 @@ func TestModel_StartAtChange_RendersTheLoadedFile(t *testing.T) {
 		m.file.name = file
 		m.file.loadSeq++
 		result, _ := m.handleFileLoaded(fileLoadedMsg{file: file, seq: m.file.loadSeq, lines: lines})
+
 		return result.(Model)
 	}
 
@@ -2141,6 +2170,7 @@ func TestModel_StartAtChange_RendersTheLoadedFile(t *testing.T) {
 		for i := 1; i <= 400; i++ {
 			lines = append(lines, git.DiffLine{OldNum: i, NewNum: i, Content: "ctx", ChangeType: git.ChangeContext})
 		}
+
 		lines = append(lines, git.DiffLine{NewNum: 401, Content: "the change", ChangeType: git.ChangeAdd})
 
 		m := newModel(t, []string{"a.go", "b.go"})
@@ -2170,6 +2200,7 @@ func TestModel_MergeInProgressReviewsTheWholeResult(t *testing.T) {
 			if wantStaged {
 				return staged, nil
 			}
+
 			return unstaged, nil
 		},
 		FileDiffFunc: func(git.FileDiffRequest) ([]git.DiffLine, error) { return nil, nil },
@@ -2183,6 +2214,7 @@ func TestModel_MergeInProgressReviewsTheWholeResult(t *testing.T) {
 	for _, e := range msg.entries {
 		paths = append(paths, e.Path)
 	}
+
 	assert.Equal(t, []string{"conflict.go", "resolved.go", "added.go"}, paths,
 		"the conflict, the resolution and the new file, each once")
 

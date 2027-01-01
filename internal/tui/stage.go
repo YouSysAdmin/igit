@@ -33,10 +33,12 @@ func (m Model) stagePlanFiles() map[string]bool {
 	if m.stage.plan.Empty() {
 		return nil
 	}
+
 	out := make(map[string]bool, m.stage.plan.Count())
 	for _, p := range m.stage.plan.Files() {
 		out[p] = true
 	}
+
 	return out
 }
 
@@ -45,10 +47,12 @@ func (m Model) stageMarked(idx int) bool {
 	if m.file.name == "" || idx < 0 || idx >= len(m.file.lines) || m.stage.plan.Empty() {
 		return false
 	}
+
 	dl := m.file.lines[idx]
 	if !isChangeRow(dl) {
 		return false
 	}
+
 	return m.stage.plan.Covers(m.file.name, dl.OldNum, dl.NewNum)
 }
 
@@ -57,7 +61,9 @@ func (m Model) inVisualRange(idx int) bool {
 	if m.stage.rangeAnchor < 0 || m.layout.focus != paneDiff {
 		return false
 	}
+
 	first, last := m.visualRange()
+
 	return idx >= first && idx <= last
 }
 
@@ -70,7 +76,9 @@ func (m *Model) stageUnavailable() bool {
 	if m.stage.applicable {
 		return false
 	}
+
 	m.stage.hint = "stage marks require a git working-tree review"
+
 	return true
 }
 
@@ -79,10 +87,13 @@ func (m Model) handleVisualRange() (tea.Model, tea.Cmd) {
 	if m.stageUnavailable() {
 		return m, nil
 	}
+
 	if m.layout.focus != paneDiff || len(m.file.lines) == 0 {
 		m.stage.hint = "range selection works in the diff pane"
+
 		return m, nil
 	}
+
 	if m.stage.rangeAnchor >= 0 {
 		m.stage.rangeAnchor = -1
 	} else {
@@ -90,8 +101,10 @@ func (m Model) handleVisualRange() (tea.Model, tea.Cmd) {
 		// the anchor would read as "no range"
 		m.stage.rangeAnchor = max(m.nav.diffCursor, 0)
 	}
+
 	m.invalidateRenderCaches()
 	m.syncViewportToCursor()
+
 	return m, nil
 }
 
@@ -101,9 +114,11 @@ func (m Model) handleStageMark() (tea.Model, tea.Cmd) {
 	if m.stageUnavailable() {
 		return m, nil
 	}
+
 	if m.layout.focus == paneTree || len(m.file.lines) == 0 {
 		return m.handleStageMarkFile()
 	}
+
 	var first, last int
 	switch {
 	case m.stage.rangeAnchor >= 0:
@@ -114,22 +129,28 @@ func (m Model) handleStageMark() (tea.Model, tea.Cmd) {
 		first, last, ok = changeBlock(m.file.lines, m.nav.diffCursor)
 		if !ok {
 			m.stage.hint = "move the cursor onto a change (or select a range with V)"
+
 			return m, nil
 		}
 	}
+
 	r := stageplan.NewRange(m.file.lines[first : last+1])
 	if r.OldStart == 0 && r.NewStart == 0 {
 		m.stage.hint = "the selection has no changed lines"
+
 		return m, nil
 	}
+
 	if m.stage.plan.ToggleRange(m.file.name, r) {
 		m.stage.hint = fmt.Sprintf("marked %d line(s) for the commit", last-first+1)
 	} else {
 		m.stage.hint = "mark removed"
 	}
+
 	m.stage.plan.SetOldPath(m.file.name, m.tree.OldPath(m.file.name))
 	m.invalidateRenderCaches()
 	m.syncViewportToCursor()
+
 	return m, nil
 }
 
@@ -138,23 +159,28 @@ func (m Model) handleStageMarkFile() (tea.Model, tea.Cmd) {
 	if m.stageUnavailable() {
 		return m, nil
 	}
+
 	file := m.file.name
 	if m.layout.focus == paneTree || file == "" {
 		file = m.tree.SelectedFile()
 	}
+
 	if file == "" {
 		return m, nil
 	}
+
 	if m.stage.plan.ToggleFile(file) {
 		m.stage.hint = "marked " + file + " for the commit"
 	} else {
 		m.stage.hint = "mark removed from " + file
 	}
+
 	m.stage.plan.SetOldPath(file, m.tree.OldPath(file))
 	m.invalidateRenderCaches()
 	if len(m.file.lines) > 0 {
 		m.syncViewportToCursor()
 	}
+
 	return m, nil
 }
 
@@ -164,8 +190,10 @@ func (m Model) handleCommitWithPlan() (tea.Model, tea.Cmd) {
 	if m.stageUnavailable() {
 		return m, nil
 	}
+
 	plan := m.stage.plan
 	m.stage.rangeAnchor = -1
+
 	return m, func() tea.Msg { return commitWithPlanMsg{plan: plan} }
 }
 
@@ -181,21 +209,25 @@ func (m Model) handleStageAction(action keymap.Action) (tea.Model, tea.Cmd) {
 	case keymap.ActionCommitWithPlan:
 		return m.handleCommitWithPlan()
 	}
+
 	return m, nil
 }
 
-// handleQuitAction routes quit and discard-quit. a plain quit first checks
+// handleQuitAction routes quit and discard-quit. A plain quit first checks
 // for pending stage marks.
 func (m Model) handleQuitAction(action keymap.Action) (tea.Model, tea.Cmd) {
 	if action == keymap.ActionQuitDiscarding {
 		return m.handleDiscardQuit()
 	}
+
 	if model, handled := m.handleQuitWithPlan(); handled {
 		return model, nil
 	}
+
 	if model, handled := m.handleQuitWithPR(); handled {
 		return model, nil
 	}
+
 	return m, tea.Quit
 }
 
@@ -204,8 +236,10 @@ func (m Model) handleQuitWithPlan() (tea.Model, bool) {
 	if m.stage.plan.Empty() || m.cfg.noStatusBar {
 		return m, false
 	}
+
 	m.stage.confirmQuit = true
 	m.stage.hint = fmt.Sprintf("%d file(s) marked for the commit but not staged — press y to quit anyway, any other key to stay", m.stage.plan.Count())
+
 	return m, true
 }
 
@@ -215,14 +249,16 @@ func (m Model) handleStageQuitKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if msg.String() == "y" {
 		return m, tea.Quit
 	}
+
 	return m, nil
 }
 
-// removeStagedFromPlan drops the files a plan run staged. skipped ones keep
+// removeStagedFromPlan drops the files a plan run staged. Skipped ones keep
 // their marks so the user can see what did not land.
 func (m *Model) removeStagedFromPlan(res stageplan.Result) {
 	for _, p := range res.Staged {
 		m.stage.plan.Remove(p)
 	}
+
 	m.invalidateRenderCaches()
 }

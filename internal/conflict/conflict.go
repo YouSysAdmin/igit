@@ -33,8 +33,10 @@ type Choice string
 const (
 	// Ours keeps the current branch's lines.
 	Ours Choice = "ours"
+
 	// Theirs keeps the incoming branch's lines.
 	Theirs Choice = "theirs"
+
 	// Both keeps our lines followed by theirs, for the cases where the two
 	// changes belong together and only the markers are in the way.
 	Both Choice = "both"
@@ -71,6 +73,7 @@ func (r Region) Lines(c Choice) []string {
 	case Both:
 		return append(append([]string{}, r.Ours...), r.Theirs...)
 	}
+
 	return nil
 }
 
@@ -80,9 +83,11 @@ func marker(line, m string) (label string, ok bool) {
 	if !found {
 		return "", false
 	}
+
 	if rest != "" && !strings.HasPrefix(rest, " ") {
 		return "", false
 	}
+
 	return strings.TrimSpace(rest), true
 }
 
@@ -97,14 +102,17 @@ func Parse(content string) []Region {
 		if !ok {
 			continue
 		}
+
 		region, end, complete := parseRegion(lines, i, oursLabel)
 		if !complete {
 			continue
 		}
+
 		region.Index = len(regions)
 		regions = append(regions, region)
 		i = end
 	}
+
 	return regions
 }
 
@@ -140,11 +148,13 @@ func parseRegion(lines []string, start int, oursLabel string) (region Region, en
 			*side = append(*side, lines[i])
 		}
 	}
+
 	return Region{}, 0, false
 }
 
 func isMarker(line, m string) bool {
 	_, ok := marker(line, m)
+
 	return ok
 }
 

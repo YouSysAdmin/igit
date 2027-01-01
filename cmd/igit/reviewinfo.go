@@ -24,6 +24,7 @@ type reviewInfoInputs struct {
 func reviewInfoFromOptions(opts options, in reviewInfoInputs) *tui.ReviewInfoConfig {
 	ref := opts.ref()
 	effectiveStaged := opts.Review.Staged && in.isGit
+
 	return &tui.ReviewInfoConfig{
 		Label:          in.label,
 		Standalone:     !in.isGit,

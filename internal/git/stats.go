@@ -23,7 +23,7 @@ type FileDiffer interface {
 
 // Stats holds the aggregate add/remove counts for a review and whether one
 // or more per-file fallbacks failed. Err is set when a primary FileDiff call
-// returned an error. the caller stops aggregating in that case so the UI can
+// returned an error. The caller stops aggregating in that case so the UI can
 // surface the message instead of reporting silently-zero totals.
 type Stats struct {
 	Adds    int
@@ -62,10 +62,12 @@ func resolveWorkDir(workDir string) string {
 	if workDir == "" {
 		return ""
 	}
+
 	r, err := filepath.EvalSymlinks(workDir)
 	if err != nil {
 		return ""
 	}
+
 	return r
 }
 
@@ -75,7 +77,7 @@ func resolveWorkDir(workDir string) string {
 // FileDiff error stops the walk and is returned in Err.
 func ComputeStats(req StatsRequest) Stats {
 	var stats Stats
-	// Resolve workDir symlinks once instead of per untracked entry. each call
+	// Resolve workDir symlinks once instead of per untracked entry. Each call
 	// to EvalSymlinks walks every path component, so hoisting this out of the
 	// loop is the difference between O(N) and O(1) FS work for the workDir
 	// side of the path-safety check.
@@ -94,11 +96,14 @@ func ComputeStats(req StatsRequest) Stats {
 			stats.Removes += removes
 			continue
 		}
+
 		lines, err := req.Differ.FileDiff(FileDiffRequest{Ref: req.Ref, Path: e.Path, OldPath: e.OldPath, Staged: req.Staged})
 		if err != nil {
 			stats.Err = err
+
 			return stats
 		}
+
 		if len(lines) == 0 && !req.Staged && e.Status == FileAdded {
 			cached, cachedErr := req.Differ.FileDiff(FileDiffRequest{Ref: req.Ref, Path: e.Path, OldPath: e.OldPath, Staged: true})
 			switch {
@@ -108,13 +113,16 @@ func ComputeStats(req StatsRequest) Stats {
 				lines = cached
 			}
 		}
+
 		if len(lines) == 1 && lines[0].IsPlaceholder {
 			stats.Partial = true // a line too long to show, its counts are unknown
 		}
+
 		adds, removes := CountChanges(lines)
 		stats.Adds += adds
 		stats.Removes += removes
 	}
+
 	return stats
 }
 
@@ -127,32 +135,38 @@ func readUntracked(roots workDirRoots, relPath string, prevPartial bool) ([]Diff
 	if !ok {
 		return nil, true
 	}
+
 	info, err := os.Stat(path)
 	if err != nil {
 		return nil, true
 	}
+
 	if !info.Mode().IsRegular() {
 		return nil, true
 	}
+
 	if info.Size() > maxUntrackedBytes {
 		return nil, true
 	}
+
 	lines, err := ReadFileAsAdded(path)
 	if err != nil {
 		return nil, true
 	}
+
 	if isBinaryPlaceholderLines(lines) {
 		// the file is binary or otherwise unreadable as text. ReadFileAsAdded
 		// emits a placeholder but no add/remove signal. Counting it as zero
 		// would silently drop it from the footer's total - flag partial.
 		return nil, true
 	}
+
 	return lines, prevPartial
 }
 
 // isBinaryPlaceholderLines reports whether ReadFileAsAdded returned a
 // single placeholder row (binary file, broken symlink, non-regular target,
-// over-long line). Such rows carry IsBinary or IsPlaceholder. the row keeps
+// over-long line). Such rows carry IsBinary or IsPlaceholder. The row keeps
 // its ChangeContext type so it contributes 0/0 to CountChanges, which would
 // silently mark the file as fully accounted. Flagging Partial here keeps
 // the footer honest.
@@ -160,6 +174,7 @@ func isBinaryPlaceholderLines(lines []DiffLine) bool {
 	if len(lines) != 1 {
 		return false
 	}
+
 	return lines[0].IsBinary || lines[0].IsPlaceholder
 }
 
@@ -174,6 +189,7 @@ func safeWorkDirPath(workDir, realWorkDir, relPath string) (string, bool) {
 	if workDir == "" || realWorkDir == "" || filepath.IsAbs(relPath) {
 		return "", false
 	}
+
 	full := filepath.Join(workDir, relPath)
 	realFull, err := filepath.EvalSymlinks(full)
 	if err != nil {

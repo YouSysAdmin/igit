@@ -75,6 +75,7 @@ func displayRows(lines []git.DiffLine) []git.DiffLine {
 		if &out[0] == &lines[0] {
 			out = slices.Clone(lines)
 		}
+
 		out[i].Content = shown
 	}
 

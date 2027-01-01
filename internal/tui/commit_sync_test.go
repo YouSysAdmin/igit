@@ -31,6 +31,7 @@ func TestCommitModel_SyncMirrorsBothStreams(t *testing.T) {
 		return func() tea.Msg {
 			_, _ = cmd.Stdout.Write([]byte("eslint: 3 problems\n"))
 			_, _ = cmd.Stderr.Write([]byte("error: failed to push some refs\n"))
+
 			return done(errors.New("exit status 1"))
 		}
 	}
@@ -73,6 +74,7 @@ func TestCommitModel_SyncRefusedWhileBusy(t *testing.T) {
 	var done func(error) tea.Msg
 	c.run = func(_ *exec.Cmd, d func(error) tea.Msg) tea.Cmd {
 		done = d
+
 		return nil
 	}
 	c.Update(keyRunes("f"))

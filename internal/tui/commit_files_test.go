@@ -33,6 +33,7 @@ func TestCommitModel_FileFilterScopesListAndStageAll(t *testing.T) {
 			paths = append(paths, r.Key)
 		}
 	}
+
 	assert.Equal(t, []string{"s:both.go", "u:a.go", "u:both.go"}, paths)
 
 	runCmd(t, c, c.Update(keyRunes("a")))
@@ -110,6 +111,7 @@ func mergingStatus() gitops.Status {
 	st := sampleStatus()
 	st.InProgress = gitops.InProgress{State: gitops.StateMerging}
 	st.Files = append(st.Files, gitops.StatusEntry{Path: "conflict.go", Index: 'U', Worktree: 'U', Conflict: true, ConflictXY: "UU"})
+
 	return st
 }
 

@@ -22,6 +22,7 @@ func writeTempAnnotations(t *testing.T, body string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "notes.md")
 	require.NoError(t, os.WriteFile(path, []byte(body), 0o600))
+
 	return path
 }
 
@@ -83,6 +84,7 @@ func TestPreloadAnnotations_DropsOrphans(t *testing.T) {
 		},
 		FileDiffFunc: func(req git.FileDiffRequest) ([]git.DiffLine, error) {
 			assert.Equal(t, "a.go", req.Path)
+
 			return []git.DiffLine{
 				{OldNum: 0, NewNum: 5, Content: "added", ChangeType: git.ChangeAdd},
 				{OldNum: 4, NewNum: 0, Content: "removed", ChangeType: git.ChangeRemove},
@@ -169,11 +171,13 @@ func TestPreloadAnnotations_StagedOnlyAddedFile(t *testing.T) {
 			if staged {
 				return []git.FileEntry{{Path: "new.go", Status: git.FileAdded}}, nil
 			}
+
 			return nil, nil
 		},
 		FileDiffFunc: func(req git.FileDiffRequest) ([]git.DiffLine, error) {
 			assert.Equal(t, "new.go", req.Path)
 			assert.True(t, req.Staged, "FileAdded with empty unstaged set must retry with --cached")
+
 			return []git.DiffLine{
 				{NewNum: 1, Content: "first", ChangeType: git.ChangeAdd},
 				{NewNum: 2, Content: "second", ChangeType: git.ChangeAdd},
@@ -218,7 +222,7 @@ func TestPreloadAnnotations_UntrackedFile(t *testing.T) {
 func TestPreloadAnnotations_RenamedFileUsesRenameAwareDiff(t *testing.T) {
 	// A renamed+edited file must have its rename origin threaded into FileDiff
 	// so the line-set is the minimal rename-aware diff, not all-added. The
-	// annotation on the genuinely edited line round-trips. a (+) annotation on
+	// annotation on the genuinely edited line round-trips. A (+) annotation on
 	// a line that is only context under the rename-aware diff is dropped.
 	body := "## new.go:2 (+)\nedited line\n\n## new.go:1 (+)\ncontext under rename-aware diff\n"
 	path := writeTempAnnotations(t, body)
@@ -230,6 +234,7 @@ func TestPreloadAnnotations_RenamedFileUsesRenameAwareDiff(t *testing.T) {
 		},
 		FileDiffFunc: func(req git.FileDiffRequest) ([]git.DiffLine, error) {
 			gotReq = req
+
 			return []git.DiffLine{
 				{OldNum: 1, NewNum: 1, Content: "first", ChangeType: git.ChangeContext},
 				{OldNum: 0, NewNum: 2, Content: "TWO", ChangeType: git.ChangeAdd},
@@ -261,6 +266,7 @@ func TestPreloadAnnotations_UntrackedRenameUsesRenameAwareDiff(t *testing.T) {
 		},
 		FileDiffFunc: func(req git.FileDiffRequest) ([]git.DiffLine, error) {
 			gotReq = req
+
 			return []git.DiffLine{
 				{OldNum: 1, NewNum: 1, Content: "one", ChangeType: git.ChangeContext},
 				{OldNum: 2, NewNum: 0, Content: "two", ChangeType: git.ChangeRemove},
@@ -292,6 +298,7 @@ func TestPreloadAnnotations_NonRenameHasEmptyOldPath(t *testing.T) {
 		},
 		FileDiffFunc: func(req git.FileDiffRequest) ([]git.DiffLine, error) {
 			gotReq = req
+
 			return []git.DiffLine{{NewNum: 5, ChangeType: git.ChangeAdd}}, nil
 		},
 	}
@@ -320,6 +327,7 @@ func TestPreloadAnnotations_RejectsNonRegularFile(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("FIFO not portable")
 	}
+
 	dir := t.TempDir()
 	fifo := filepath.Join(dir, "fifo")
 	require.NoError(t, syscall.Mkfifo(fifo, 0o600))
@@ -443,6 +451,7 @@ func TestPreloader_incrementalRequestRange(t *testing.T) {
 			require.NoError(t, err)
 			if tt.want == "" {
 				assert.Len(t, unplaced, 1)
+
 				return
 			}
 

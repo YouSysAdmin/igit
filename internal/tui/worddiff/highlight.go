@@ -4,8 +4,8 @@ import "strings"
 
 // InsertHighlightMarkers walks the string inserting hlOn/hlOff ANSI sequences at match positions,
 // skipping over existing ANSI escape sequences to preserve them.
-// tracks background ANSI state so that match-end restores to the correct bg (e.g. word-diff bg)
-// rather than always using the static hlOff (line bg). when the input has no bg sequences
+// Tracks background ANSI state so that match-end restores to the correct bg (e.g. word-diff bg)
+// rather than always using the static hlOff (line bg). When the input has no bg sequences
 // (word-diff caller), restoreBg stays at hlOff and behavior is unchanged.
 func (d *Differ) InsertHighlightMarkers(s string, matches []Range, hlOn, hlOff string) string {
 	var b strings.Builder
@@ -22,9 +22,11 @@ func (d *Differ) InsertHighlightMarkers(s string, matches []Range, hlOn, hlOff s
 			for j < len(s) && s[j] != 'm' {
 				j++
 			}
+
 			if j < len(s) {
 				j++ // include the 'm'
 			}
+
 			seq := s[i:j]
 			b.WriteString(seq)
 			prev := restoreBg
@@ -34,6 +36,7 @@ func (d *Differ) InsertHighlightMarkers(s string, matches []Range, hlOn, hlOff s
 			if inMatch && restoreBg != prev {
 				b.WriteString(hlOn)
 			}
+
 			i = j
 			continue
 		}
@@ -43,6 +46,7 @@ func (d *Differ) InsertHighlightMarkers(s string, matches []Range, hlOn, hlOff s
 			b.WriteString(hlOn)
 			inMatch = true
 		}
+
 		if matchIdx < len(matches) && bytePos == matches[matchIdx].End {
 			b.WriteString(restoreBg)
 			inMatch = false
@@ -67,11 +71,12 @@ func (d *Differ) InsertHighlightMarkers(s string, matches []Range, hlOn, hlOff s
 }
 
 // updateRestoreBg checks if an ANSI escape sequence changes the background or reverse-video state,
-// returning the updated restore sequence. resets to hlOff on bg-reset, reverse-off, or full-reset.
+// returning the updated restore sequence. Resets to hlOff on bg-reset, reverse-off, or full-reset.
 func (d *Differ) updateRestoreBg(seq, current, hlOff string) string {
 	if len(seq) < 3 || seq[0] != '\033' || seq[1] != '[' || seq[len(seq)-1] != 'm' {
 		return current
 	}
+
 	params := seq[2 : len(seq)-1]
 	switch {
 	case strings.HasPrefix(params, "48;2;"): // 24-bit bg
@@ -83,5 +88,6 @@ func (d *Differ) updateRestoreBg(seq, current, hlOff string) string {
 	case params == "49" || params == "27" || params == "0" || params == "": // bg/reverse/full reset
 		return hlOff
 	}
+
 	return current
 }

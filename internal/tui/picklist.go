@@ -46,6 +46,7 @@ func NewPickList(title string, items []PickItem) PickList {
 	ti.Focus()
 	p := PickList{title: title, items: items, input: ti, nav: overlay.NewListNav(pickListChrome), width: 80, height: 24}
 	p.refilter()
+
 	return p
 }
 
@@ -55,7 +56,7 @@ func (p PickList) Chosen() string { return p.chosen }
 // Init starts the cursor blink of the filter input.
 func (p PickList) Init() tea.Cmd { return textinput.Blink }
 
-// Update handles keys: navigation, enter, esc. everything else edits the filter.
+// Update handles keys: navigation, enter, esc. Everything else edits the filter.
 func (p PickList) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
@@ -70,23 +71,31 @@ func (p PickList) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case tea.KeyEnter:
 			if len(p.visible) > 0 {
 				p.chosen = p.items[p.visible[p.nav.Cursor()]].ID
+
 				return p, tea.Quit
 			}
+
 			return p, nil
 		case tea.KeyUp, tea.KeyCtrlP:
 			p.nav.MoveWrapping(-1)
+
 			return p, nil
 		case tea.KeyDown, tea.KeyCtrlN:
 			p.nav.MoveWrapping(1)
+
 			return p, nil
 		}
+
 		var cmd tea.Cmd
 		p.input, cmd = p.input.Update(msg)
 		p.refilter()
+
 		return p, cmd
 	}
+
 	var cmd tea.Cmd
 	p.input, cmd = p.input.Update(msg)
+
 	return p, cmd
 }
 
@@ -100,6 +109,7 @@ func (p *PickList) refilter() {
 			p.visible = append(p.visible, i)
 		}
 	}
+
 	p.nav.SetSize(len(p.visible), p.height)
 }
 
@@ -123,17 +133,22 @@ func (p PickList) View() string {
 		if i == p.nav.Cursor() {
 			marker = "> "
 		}
+
 		line := marker + it.Label
 		if it.Detail != "" {
 			line += "  " + muted.Render(it.Detail)
 		}
+
 		if i == p.nav.Cursor() {
 			line = bold.Render(marker+it.Label) + strings.TrimPrefix(line, marker+it.Label)
 		}
+
 		b.WriteString(ansi.Truncate(line, p.width, ""))
 		b.WriteString("\n")
 	}
+
 	b.WriteString("\n")
 	b.WriteString(muted.Render(fmt.Sprintf("%d of %d  ·  enter pick  esc cancel  ↑/↓ move", len(p.visible), len(p.items))))
+
 	return b.String()
 }

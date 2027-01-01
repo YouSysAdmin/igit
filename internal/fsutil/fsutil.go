@@ -85,6 +85,7 @@ func writeStream(path string, data []byte) error {
 
 	if _, err := f.Write(data); err != nil {
 		_ = f.Close()
+
 		return fmt.Errorf("writing %s: %w", path, err)
 	}
 
@@ -121,6 +122,7 @@ func commitTemp(w tempFile, tmp, path string, data []byte) error {
 	if _, err := w.Write(data); err != nil {
 		_ = w.Close()
 		_ = os.Remove(tmp)
+
 		return fmt.Errorf("writing temp file: %w", err)
 	}
 
@@ -133,12 +135,16 @@ func commitTemp(w tempFile, tmp, path string, data []byte) error {
 
 	if err := w.Close(); err != nil {
 		_ = os.Remove(tmp)
+
 		return fmt.Errorf("closing temp file: %w", err)
 	}
+
 	if err := os.Rename(tmp, path); err != nil {
 		_ = os.Remove(tmp)
+
 		return fmt.Errorf("renaming temp file: %w", err)
 	}
+
 	return nil
 }
 
@@ -149,10 +155,12 @@ func ExpandHome(path string) string {
 	if path != "~" && !strings.HasPrefix(path, "~/") {
 		return path
 	}
+
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
 		return path
 	}
+
 	return filepath.Join(home, strings.TrimPrefix(path, "~"))
 }
 
@@ -161,6 +169,7 @@ func MkdirAllFor(path string) error {
 	if err := os.MkdirAll(filepath.Dir(filepath.Clean(path)), 0o700); err != nil {
 		return fmt.Errorf("create directory for %s: %w", path, err)
 	}
+
 	return nil
 }
 

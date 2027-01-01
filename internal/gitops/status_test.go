@@ -83,6 +83,7 @@ func paths(fs []StatusEntry) []string {
 	for _, f := range fs {
 		out = append(out, f.Path)
 	}
+
 	return out
 }
 
@@ -126,6 +127,7 @@ func TestParseStatusV2_conflicts(t *testing.T) {
 		assert.False(t, f.HasStaged())
 		assert.True(t, f.HasUnstaged())
 	}
+
 	assert.Equal(t, "UU", st.Files[0].ShortStatus())
 	assert.Equal(t, "AA", st.Files[1].ConflictXY)
 	assert.Equal(t, "DU", st.Files[2].ShortStatus())

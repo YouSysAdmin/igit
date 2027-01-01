@@ -120,6 +120,7 @@ func TestModel_DiffCursorAutoScrolls(t *testing.T) {
 		result, _ = model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'j'}})
 		model = result.(Model)
 	}
+
 	assert.Equal(t, 50, model.nav.diffCursor)
 	assert.Positive(t, model.layout.viewport.YOffset, "viewport should have scrolled")
 }
@@ -408,12 +409,14 @@ func TestModel_PgDownPgUpPreservesRelativeCursorPosition(t *testing.T) {
 		for i := range lines {
 			lines[i] = git.DiffLine{NewNum: i + 1, Content: "line", ChangeType: git.ChangeContext}
 		}
+
 		m := testModel([]string{"a.go"}, map[string][]git.DiffLine{"a.go": lines})
 		result, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 		model := result.(Model)
 		result, _ = model.Update(fileLoadedMsg{file: "a.go", lines: lines})
 		model = result.(Model)
 		model.layout.focus = paneDiff
+
 		return model
 	}
 
@@ -443,6 +446,7 @@ func TestModel_PgDownPgUpPreservesRelativeCursorPosition(t *testing.T) {
 		for range 5 {
 			model.moveDiffCursorDown()
 		}
+
 		midScreenRow := model.cursorViewportY() - model.layout.viewport.YOffset
 		require.Equal(t, 5, midScreenRow, "setup: cursor should be at screen row 5")
 
@@ -485,8 +489,10 @@ func TestModel_PgDownPgUpPreservesRelativeCursorPosition(t *testing.T) {
 			if i%3 == 0 {
 				content = longLine
 			}
+
 			lines[i] = git.DiffLine{NewNum: i + 1, Content: content, ChangeType: git.ChangeContext}
 		}
+
 		m := testModel([]string{"a.go"}, map[string][]git.DiffLine{"a.go": lines})
 		result, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 		model := result.(Model)
@@ -500,6 +506,7 @@ func TestModel_PgDownPgUpPreservesRelativeCursorPosition(t *testing.T) {
 		for range 3 {
 			model.moveDiffCursorDown()
 		}
+
 		midScreenRow := model.cursorViewportY() - model.layout.viewport.YOffset
 
 		result, _ = model.Update(tea.KeyMsg{Type: tea.KeyPgDown})
@@ -528,6 +535,7 @@ func TestModel_PageOverlapCarriesRowsAcrossPages(t *testing.T) {
 		result, _ = model.Update(fileLoadedMsg{file: "a.go", lines: lines})
 		model = result.(Model)
 		model.layout.focus = paneDiff
+
 		return model
 	}
 
@@ -555,6 +563,7 @@ func TestModel_PageOverlapCarriesRowsAcrossPages(t *testing.T) {
 			result, _ := model.Update(tea.KeyMsg{Type: tea.KeyPgDown})
 			model = result.(Model)
 		}
+
 		downOffset := model.layout.viewport.YOffset
 		result, _ := model.Update(tea.KeyMsg{Type: tea.KeyPgUp})
 		model = result.(Model)
@@ -657,6 +666,7 @@ func TestModel_PagingAdvancesPastLineTallerThanPage(t *testing.T) {
 		result, _ = model.Update(tea.KeyMsg{Type: tea.KeyPgDown})
 		model = result.(Model)
 	}
+
 	assert.Positive(t, model.nav.diffCursor, "paging must get past a line taller than the viewport")
 }
 
@@ -749,6 +759,7 @@ func TestModel_TreeCtrlDUMovesHalfPage(t *testing.T) {
 	for i := range files {
 		files[i] = fmt.Sprintf("pkg/file%02d.go", i)
 	}
+
 	m := testModel(files, nil)
 	m.tree = testNewFileTree(files)
 	m.layout.focus = paneTree
@@ -773,6 +784,7 @@ func TestModel_TreeCtrlDUMovesHalfPage(t *testing.T) {
 	for range 10 {
 		m3.tree.Move(sidepane.MotionUp)
 	}
+
 	assert.Equal(t, "pkg/file39.go", m3.tree.SelectedFile())
 
 	result, _ = m3.Update(tea.KeyMsg{Type: tea.KeyCtrlU})
@@ -902,6 +914,7 @@ func TestModel_PgDownAccountsForDividers(t *testing.T) {
 		if i > 0 && i%5 == 0 {
 			lines = append(lines, git.DiffLine{Content: "@@ hunk @@", ChangeType: git.ChangeDivider})
 		}
+
 		lines = append(lines, git.DiffLine{NewNum: i + 1, Content: "line", ChangeType: git.ChangeContext})
 	}
 
@@ -928,6 +941,7 @@ func TestModel_PgDownAccountsForDividers(t *testing.T) {
 			nonDividerCount++
 		}
 	}
+
 	assert.Less(t, nonDividerCount, pageHeight,
 		"non-divider positions traversed should be fewer than viewport height")
 }
@@ -995,6 +1009,7 @@ func TestModel_TreePgDownMovesCursorByPage(t *testing.T) {
 	for i := range files {
 		files[i] = fmt.Sprintf("pkg/file%02d.go", i)
 	}
+
 	m := testModel(files, nil)
 	m.tree = testNewFileTree(files)
 	m.layout.focus = paneTree
@@ -1017,6 +1032,7 @@ func TestModel_TreePgUpMovesCursorByPage(t *testing.T) {
 	for i := range files {
 		files[i] = fmt.Sprintf("pkg/file%02d.go", i)
 	}
+
 	m := testModel(files, nil)
 	m.tree = testNewFileTree(files)
 	m.layout.focus = paneTree
@@ -1030,6 +1046,7 @@ func TestModel_TreePgUpMovesCursorByPage(t *testing.T) {
 	for range 10 {
 		m.tree.Move(sidepane.MotionUp)
 	}
+
 	assert.Equal(t, "pkg/file39.go", m.tree.SelectedFile())
 
 	// PgUp should move back by page size files
@@ -1043,6 +1060,7 @@ func TestModel_TreeCtrlDMovesCursorByHalfPage(t *testing.T) {
 	for i := range files {
 		files[i] = fmt.Sprintf("pkg/file%02d.go", i)
 	}
+
 	m := testModel(files, nil)
 	m.tree = testNewFileTree(files)
 	m.layout.focus = paneTree
@@ -1064,6 +1082,7 @@ func TestModel_TreeCtrlUMovesCursorByHalfPage(t *testing.T) {
 	for i := range files {
 		files[i] = fmt.Sprintf("pkg/file%02d.go", i)
 	}
+
 	m := testModel(files, nil)
 	m.tree = testNewFileTree(files)
 	m.layout.focus = paneTree
@@ -1077,6 +1096,7 @@ func TestModel_TreeCtrlUMovesCursorByHalfPage(t *testing.T) {
 	for range 10 {
 		m.tree.Move(sidepane.MotionUp)
 	}
+
 	assert.Equal(t, "pkg/file39.go", m.tree.SelectedFile())
 
 	result, _ := m.Update(tea.KeyMsg{Type: tea.KeyCtrlU})
@@ -1111,6 +1131,7 @@ func TestModel_TreeScrollOffsetPersistsAcrossUpdates(t *testing.T) {
 	for i := range files {
 		files[i] = fmt.Sprintf("pkg/file%02d.go", i)
 	}
+
 	m := testModel(files, nil)
 	m.tree = testNewFileTree(files)
 	m.layout.focus = paneTree
@@ -1122,6 +1143,7 @@ func TestModel_TreeScrollOffsetPersistsAcrossUpdates(t *testing.T) {
 		result, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'j'}})
 		m = result.(Model)
 	}
+
 	// cursor should be well past the initial visible window
 	fileAfterDown := m.tree.SelectedFile()
 	assert.NotEqual(t, "pkg/file00.go", fileAfterDown, "cursor should have moved past first file")
@@ -1327,6 +1349,7 @@ func TestModel_CenterHunkInViewport_SmallHunk(t *testing.T) {
 	for i := 1; i <= 20; i++ {
 		lines = append(lines, git.DiffLine{NewNum: i, Content: "ctx", ChangeType: git.ChangeContext})
 	}
+
 	lines = append(lines,
 		git.DiffLine{NewNum: 21, Content: "add1", ChangeType: git.ChangeAdd}, // idx 20
 		git.DiffLine{NewNum: 22, Content: "add2", ChangeType: git.ChangeAdd}, // idx 21
@@ -1361,9 +1384,11 @@ func TestModel_CenterHunkInViewport_LargeHunk(t *testing.T) {
 	for i := 1; i <= 10; i++ {
 		lines = append(lines, git.DiffLine{NewNum: i, Content: "ctx", ChangeType: git.ChangeContext})
 	}
+
 	for i := 11; i <= 110; i++ {
 		lines = append(lines, git.DiffLine{NewNum: i, Content: "add", ChangeType: git.ChangeAdd})
 	}
+
 	lines = append(lines, git.DiffLine{NewNum: 111, Content: "ctx", ChangeType: git.ChangeContext})
 
 	m := testModel([]string{"a.go"}, map[string][]git.DiffLine{"a.go": lines})
@@ -1411,6 +1436,7 @@ func TestModel_CenterHunkInViewport_PrevHunkCenters(t *testing.T) {
 	for i := 1; i <= 25; i++ {
 		lines = append(lines, git.DiffLine{NewNum: i, Content: "ctx", ChangeType: git.ChangeContext})
 	}
+
 	lines = append(lines,
 		git.DiffLine{NewNum: 26, Content: "add1", ChangeType: git.ChangeAdd}, // idx 25
 		git.DiffLine{NewNum: 27, Content: "add2", ChangeType: git.ChangeAdd}, // idx 26
@@ -1443,6 +1469,7 @@ func TestModel_CenterHunkInViewport_SingleLineHunk(t *testing.T) {
 	for i := 1; i <= 25; i++ {
 		lines = append(lines, git.DiffLine{NewNum: i, Content: "ctx", ChangeType: git.ChangeContext})
 	}
+
 	lines = append(lines, git.DiffLine{NewNum: 26, Content: "add", ChangeType: git.ChangeAdd}) // idx 25
 	for i := 27; i <= 60; i++ {
 		lines = append(lines, git.DiffLine{NewNum: i, Content: "ctx", ChangeType: git.ChangeContext})
@@ -1467,11 +1494,12 @@ func TestModel_CenterHunkInViewport_SingleLineHunk(t *testing.T) {
 
 func TestModel_CenterHunkInViewport_WrapMode(t *testing.T) {
 	// when wrap mode is on, long changed lines occupy multiple visual rows.
-	// the hunk visual height (and thus the centering offset) must account for them
+	// The hunk visual height (and thus the centering offset) must account for them
 	var lines []git.DiffLine
 	for i := 1; i <= 20; i++ {
 		lines = append(lines, git.DiffLine{NewNum: i, Content: "ctx", ChangeType: git.ChangeContext})
 	}
+
 	// two changed lines: one short, one long enough to wrap
 	lines = append(lines,
 		git.DiffLine{NewNum: 21, Content: "short add", ChangeType: git.ChangeAdd},              // idx 20
@@ -1517,6 +1545,7 @@ func TestModel_CenterHunkInViewport_WithAnnotation(t *testing.T) {
 	for i := 1; i <= 25; i++ {
 		lines = append(lines, git.DiffLine{NewNum: i, Content: "ctx", ChangeType: git.ChangeContext})
 	}
+
 	lines = append(lines,
 		git.DiffLine{NewNum: 26, Content: "add1", ChangeType: git.ChangeAdd}, // idx 25
 		git.DiffLine{NewNum: 27, Content: "add2", ChangeType: git.ChangeAdd}, // idx 26
@@ -1559,6 +1588,7 @@ func TestModel_CenterHunkInViewport_NoOpOnContextLine(t *testing.T) {
 	for i := 1; i <= 30; i++ {
 		lines = append(lines, git.DiffLine{NewNum: i, Content: "ctx", ChangeType: git.ChangeContext})
 	}
+
 	lines = append(lines, git.DiffLine{NewNum: 31, Content: "add", ChangeType: git.ChangeAdd})
 	for i := 32; i <= 60; i++ {
 		lines = append(lines, git.DiffLine{NewNum: i, Content: "ctx", ChangeType: git.ChangeContext})
@@ -1583,11 +1613,12 @@ func TestModel_CenterHunkInViewport_NoOpOnContextLine(t *testing.T) {
 
 func TestModel_CenterHunkInViewport_CollapsedMode(t *testing.T) {
 	// in collapsed mode, removed lines in a mixed add/remove hunk are hidden.
-	// the visual height should only count visible (add) lines
+	// The visual height should only count visible (add) lines
 	var lines []git.DiffLine
 	for i := 1; i <= 20; i++ {
 		lines = append(lines, git.DiffLine{OldNum: i, NewNum: i, Content: "ctx", ChangeType: git.ChangeContext})
 	}
+
 	// mixed hunk: 3 removes then 3 adds (indices 20-25)
 	lines = append(lines,
 		git.DiffLine{OldNum: 21, Content: "old1", ChangeType: git.ChangeRemove}, // idx 20, hidden in collapsed
@@ -2073,7 +2104,7 @@ func TestModel_SyncViewportToCursor_AnnotationRowsVisible(t *testing.T) {
 func TestModel_SyncViewportToCursor_LineTallerThanViewport(t *testing.T) {
 	// when the cursor's logical line is taller than the viewport, the floor
 	// min(cursorBottom-Height+1, cursorTop) anchors scroll at cursorTop so the
-	// cursor itself stays visible. trailing rows overflow by necessity.
+	// cursor itself stays visible. Trailing rows overflow by necessity.
 	m := testModel(nil, nil)
 	m.file.name = "a.go"
 	m.modes.wrap = true
@@ -2190,7 +2221,7 @@ func TestModel_CursorViewportYWithWrapDeletePlaceholder(t *testing.T) {
 	}
 
 	// the "3 lines deleted" placeholder is short (~17 chars), fits in 1 row at wrapWidth=32.
-	// the original removed lines are 80 chars each and would wrap to ~3 rows.
+	// The original removed lines are 80 chars each and would wrap to ~3 rows.
 	// cursorViewportY must use placeholder text (1 row), not original content (~3 rows).
 
 	m.nav.diffCursor = 4 // cursor on "after context" line
@@ -2459,12 +2490,14 @@ func loadFileIntoModel(t *testing.T, files []string, diffs map[string][]git.Diff
 	for i, f := range files {
 		entries[i] = git.FileEntry{Path: f}
 	}
+
 	result, _ := m.Update(filesLoadedMsg{entries: entries})
 	m = result.(Model)
 	loadMsg := m.loadFileDiff(files[0])()
 	result, _ = m.Update(loadMsg)
 	m = result.(Model)
 	m.layout.viewport.Height = 20
+
 	return m
 }
 func TestModel_HunkNav_FromTreePane_SwitchesFocusToDiff(t *testing.T) {
@@ -3056,6 +3089,7 @@ func TestModel_ScrollDiffPageActionsHonorPageOverlap(t *testing.T) {
 	for i := range lines {
 		lines[i] = git.DiffLine{NewNum: i + 1, Content: "line", ChangeType: git.ChangeContext}
 	}
+
 	const overlap = 5
 
 	t.Run("full page subtracts overlap", func(t *testing.T) {
@@ -3099,6 +3133,7 @@ func scrollDiffPageModel(t *testing.T, lines []git.DiffLine, focus pane, mapping
 	model.keymap = keys.Review
 	require.Zero(t, model.layout.viewport.YOffset)
 	require.Equal(t, "a.go", model.tree.SelectedFile())
+
 	return model
 }
 
@@ -3129,6 +3164,7 @@ func BenchmarkModel_PageNavigation(b *testing.B) {
 		} else {
 			model.moveDiffCursorPageUp()
 		}
+
 		down = !down
 	}
 }
@@ -3145,10 +3181,12 @@ func TestModel_DownPageMotionTerminatesOnAnnotatedLastLine(t *testing.T) {
 		for i := range 20 {
 			lines = append(lines, git.DiffLine{NewNum: i + 1, Content: "ctx", ChangeType: git.ChangeContext})
 		}
+
 		if trailingDivider {
 			// compact mode leaves a non-navigable divider after the last real line
 			lines = append(lines, git.DiffLine{Content: "⋯ 12 lines ⋯", ChangeType: git.ChangeDivider})
 		}
+
 		m := testModel([]string{"a.go"}, map[string][]git.DiffLine{"a.go": lines})
 		result, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 		model := result.(Model)
@@ -3161,6 +3199,7 @@ func TestModel_DownPageMotionTerminatesOnAnnotatedLastLine(t *testing.T) {
 			Type: string(git.ChangeContext), Comment: "note on the last line"})
 		model.invalidateRenderCaches()
 		model.nav.diffCursor, model.nav.onAnnotationRow = cursor, onAnnot
+
 		return model
 	}
 
@@ -3191,6 +3230,7 @@ func TestModel_DownPageMotionTerminatesOnAnnotatedLastLine(t *testing.T) {
 			case <-time.After(2 * time.Second):
 				t.Fatal("page motion never returned - the walk is not terminating")
 			}
+
 			assert.Equal(t, 19, model.nav.diffCursor, "walk must settle on the last navigable line")
 			assert.True(t, model.nav.onAnnotationRow, "cursor must park on the annotation sub-row, not fall back to the diff row")
 		})
@@ -3214,7 +3254,9 @@ func clampTestModel(t *testing.T, lines []git.DiffLine, width int) Model {
 	for i, dl := range lines {
 		m.file.highlighted[i] = dl.Content
 	}
+
 	m.file.lineWidths = m.computeLineWidths()
+
 	return m
 }
 
@@ -3264,6 +3306,7 @@ func TestModel_HorizontalScrollLeftClampsAtZero(t *testing.T) {
 	for range 50 {
 		m.handleHorizontalScroll(-1)
 	}
+
 	assert.Equal(t, 0, m.layout.scrollX)
 }
 
@@ -3322,6 +3365,7 @@ func TestModel_HorizontalScrollReclampsWhenGutterShrinks(t *testing.T) {
 	for range 200 {
 		m.handleHorizontalScroll(1)
 	}
+
 	withNumbers := m.layout.scrollX
 
 	m.toggleLineNumbers()
@@ -3339,6 +3383,7 @@ func TestModel_HorizontalScrollReclampsOnCollapsedToggle(t *testing.T) {
 	for range 200 {
 		m.handleHorizontalScroll(1)
 	}
+
 	scrolled := m.layout.scrollX
 	require.Positive(t, scrolled)
 
@@ -3361,6 +3406,7 @@ func TestModel_HorizontalScrollReclampsOnHunkRecollapse(t *testing.T) {
 	for range 200 {
 		m.handleHorizontalScroll(1)
 	}
+
 	require.Positive(t, m.layout.scrollX)
 
 	m.toggleHunkExpansion()

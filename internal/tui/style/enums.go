@@ -4,10 +4,10 @@ package style
 //go:generate go run github.com/go-pkgz/enum@v0.7.0 -type styleKey
 
 // colorKey is the generator input for ColorKey (see generated color_key_enum.go).
-// names intentionally diverge from Colors struct field names - enum describes what the
+// Names intentionally diverge from Colors struct field names - enum describes what the
 // color is for (DiffPaneBg, AddLineBg), while Colors fields describe what they contain
-// (DiffBg, AddBg). the Color(k) switch handles the mapping internally.
-// never reference colorKey or its constants outside this file. use the generated
+// (DiffBg, AddBg). The Color(k) switch handles the mapping internally.
+// Never reference colorKey or its constants outside this file. Use the generated
 // exported ColorKey type and its constants instead.
 type colorKey int
 
@@ -34,7 +34,7 @@ const (
 )
 
 // styleKey is the generator input for StyleKey (see generated style_key_enum.go).
-// never reference styleKey or its constants outside this file. use the generated
+// Never reference styleKey or its constants outside this file. Use the generated
 // exported StyleKey type and its constants instead.
 type styleKey int
 

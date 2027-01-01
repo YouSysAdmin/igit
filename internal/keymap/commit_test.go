@@ -24,6 +24,7 @@ func TestDefaultCommit_bindings(t *testing.T) {
 	for _, tt := range tests {
 		assert.Equal(t, tt.action, km.Resolve(tt.key), "key %q", tt.key)
 	}
+
 	// review-only actions are not bound in commit mode
 	assert.Empty(t, km.KeysFor(ActionMarkReviewed))
 	assert.Empty(t, km.KeysFor(ActionAnnotateFile))
@@ -35,6 +36,7 @@ func TestDefaultCommit_everyBoundActionHasHelpEntry(t *testing.T) {
 	for _, e := range km.descriptions {
 		described[e.Action] = true
 	}
+
 	for key, a := range km.bindings {
 		assert.True(t, described[a], "commit binding %q -> %q lacks a help entry", key, a)
 	}

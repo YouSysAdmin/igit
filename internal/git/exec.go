@@ -44,7 +44,7 @@ const (
 // with literal pathspec handling forced on and the settings that conflict with it
 // removed. Paths reach git straight from the file listing or from the user, so a
 // file actually named ":(top)x" or "*.go" must select itself rather than be parsed
-// as a pathspec expression. nothing here relies on pathspec magic. Dropping the
+// as a pathspec expression. Nothing here relies on pathspec magic. Dropping the
 // conflicting entries is harmless, since neither affects a literal path.
 func GitEnv() []string {
 	env := os.Environ()
@@ -53,8 +53,10 @@ func GitEnv() []string {
 		if slices.ContainsFunc(conflictingPathspecEnv, func(p string) bool { return strings.HasPrefix(kv, p) }) {
 			continue
 		}
+
 		out = append(out, kv)
 	}
+
 	return append(out, literalPathspecs)
 }
 
@@ -78,6 +80,7 @@ type RunOpts struct {
 	ExtraEnv    []string  // appended to the standard environment
 	Background  bool      // sets GIT_OPTIONAL_LOCKS=0 for polling reads that must not block on index.lock
 	OkExitCodes []int     // exit codes that are not failures (e.g. 1 for `diff --quiet`)
+
 	// GlobPathspecs keeps git's default pathspec magic instead of forcing
 	// GIT_LITERAL_PATHSPECS=1. `git stash push` runs sub-commands with its own
 	// pathspecs internally and silently drops untracked files under the
@@ -106,6 +109,7 @@ func (r *Runner) Run(ctx context.Context, o RunOpts, args ...string) (string, er
 				break
 			}
 		}
+
 		time.Sleep(lockRetryDelay)
 		out, err = r.run(ctx, o, args)
 	}
@@ -128,6 +132,7 @@ func (r *Runner) run(ctx context.Context, o RunOpts, args []string) (string, err
 	if o.GlobPathspecs {
 		cmd.Env = withoutLiteralPathspecs(cmd.Env)
 	}
+
 	cmd.Stdin = o.Stdin
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -135,13 +140,16 @@ func (r *Runner) run(ctx context.Context, o RunOpts, args []string) (string, err
 	if err == nil {
 		return stdout.String(), nil
 	}
+
 	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
 		code := exitErr.ExitCode()
 		if slices.Contains(o.OkExitCodes, code) {
 			return stdout.String(), nil
 		}
+
 		return "", &Error{Args: args, Stdout: stdout.String(), Stderr: stderr.String(), ExitCode: code, Err: err}
 	}
+
 	return "", &Error{Args: args, Stderr: stderr.String(), ExitCode: -1, Err: err}
 }
 
@@ -185,9 +193,11 @@ func (r *Runner) env(background bool, extra []string, noPrompt bool) []string {
 	if noPrompt {
 		env = append(englishMessages(env), "GIT_TERMINAL_PROMPT=0")
 	}
+
 	if background {
 		env = append(env, "GIT_OPTIONAL_LOCKS=0")
 	}
+
 	return append(env, extra...)
 }
 
@@ -207,6 +217,7 @@ func englishMessages(env []string) []string {
 			out = append(out, kv)
 		}
 	}
+
 	if ctype != "" {
 		out = append(out, "LC_CTYPE="+ctype)
 	}
@@ -230,9 +241,11 @@ func (e *Error) Error() string {
 	if msg == "" && e.Err != nil {
 		msg = e.Err.Error()
 	}
+
 	if msg == "" {
 		msg = fmt.Sprintf("exit status %d", e.ExitCode)
 	}
+
 	return e.commandLine() + ": " + msg
 }
 
@@ -245,6 +258,7 @@ func (e *Error) reason() string {
 			return strings.TrimSpace(line)
 		}
 	}
+
 	if msg := textutil.FirstLine(e.Stderr); msg != "" {
 		return msg
 	}
@@ -277,5 +291,6 @@ func (e *Error) Detail() string {
 	} else if e.Err != nil {
 		b.WriteString(e.Err.Error())
 	}
+
 	return b.String()
 }

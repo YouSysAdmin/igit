@@ -105,7 +105,7 @@ type AnnotListSpec struct {
 }
 
 // AnnotationItem is one entry in the annotation list popup.
-// embeds AnnotationTarget for the jump destination. Comment is the display text.
+// Embeds AnnotationTarget for the jump destination. Comment is the display text.
 type AnnotationItem struct {
 	AnnotationTarget
 	Comment string
@@ -158,6 +158,7 @@ type InfoSpec struct {
 	// compact mode summary ("vs HEAD~3", "stdin patch.diff", "working tree").
 	// Empty falls back to the literal " info " title.
 	HeaderText string
+
 	// FooterText is rendered as a centered bottom-border label, used to
 	// surface aggregate stats (files, +/-, status, vcs) without spending
 	// body rows on them. Empty leaves the bottom border bare. Both
@@ -197,8 +198,9 @@ type Manager struct {
 	menu     menuOverlay
 	errPop   errorOverlay
 	prompt   promptOverlay
+
 	// bounds is the popup rectangle on screen as of the last Compose call.
-	// used by HandleMouse to hit-test clicks and translate to popup-local coords.
+	// Used by HandleMouse to hit-test clicks and translate to popup-local coords.
 	bounds popupBounds
 }
 
@@ -286,6 +288,7 @@ func (m *Manager) PromptValue() string {
 	if m.kind != KindPrompt {
 		return ""
 	}
+
 	return m.prompt.value()
 }
 
@@ -305,6 +308,7 @@ func (m *Manager) UpdateInfo(spec InfoSpec) {
 	if m.kind != KindInfo {
 		return
 	}
+
 	m.info.spec = spec
 }
 
@@ -339,6 +343,7 @@ func (m *Manager) HandleKey(msg tea.KeyMsg, action keymap.Action) Outcome {
 	}
 
 	m.closeOnOutcome(out)
+
 	return out
 }
 
@@ -361,13 +366,16 @@ func (m *Manager) HandleMouse(msg tea.MouseMsg) Outcome {
 	if m.kind == KindNone {
 		return Outcome{}
 	}
+
 	if msg.Button == tea.MouseButtonLeft && msg.Action == tea.MouseActionPress {
 		if !m.bounds.contains(msg.X, msg.Y) {
 			return Outcome{Kind: OutcomeNone}
 		}
+
 		msg.X -= m.bounds.x
 		msg.Y -= m.bounds.y
 	}
+
 	var out Outcome
 	switch m.kind {
 	case KindHelp:
@@ -393,11 +401,12 @@ func (m *Manager) HandleMouse(msg tea.MouseMsg) Outcome {
 	}
 
 	m.closeOnOutcome(out)
+
 	return out
 }
 
 // Compose renders the active overlay on top of base using centered compositing.
-// returns base unchanged when no overlay is active.
+// Returns base unchanged when no overlay is active.
 func (m *Manager) Compose(base string, ctx RenderCtx) string {
 	var fg string
 	switch m.kind {
@@ -422,11 +431,12 @@ func (m *Manager) Compose(base string, ctx RenderCtx) string {
 	case KindPrompt:
 		fg = m.prompt.render(ctx, m)
 	}
+
 	return m.overlayCenter(base, fg, ctx.Width)
 }
 
 // overlayCenter composites fg on top of bg, centered horizontally and vertically.
-// uses ANSI-aware string cutting to preserve styling in both layers. records the
+// Uses ANSI-aware string cutting to preserve styling in both layers. Records the
 // composed popup rectangle on the Manager so HandleMouse can hit-test clicks.
 func (m *Manager) overlayCenter(bg, fg string, width int) string {
 	bgLines := strings.Split(bg, "\n")
@@ -446,6 +456,7 @@ func (m *Manager) overlayCenter(bg, fg string, width int) string {
 		if bgIdx < 0 || bgIdx >= bgHeight {
 			continue
 		}
+
 		bgLine := bgLines[bgIdx]
 		bgW := lipgloss.Width(bgLine)
 		if bgW < width {
@@ -499,6 +510,7 @@ func (m *Manager) injectBorderEdgeText(box, text string, edge borderEdgeText, is
 	if len(boxLines) == 0 {
 		return box
 	}
+
 	idx := 0
 	if !isTop {
 		idx = len(boxLines) - 1
@@ -532,12 +544,14 @@ func (m *Manager) injectBorderEdgeText(box, text string, edge borderEdgeText, is
 		bgSeq = edge.paneBg
 		bgReset = string(style.ResetBg)
 	}
+
 	fgSeq := ""
 	fgReset := ""
 	if edge.accentFg != "" {
 		fgSeq = edge.accentFg
 		fgReset = resetFg
 	}
+
 	newLine := bgSeq + fgSeq +
 		leftCorner +
 		strings.Repeat(mid, leftLen) +
@@ -547,6 +561,7 @@ func (m *Manager) injectBorderEdgeText(box, text string, edge borderEdgeText, is
 		fgReset + bgReset
 
 	boxLines[idx] = newLine
+
 	return strings.Join(boxLines, "\n")
 }
 

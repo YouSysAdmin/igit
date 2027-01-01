@@ -6,7 +6,7 @@
 // carrying the command's stderr.
 //
 // Portions follow the command lines used by lazygit (MIT, Jesse Duffield).
-// see NOTICE.
+// See NOTICE.
 package gitops
 
 import (

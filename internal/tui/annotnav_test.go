@@ -16,17 +16,19 @@ import (
 // pickAdjacentAnnotation is a test-only wrapper that resolves the starting
 // flat-list index via startingFlatIndex (the production walker entry point)
 // and returns the annotation at that index. Production code walks indexes
-// directly inside handleAnnotNav for O(N) navigation. this wrapper keeps
+// directly inside handleAnnotNav for O(N) navigation. This wrapper keeps
 // the table-driven picking-algorithm tests intact as algorithm documentation.
 func pickAdjacentAnnotation(flat []annot.Annotation, cur cursorAnnotKey, forward bool) (annot.Annotation, bool) {
 	items := make([]annotListItem, len(flat))
 	for i, a := range flat {
 		items[i] = annotListItem{Annotation: a}
 	}
+
 	idx := startingFlatIndex(items, cur, forward)
 	if idx < 0 || idx >= len(items) {
 		return annot.Annotation{}, false
 	}
+
 	return items[idx].Annotation, true
 }
 
@@ -104,7 +106,7 @@ func TestPickAdjacentAnnotation(t *testing.T) {
 		// caller constructs cursorAnnotKey with onAnnot=true but the exact
 		// (file, line, type) triple is not in flat (e.g. matched a different-
 		// type annotation at the same line). Must NOT cause incorrect
-		// stepping. must use insertion-point fallback.
+		// stepping. Must use insertion-point fallback.
 		{"forward with onAnnot=true but no exact match falls through to insertion-point",
 			flat,
 			cursorAnnotKey{file: "a.go", line: 5, typ: "-", onAnnot: true}, true,
@@ -207,7 +209,7 @@ func TestModel_CurrentAnnotKey(t *testing.T) {
 	})
 
 	t.Run("leading ChangeDivider collapses to line -1 so file-level annot stays reachable", func(t *testing.T) {
-		// dividers carry OldNum=NewNum=0. without the guard they would
+		// dividers carry OldNum=NewNum=0. Without the guard they would
 		// alias the file-level annotation key and cause forward navigation
 		// from the divider to skip the same-file file-level annotation.
 		divLines := []git.DiffLine{
@@ -711,7 +713,7 @@ func TestModel_HandleAnnotNav_AllNonJumpableTerminates(t *testing.T) {
 
 // jumping to a line-level annotation must land the cursor ON the annotation
 // comment sub-row (nav.onAnnotationRow), not on the diff line above it.
-// The diff line and the comment sub-row render as separate visual rows. without
+// The diff line and the comment sub-row render as separate visual rows. Without
 // onAnnotationRow the highlight sits one row above the comment, which is
 // what users perceive as "cursor lands one line above the annotation."
 // Both }/{ and the @ popup go through positionOnAnnotation, so this single

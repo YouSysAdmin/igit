@@ -9,23 +9,28 @@ import (
 )
 
 // changedRangesHelper is a test-only helper that computes changed ranges without the
-// similarity gate. this exercises tokenize + LCS + buildChangedRanges directly.
+// similarity gate. This exercises tokenize + LCS + buildChangedRanges directly.
 func changedRangesHelper(d *Differ, minusLine, plusLine string) ([]Range, []Range) {
 	if minusLine == "" || plusLine == "" {
 		return nil, nil
 	}
+
 	if len(minusLine) > maxLineLenForDiff || len(plusLine) > maxLineLenForDiff {
 		return nil, nil
 	}
+
 	minusToks := d.tokenizeLineWithOffsets(minusLine)
 	plusToks := d.tokenizeLineWithOffsets(plusLine)
 	if len(minusToks) == 0 || len(plusToks) == 0 {
 		return nil, nil
 	}
+
 	if len(minusToks)*len(plusToks) > maxDiffCells {
 		return nil, nil
 	}
+
 	keepMinus, keepPlus := d.lcsKeptTokens(minusToks, plusToks)
+
 	return d.buildChangedRanges(minusToks, keepMinus), d.buildChangedRanges(plusToks, keepPlus)
 }
 
@@ -76,8 +81,10 @@ func TestTokenizeLineWithOffsets(t *testing.T) {
 			got := d.tokenizeLineWithOffsets(tc.line)
 			if tc.expect == nil {
 				assert.Empty(t, got)
+
 				return
 			}
+
 			require.Len(t, got, len(tc.expect))
 			for i, exp := range tc.expect {
 				assert.Equal(t, exp.text, got[i].text, "token %d text", i)
@@ -97,6 +104,7 @@ func TestLCSKeptTokens(t *testing.T) {
 			result = append(result, intralineToken{text: txt, start: off, end: off + len(txt)})
 			off += len(txt)
 		}
+
 		return result
 	}
 
@@ -209,8 +217,10 @@ func TestBuildChangedRanges(t *testing.T) {
 			got := d.buildChangedRanges(tc.tokens, tc.keep)
 			if tc.expect == nil {
 				assert.Empty(t, got)
+
 				return
 			}
+
 			assert.Equal(t, tc.expect, got)
 		})
 	}
@@ -282,6 +292,7 @@ func TestChangedRanges(t *testing.T) {
 			} else {
 				assert.Equal(t, tc.wantMinus, gotMinus, "minus ranges")
 			}
+
 			if tc.wantPlus == nil {
 				assert.Empty(t, gotPlus, "plus ranges")
 			} else {
@@ -343,11 +354,12 @@ func prose(nbytes int) string {
 		sb.WriteString(words[i%len(words)])
 		sb.WriteByte(' ')
 	}
+
 	return sb.String()[:nbytes]
 }
 
 // a prose pair far past the old 500-byte cap must still be word-diffed.
-// the guard is the LCS table size, not the byte length of either line.
+// The guard is the LCS table size, not the byte length of either line.
 func TestComputeIntraRanges_LongProsePairIsDiffed(t *testing.T) {
 	d := New()
 	minus := prose(3602)
@@ -492,6 +504,7 @@ func TestComputeIntraRanges(t *testing.T) {
 			} else {
 				assert.Equal(t, tc.wantMinus, gotMinus, "minus ranges")
 			}
+
 			if tc.wantPlus == nil {
 				assert.Nil(t, gotPlus, "plus ranges")
 			} else {
@@ -609,8 +622,10 @@ func TestPairLines(t *testing.T) {
 			got := d.PairLines(tc.lines)
 			if tc.want == nil {
 				assert.Empty(t, got)
+
 				return
 			}
+
 			assert.Equal(t, tc.want, got)
 		})
 	}

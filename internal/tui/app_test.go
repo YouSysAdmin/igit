@@ -22,6 +22,7 @@ import (
 // testModelConfig returns a ModelConfig with the same defaults testNewModel fills in.
 func testModelConfig(store *annot.Store) ModelConfig {
 	res := style.PlainResolver()
+
 	return ModelConfig{
 		DiffSource:    plainRenderer(),
 		Store:         store,
@@ -52,6 +53,7 @@ func testApp(t *testing.T, commit *CommitConfig, start Mode) App {
 	t.Helper()
 	app, err := NewApp(AppConfig{Review: testModelConfig(annot.NewStore()), Commit: commit, StartMode: start})
 	require.NoError(t, err)
+
 	return app
 }
 
@@ -60,6 +62,7 @@ func updateApp(t *testing.T, app App, msg tea.Msg) (App, tea.Cmd) {
 	next, cmd := app.Update(msg)
 	got, ok := next.(App)
 	require.True(t, ok)
+
 	return got, cmd
 }
 
@@ -266,6 +269,7 @@ type plannerStub struct {
 
 func (p *plannerStub) ApplyPlan(_ context.Context, _ *stageplan.Plan) (stageplan.Result, error) {
 	p.calls++
+
 	return p.result, p.err
 }
 
@@ -278,6 +282,7 @@ func planApp(t *testing.T, planner PlanApplier) App {
 	app, err := NewApp(AppConfig{Review: cfg, Commit: commit, PlanApplier: planner})
 	require.NoError(t, err)
 	app, _ = updateApp(t, app, tea.WindowSizeMsg{Width: 120, Height: 40})
+
 	return app
 }
 
@@ -423,6 +428,7 @@ func (pickThemeCatalog) Resolve(name string) (ThemeSpec, bool) {
 	if name != "picked" {
 		return ThemeSpec{}, false
 	}
+
 	return ThemeSpec{Colors: style.Colors{Accent: "#ff0000"}}, true
 }
 func (p *pickThemeCatalog) Persist(name string) error { p.persisted = name; return nil }

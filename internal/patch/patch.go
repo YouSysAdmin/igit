@@ -29,9 +29,11 @@ func (p *Patch) Lines() []*Line {
 	for _, line := range p.header {
 		lines = append(lines, &Line{Content: line, Kind: KindHeader})
 	}
+
 	for _, hunk := range p.hunks {
 		lines = append(lines, hunk.allLines()...)
 	}
+
 	return lines
 }
 
@@ -42,6 +44,7 @@ func (p *Patch) HunkStartIdx(hunkIndex int) int {
 	for i := range hunkIndex {
 		result += p.hunks[i].lineCount()
 	}
+
 	return result
 }
 
@@ -52,6 +55,7 @@ func (p *Patch) ContainsChanges() bool {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -61,6 +65,7 @@ func (p *Patch) LineCount() int {
 	for _, hunk := range p.hunks {
 		count += hunk.lineCount()
 	}
+
 	return count
 }
 
@@ -79,5 +84,6 @@ func clamp(v, lo, hi int) int {
 	if hi < lo {
 		return lo
 	}
+
 	return min(max(v, lo), hi)
 }

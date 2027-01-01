@@ -489,6 +489,7 @@ func TestModel_CollapsedWrapCursorOnFirstLine(t *testing.T) {
 			cursorCount++
 		}
 	}
+
 	assert.Equal(t, 1, cursorCount, "cursor should appear only on first visual line of wrapped content")
 }
 

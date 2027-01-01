@@ -21,6 +21,7 @@ func gitOut(t *testing.T, dir string, args ...string) string {
 	cmd.Dir = dir
 	out, err := cmd.Output()
 	require.NoError(t, err, "git %v", args)
+
 	return string(out)
 }
 
@@ -32,6 +33,7 @@ func statusMap(t *testing.T, g *Git) map[string]StatusEntry {
 	for _, f := range st.Files {
 		m[f.Path] = f
 	}
+
 	return m
 }
 
@@ -134,7 +136,9 @@ func changeIndices(t *testing.T, raw string, wanted ...string) []int {
 			idxs = append(idxs, v.PatchIdx)
 		}
 	}
+
 	require.NotEmpty(t, idxs)
+
 	return idxs
 }
 
@@ -189,6 +193,7 @@ func TestApplyLines_roundTrip_e2e(t *testing.T) {
 			break
 		}
 	}
+
 	require.Positive(t, contextIdx)
 	err = g.ApplyLines(ctx, LineRequest{Raw: raw, Path: "a.txt", Indices: []int{contextIdx}, Op: StageLines})
 	require.ErrorIs(t, err, ErrNoChangesSelected)
@@ -203,6 +208,7 @@ func indexLine(diff string) string {
 			return rest
 		}
 	}
+
 	return ""
 }
 

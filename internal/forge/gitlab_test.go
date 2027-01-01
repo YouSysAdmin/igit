@@ -132,6 +132,7 @@ func draftNotes(t *testing.T, f *fakeRunner) []draftNote {
 			notes = append(notes, n)
 		}
 	}
+
 	return notes
 }
 
@@ -181,6 +182,7 @@ func TestGitLab_Submit_verdicts(t *testing.T) {
 			approve = &f.calls[i]
 		}
 	}
+
 	require.NotNil(t, approve, "approve is posted after publishing")
 	assert.JSONEq(t, `{"sha":"headsha"}`, approve.stdin, "approval pins the reviewed head")
 
@@ -193,6 +195,7 @@ func TestGitLab_Submit_verdicts(t *testing.T) {
 			graphql = &f.calls[i]
 		}
 	}
+
 	require.NotNil(t, graphql)
 	query := strings.Join(graphql.args, " ")
 	assert.Contains(t, query, `mergeRequestRequestChanges(input: {projectPath: "grp/sub/proj", iid: "7"})`)
@@ -231,6 +234,7 @@ func TestGitLab_Submit_errors(t *testing.T) {
 			mutations = append(mutations, strings.Join(c.args, " "))
 		}
 	}
+
 	require.Len(t, mutations, 3, "request, add reviewer, request again")
 	assert.Contains(t, mutations[1], `mergeRequestSetReviewers(input: {projectPath: "grp/sub/proj", iid: "7", reviewerUsernames: ["me"], operationMode: APPEND})`)
 	assert.Contains(t, mutations[2], "mergeRequestRequestChanges")

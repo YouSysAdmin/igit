@@ -21,14 +21,17 @@ func openWith(ctx context.Context, dir string, override Kind, run Runner) (Clien
 		if err != nil {
 			return nil, fmt.Errorf("origin remote: %w", err)
 		}
+
 		kind = Detect(strings.TrimSpace(out))
 	}
+
 	switch kind {
 	case KindGitHub:
 		return NewWithRunner(dir, run), nil
 	case KindGitLab:
 		return NewGitLabWithRunner(dir, run), nil
 	}
+
 	return nil, fmt.Errorf("unknown forge %q", kind)
 }
 
@@ -39,6 +42,7 @@ func Detect(remoteURL string) Kind {
 	if strings.Contains(remoteHost(remoteURL), "github") {
 		return KindGitHub
 	}
+
 	return KindGitLab
 }
 
@@ -50,9 +54,11 @@ func remoteHost(remote string) string {
 			return strings.ToLower(u.Hostname())
 		}
 	}
+
 	hostPart, _, _ := strings.Cut(remote, ":")
 	if _, host, ok := strings.Cut(hostPart, "@"); ok {
 		hostPart = host
 	}
+
 	return strings.ToLower(hostPart)
 }

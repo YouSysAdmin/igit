@@ -56,7 +56,7 @@ func TestList_SetRowsKeepsCursorByKey(t *testing.T) {
 	l := NewList()
 	l.SetRows(sampleRows())
 	require.True(t, l.SelectByKey("s:b.go"))
-	// b.go moves to the unstaged section. cursor follows it
+	// b.go moves to the unstaged section. Cursor follows it
 	l.SetRows([]ListRow{
 		{Text: "Staged (1)", Section: true},
 		{Key: "s:a.go", Text: "a.go"},
@@ -195,6 +195,7 @@ func TestList_SetRowsInSectionPrefersANeighbor(t *testing.T) {
 		for _, k := range staged {
 			out = append(out, ListRow{Key: "s:" + string(k)})
 		}
+
 		out = append(out, ListRow{Text: "Unstaged", Section: true})
 		for _, k := range unstaged {
 			out = append(out, ListRow{Key: "u:" + string(k)})

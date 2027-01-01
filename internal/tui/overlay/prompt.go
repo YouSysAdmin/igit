@@ -65,6 +65,7 @@ func (p *promptOverlay) handleKey(msg tea.KeyMsg, _ keymap.Action) Outcome {
 		if strings.TrimSpace(p.input.Value()) == "" && !p.spec.AllowEmpty {
 			return Outcome{Kind: OutcomeNone}
 		}
+
 		return Outcome{Kind: OutcomePromptSubmitted, PromptID: p.spec.ID, PromptValue: p.input.Value()}
 	case tea.KeyEsc:
 		return Outcome{Kind: OutcomeClosed}
@@ -72,43 +73,52 @@ func (p *promptOverlay) handleKey(msg tea.KeyMsg, _ keymap.Action) Outcome {
 		if p.spec.Editor == "" {
 			return Outcome{Kind: OutcomeNone}
 		}
+
 		return Outcome{Kind: OutcomePromptEditor, PromptID: p.spec.ID, PromptValue: p.input.Value()}
 	case tea.KeyUp, tea.KeyCtrlP:
 		p.recall(1)
+
 		return Outcome{Kind: OutcomeNone}
 	case tea.KeyDown, tea.KeyCtrlN:
 		p.recall(-1)
+
 		return Outcome{Kind: OutcomeNone}
 	}
+
 	p.input, _ = p.input.Update(msg)
+
 	return Outcome{Kind: OutcomeNone}
 }
 
 // recall steps through History (newest first): up goes further back, down
 // returns toward the fresh line. The first line of a multi-line entry is what
-// the single-line input shows. leaving history restores the typed draft.
+// the single-line input shows. Leaving history restores the typed draft.
 func (p *promptOverlay) recall(step int) {
 	n := len(p.spec.History)
 	if n == 0 {
 		return
 	}
+
 	if p.histBack == 0 {
 		p.draft = p.input.Value()
 	}
+
 	next := min(max(p.histBack+step, 0), n)
 	if next == p.histBack {
 		return
 	}
+
 	p.histBack = next
 	if next == 0 {
 		p.input.SetValue(p.draft)
 	} else {
 		p.input.SetValue(textutil.FirstLine(p.spec.History[next-1]))
 	}
+
 	p.input.CursorEnd()
 }
 
-// handleMouse swallows events. the prompt is keyboard only.
+// handleMouse swallows events. The prompt is keyboard only.
 func (p *promptOverlay) handleMouse(_ tea.MouseMsg) Outcome { return Outcome{Kind: OutcomeNone} }
 
 func (p *promptOverlay) render(ctx RenderCtx, mgr *Manager) string {
@@ -120,9 +130,11 @@ func (p *promptOverlay) render(ctx RenderCtx, mgr *Manager) string {
 	if len(p.spec.History) > 0 {
 		hints = append(hints, "[↑/↓] history")
 	}
+
 	if p.spec.Editor != "" {
 		hints = append(hints, "[ctrl+o] "+p.spec.Editor)
 	}
+
 	parts := []string{p.input.View(), "", muted + strings.Join(hints, "  ") + reset}
 
 	return mgr.frame(ctx, style.StyleKeyInfoBox, p.popupWidth, cmp.Or(p.spec.Title, "input"), parts)

@@ -50,7 +50,7 @@ type diffPane struct {
 	// renderCache memoizes per-line rendered blocks for renderDiff. Held behind a
 	// pointer because renderDiff has a value receiver: every Model copy shares one
 	// instance, which is what lets a block rendered by one copy serve the next.
-	// NewModel initializes this. direct Model{} construction is unsupported.
+	// NewModel initializes this. Direct Model{} construction is unsupported.
 	renderCache *diffRenderCache
 }
 
@@ -69,14 +69,17 @@ type paneHost struct {
 	// shared with the host, which composes popups over the whole window, so
 	// View must not compose them a second time.
 	embedded bool
+
 	// unfocused draws the lone diff pane with the inactive border, while the
 	// host's side pane has the focus. Review mode never sets it, a lone pane is
 	// always the focused one there.
 	unfocused bool
+
 	// annotationsHidden suppresses annotation rows and markers, for diffs whose
 	// line numbers are not worktree line numbers (the staged side, commit and
 	// stash diffs), where review annotations would land on the wrong lines.
 	annotationsHidden bool
+
 	// lineSelected reports whether a diff row belongs to a selection the host
 	// owns (commit-mode line staging). nil = none. The result is folded into
 	// lineRenderFlags so cached rows repaint correctly.
@@ -126,6 +129,7 @@ func (m *Model) setPaneCursor(row int) {
 	if n == 0 {
 		return
 	}
+
 	m.nav.diffCursor = max(min(row, n-1), 0)
 	m.syncViewportToCursor()
 }
@@ -144,6 +148,7 @@ func (m Model) paneSearchMatches() []int { return m.search.matches }
 // stamp the fileLoadedMsg it feeds in and stale loads are dropped as usual.
 func (m *Model) nextPaneLoad() uint64 {
 	m.file.loadSeq++
+
 	return m.file.loadSeq
 }
 
@@ -179,6 +184,7 @@ func (m Model) paneToggleOn(t paneToggle) bool {
 	case toggleCollapsed:
 		return m.modes.collapsed.enabled
 	}
+
 	return false
 }
 

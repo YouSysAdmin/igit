@@ -431,7 +431,7 @@ func TestModel_SearchForwardsNonKeyMessages(t *testing.T) {
 	model = result.(Model)
 	require.True(t, model.search.active)
 
-	// send a non-key message. should not panic and model stays searching
+	// send a non-key message. Should not panic and model stays searching
 	type customMsg struct{}
 	result, _ = model.Update(customMsg{})
 	model = result.(Model)
@@ -712,6 +712,7 @@ func TestModel_SearchHighlightInRenderDiff(t *testing.T) {
 				matchLine = l
 			}
 		}
+
 		require.NotEmpty(t, matchLine)
 		assert.Contains(t, matchLine, "▶", "cursor should be present on matched line")
 		assert.Contains(t, ansi.Strip(matchLine), "func hello", "content should be preserved with cursor on match")
@@ -752,6 +753,7 @@ func TestModel_SearchHighlightWithWrap(t *testing.T) {
 			continuationCount++
 		}
 	}
+
 	assert.Positive(t, continuationCount, "wrapped search match should have continuation lines")
 
 	// verify content is present (text flows through the rendering path correctly)
@@ -931,6 +933,7 @@ func TestModel_StatusBarSearchMatchPosition(t *testing.T) {
 			if tt.wantContains != "" {
 				assert.Contains(t, status, tt.wantContains)
 			}
+
 			if tt.wantAbsent != "" {
 				assert.NotContains(t, status, tt.wantAbsent)
 				assert.Empty(t, m.searchSegment(), "no matches leaves the search segment out")
@@ -1194,7 +1197,7 @@ func TestModel_SubmitSearchWhitespaceOnlyClearsSearch(t *testing.T) {
 
 func TestModel_DeletePlaceholderSearchHighlight(t *testing.T) {
 	// delete-only placeholder should render correctly with and without search match.
-	// verifies the code path doesn't panic and produces correct text content.
+	// Verifies the code path doesn't panic and produces correct text content.
 	// (actual ANSI styling differences depend on terminal detection)
 	lines := []git.DiffLine{
 		{NewNum: 1, Content: "context", ChangeType: git.ChangeContext},
@@ -1260,6 +1263,7 @@ func newSearchHistoryModel(t *testing.T) Model {
 	result, _ = model.Update(fileLoadedMsg{file: "a.go", lines: lines})
 	model = result.(Model)
 	model.layout.focus = paneDiff
+
 	return model
 }
 
@@ -1269,6 +1273,7 @@ func submitQueryThroughInput(model Model, query string) Model {
 	model.search.input = textinput.New()
 	model.search.input.SetValue(query)
 	model.submitSearch()
+
 	return model
 }
 
@@ -1285,7 +1290,7 @@ func TestModel_SearchHistory_AppendsOnSubmit(t *testing.T) {
 
 func TestModel_SearchHistory_ZeroMatchQueryStillAppended(t *testing.T) {
 	// queries that match nothing must still be recallable so the user can edit and retry.
-	// this verifies the append placement is BEFORE the match scan.
+	// This verifies the append placement is BEFORE the match scan.
 	model := newSearchHistoryModel(t)
 
 	model = submitQueryThroughInput(model, "no-such-text")
@@ -1530,7 +1535,7 @@ func TestModel_SearchPrompt_SwallowsJumpFileKey(t *testing.T) {
 }
 
 func TestModel_SearchHistory_RecallThenEscThenStartFresh(t *testing.T) {
-	// recall -> Esc -> '/' again. the input must be empty (draft slot), not the recalled value.
+	// recall -> Esc -> '/' again. The input must be empty (draft slot), not the recalled value.
 	model := newSearchHistoryModel(t)
 
 	model = submitQueryThroughInput(model, "alpha")

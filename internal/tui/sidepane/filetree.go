@@ -43,7 +43,7 @@ type renderCtx struct {
 }
 
 // NewFileTree builds a FileTree from a list of changed file entries.
-// handles entries == nil gracefully, returning a valid empty *FileTree.
+// Handles entries == nil gracefully, returning a valid empty *FileTree.
 func NewFileTree(entries []git.FileEntry) *FileTree {
 	paths := git.FileEntryPaths(entries)
 	ft := &FileTree{
@@ -79,6 +79,7 @@ func (ft *FileTree) SelectedFile() string {
 	if ft.cursor < 0 || ft.cursor >= len(ft.entries) {
 		return ""
 	}
+
 	return ft.entries[ft.cursor].path
 }
 
@@ -92,6 +93,7 @@ func (ft *FileTree) VisibleFiles() []string {
 			files = append(files, entry.path)
 		}
 	}
+
 	return files
 }
 
@@ -135,6 +137,7 @@ func (ft *FileTree) ReviewedFingerprints() map[string]string {
 // IsReviewed reports whether path is currently marked reviewed.
 func (ft *FileTree) IsReviewed(path string) bool {
 	_, ok := ft.reviewed[path]
+
 	return ok
 }
 
@@ -155,6 +158,7 @@ func (ft *FileTree) HasFile(dir Direction) bool {
 			}
 		}
 	}
+
 	return false
 }
 
@@ -173,12 +177,14 @@ func (ft *FileTree) Move(m Motion, count ...int) {
 		if len(count) > 0 {
 			n = count[0]
 		}
+
 		ft.pageUp(n)
 	case MotionPageDown:
 		n := 1
 		if len(count) > 0 {
 			n = count[0]
 		}
+
 		ft.pageDown(n)
 	case MotionFirst:
 		ft.moveToFirst()
@@ -198,30 +204,35 @@ func (ft *FileTree) StepFile(dir Direction) {
 }
 
 // SelectByPath sets the cursor to the file entry matching the given path.
-// returns true if the file was found and cursor moved, false otherwise.
+// Returns true if the file was found and cursor moved, false otherwise.
 func (ft *FileTree) SelectByPath(path string) bool {
 	for i, e := range ft.entries {
 		if !e.isDir && e.path == path {
 			ft.cursor = i
+
 			return true
 		}
 	}
+
 	return false
 }
 
 // SelectByVisibleRow sets the cursor to the entry at the given visible row.
 // row is 0-based relative to the first visible tree line (ft.offset).
 // returns true if the row maps to a valid entry, false otherwise.
-// does not modify the cursor when returning false.
+// Does not modify the cursor when returning false.
 func (ft *FileTree) SelectByVisibleRow(row int) bool {
 	if row < 0 {
 		return false
 	}
+
 	idx := ft.offset + row
 	if idx >= len(ft.entries) {
 		return false
 	}
+
 	ft.cursor = idx
+
 	return true
 }
 
@@ -235,10 +246,10 @@ func (ft *FileTree) visibleRow() int {
 }
 
 // Rebuild rebuilds the file tree from new entries in-place.
-// preserves reviewed map (pruned to files still present), filter state, and the
+// Preserves reviewed map (pruned to files still present), filter state, and the
 // selected file's visible row for the unreviewed filter. Other rebuilds reset
 // the cursor and offset to the first file entry.
-// entries are rebuilt from all files regardless of filter flags. callers
+// Entries are rebuilt from all files regardless of filter flags. Callers
 // refresh whichever filter is active after reviewed state is reconciled.
 func (ft *FileTree) Rebuild(entries []git.FileEntry) {
 	selected, visibleRow := "", 0
@@ -256,6 +267,7 @@ func (ft *FileTree) Rebuild(entries []git.FileEntry) {
 	for _, f := range paths {
 		fileSet[f] = struct{}{}
 	}
+
 	for path := range ft.reviewed {
 		if _, ok := fileSet[path]; !ok {
 			delete(ft.reviewed, path)
@@ -277,8 +289,10 @@ func (ft *FileTree) ToggleFilter(annotatedFiles map[string]bool) {
 		filtered := ft.filterFiles(annotatedFiles)
 		if len(filtered) == 0 {
 			ft.filter = false // nothing to filter, stay on all
+
 			return
 		}
+
 		ft.unreviewed = false
 		ft.entries = ft.buildEntries(filtered)
 	} else {
@@ -299,8 +313,10 @@ func (ft *FileTree) ToggleUnreviewedFilter() {
 		ft.filter = false
 		ft.entries = ft.buildEntries(ft.unreviewedFiles())
 		ft.selectAfterRebuild(previous, "", visibleRow)
+
 		return
 	}
+
 	ft.entries = ft.buildEntries(ft.allFiles)
 	ft.selectAfterRebuild("", "", 0)
 }
@@ -312,6 +328,7 @@ func (ft *FileTree) RefreshUnreviewedFilter() {
 	if !ft.unreviewed {
 		return
 	}
+
 	previous := ft.SelectedFile()
 	next := ft.nextUnreviewedAfterCursor()
 	visibleRow := ft.visibleRow()
@@ -348,6 +365,7 @@ func (ft *FileTree) SetReviewed(path, fingerprint string) {
 	if path == "" || fingerprint == "" {
 		return
 	}
+
 	ft.reviewed[path] = fingerprint
 	ft.RefreshUnreviewedFilter()
 }
@@ -367,10 +385,12 @@ func (ft *FileTree) ReconcileReviewed(before, current map[string]string) {
 		if !stillReviewed || storedFingerprint != reviewedFingerprint {
 			continue
 		}
+
 		if currentFingerprint, ok := current[path]; !ok || currentFingerprint != reviewedFingerprint {
 			delete(ft.reviewed, path)
 		}
 	}
+
 	ft.RefreshUnreviewedFilter()
 }
 
@@ -390,12 +410,13 @@ func (ft *FileTree) ScrollState() ScrollState {
 }
 
 // Render produces the file tree display string, showing only entries visible within the given height.
-// it adjusts the internal offset so the cursor stays within the visible window.
+// It adjusts the internal offset so the cursor stays within the visible window.
 func (ft *FileTree) Render(r FileTreeRender) string {
 	if len(ft.entries) == 0 {
 		if ft.unreviewed && len(ft.allFiles) > 0 {
 			return "  all files reviewed"
 		}
+
 		return "  no changed files"
 	}
 
@@ -419,6 +440,7 @@ func (ft *FileTree) Render(r FileTreeRender) string {
 			b.WriteString("\n")
 		}
 	}
+
 	return b.String()
 }
 
@@ -429,17 +451,23 @@ func (ft *FileTree) selectAfterRebuild(previous, preferred string, visibleRow in
 	ft.cursor = 0
 	if len(ft.entries) == 0 {
 		ft.offset = 0
+
 		return
 	}
+
 	visibleRow = max(visibleRow, 0)
 	if previous != "" && ft.SelectByPath(previous) {
 		ft.offset = max(ft.cursor-visibleRow, 0)
+
 		return
 	}
+
 	if preferred != "" && ft.SelectByPath(preferred) {
 		ft.offset = max(ft.cursor-visibleRow, 0)
+
 		return
 	}
+
 	ft.offset = 0
 	ft.moveToFirst()
 }
@@ -453,6 +481,7 @@ func (ft *FileTree) nextUnreviewedAfterCursor() string {
 			return entry.path
 		}
 	}
+
 	return ""
 }
 
@@ -470,8 +499,10 @@ func (ft *FileTree) buildEntries(files []string) []treeEntry {
 		if _, ok := dirFiles[dir]; !ok {
 			dirs = append(dirs, dir)
 		}
+
 		dirFiles[dir] = append(dirFiles[dir], f)
 	}
+
 	slices.Sort(dirs)
 
 	entries := make([]treeEntry, 0, len(dirs)+len(files))
@@ -483,6 +514,7 @@ func (ft *FileTree) buildEntries(files []string) []treeEntry {
 		} else {
 			dirName = dir + "/"
 		}
+
 		entries = append(entries, treeEntry{name: dirName, isDir: true, depth: 0})
 
 		// add file entries under this directory, sorted
@@ -497,6 +529,7 @@ func (ft *FileTree) buildEntries(files []string) []treeEntry {
 			})
 		}
 	}
+
 	return entries
 }
 
@@ -554,6 +587,7 @@ func (ft *FileTree) renderFileEntry(e treeEntry, idx, width int, rc renderCtx) s
 	if isSelected {
 		return rc.res.Style(style.StyleKeyFileSelected).Width(maxWidth).Render(name)
 	}
+
 	return rc.res.Style(style.StyleKeyFileEntry).Render(name)
 }
 
@@ -565,6 +599,7 @@ func (ft *FileTree) filterFiles(annotatedFiles map[string]bool) []string {
 			filtered = append(filtered, f)
 		}
 	}
+
 	return filtered
 }
 
@@ -575,6 +610,7 @@ func (ft *FileTree) unreviewedFiles() []string {
 			filtered = append(filtered, path)
 		}
 	}
+
 	return filtered
 }
 
@@ -586,6 +622,7 @@ func (ft *FileTree) fileIndices() []int {
 			indices = append(indices, i)
 		}
 	}
+
 	return indices
 }
 
@@ -604,6 +641,7 @@ func (ft *FileTree) moveDown() {
 	for i := ft.cursor + 1; i < len(ft.entries); i++ {
 		if !ft.entries[i].isDir {
 			ft.cursor = i
+
 			return
 		}
 	}
@@ -614,6 +652,7 @@ func (ft *FileTree) moveUp() {
 	for i := ft.cursor - 1; i >= 0; i-- {
 		if !ft.entries[i].isDir {
 			ft.cursor = i
+
 			return
 		}
 	}
@@ -629,6 +668,7 @@ func (ft *FileTree) pageDown(n int) {
 		if ft.cursor == prev {
 			break
 		}
+
 		rowsMoved += ft.cursor - prev // counts skipped directory entries too
 	}
 }
@@ -643,6 +683,7 @@ func (ft *FileTree) pageUp(n int) {
 		if ft.cursor == prev {
 			break
 		}
+
 		rowsMoved += prev - ft.cursor // counts skipped directory entries too
 	}
 }
@@ -654,6 +695,7 @@ func (ft *FileTree) moveToFirst() {
 	for i, e := range ft.entries {
 		if !e.isDir {
 			ft.cursor = i
+
 			return
 		}
 	}
@@ -664,6 +706,7 @@ func (ft *FileTree) moveToLast() {
 	for i, e := range slices.Backward(ft.entries) {
 		if !e.isDir {
 			ft.cursor = i
+
 			return
 		}
 	}
@@ -675,12 +718,15 @@ func (ft *FileTree) nextFile() {
 	if len(files) == 0 {
 		return
 	}
+
 	for _, idx := range files {
 		if idx > ft.cursor {
 			ft.cursor = idx
+
 			return
 		}
 	}
+
 	ft.cursor = files[0] // wrap around
 }
 
@@ -690,11 +736,14 @@ func (ft *FileTree) prevFile() {
 	if len(files) == 0 {
 		return
 	}
+
 	for _, f := range slices.Backward(files) {
 		if f < ft.cursor {
 			ft.cursor = f
+
 			return
 		}
 	}
+
 	ft.cursor = files[len(files)-1] // wrap around
 }

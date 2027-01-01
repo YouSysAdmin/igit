@@ -19,7 +19,7 @@ import (
 // Annotation editing round-trips through a temp file,
 // while source-file opening launches an existing worktree file
 // without reading it back.
-// The default wiring is extcmd.Editor. tests may inject a stub.
+// The default wiring is extcmd.Editor. Tests may inject a stub.
 // Defined on the consumer side per Go convention.
 type ExternalEditor interface {
 	// Command prepares the editor invocation for content. Returns a *exec.Cmd
@@ -27,6 +27,7 @@ type ExternalEditor interface {
 	// invokes from the completion callback to read the edited content back. The
 	// complete function also handles any temp-file cleanup.
 	Command(content string) (*exec.Cmd, func(error) (string, error), error)
+
 	// SourceCommand prepares the editor invocation for an existing source file.
 	SourceCommand(path string, line int) (*exec.Cmd, error)
 }
@@ -35,7 +36,7 @@ type ExternalEditor interface {
 // exits. The embedded target was captured when the annotation input opened, so
 // cursor movement or file navigation in the meantime does not misroute the
 // saved annotation. The seed
-// is the content written into the temp file before the editor started. it is
+// is the content written into the temp file before the editor started. It is
 // used to distinguish a launch-time failure (where the temp file is untouched
 // and the read-back returns the seed verbatim) from a post-save soft failure
 // (where the read-back returns the user's actual edits).
@@ -71,8 +72,10 @@ func (m *Model) openEditor() tea.Cmd {
 	}
 
 	seed := content
+
 	return tea.ExecProcess(cmd, func(runErr error) tea.Msg {
 		text, finalErr := complete(runErr)
+
 		// Earlier setup failures return before tea.ExecProcess releases the
 		// terminal, so restoreMouse is set only on this completion path and only
 		// when the session originally enabled mouse tracking.
@@ -116,22 +119,28 @@ func (m *Model) openSourceEditor() tea.Cmd {
 	result, err := m.sourceEditorTarget()
 	if err != nil {
 		m.editorState.hint = fmt.Sprintf("Editor unavailable: %v", err)
+
 		return nil
 	}
+
 	cmd, err := m.editor.SourceCommand(result.sourcePath, result.sourceLine)
 	if err != nil {
 		switch {
 		case errors.Is(err, extcmd.ErrSourceMissing):
 			m.editorState.hint = "Editor unavailable: file is missing"
+
 			return nil
 		case errors.Is(err, extcmd.ErrSourceNotRegular):
 			m.editorState.hint = "Editor unavailable: file is not regular"
+
 			return nil
 		}
+
 		return func() tea.Msg {
 			return sourceEditorFinishedMsg{err: err, fileName: result.fileName, reloadAfterCleanExit: result.reloadAfterCleanExit}
 		}
 	}
+
 	return tea.ExecProcess(cmd, func(runErr error) tea.Msg {
 		return sourceEditorFinishedMsg{
 			err:                  runErr,
@@ -155,19 +164,24 @@ func (m Model) sourceEditorTarget() (sourceEditorTargetResult, error) {
 	if !policy.Available {
 		return sourceEditorTargetResult{}, errors.New("this review does not describe the working tree")
 	}
+
 	if m.file.name == "" {
 		return sourceEditorTargetResult{}, errors.New("no file loaded")
 	}
+
 	if m.tree.FileStatus(m.file.name) == git.FileDeleted {
 		return sourceEditorTargetResult{}, errors.New("file was deleted")
 	}
+
 	targetLine, ok, err := m.sourceEditorLine()
 	if err != nil {
 		return sourceEditorTargetResult{}, err
 	}
+
 	if !ok {
 		targetLine = 0
 	}
+
 	targetPath := cmp.Or(policy.ExactPath, m.file.name)
 	if !filepath.IsAbs(targetPath) {
 		// Relative displayed paths come from VCS diff data,
@@ -178,19 +192,24 @@ func (m Model) sourceEditorTarget() (sourceEditorTargetResult, error) {
 		if policy.Root == "" {
 			return sourceEditorTargetResult{}, errors.New("no source root")
 		}
+
 		if !filepath.IsLocal(targetPath) {
 			return sourceEditorTargetResult{}, errors.New("file path escapes worktree")
 		}
+
 		root, err := os.OpenRoot(policy.Root)
 		if err != nil {
 			return sourceEditorTargetResult{}, fmt.Errorf("open worktree root: %w", err)
 		}
+
 		defer root.Close()
 		if _, err := root.Stat(targetPath); err != nil && !os.IsNotExist(err) {
 			return sourceEditorTargetResult{}, errors.New("file path escapes worktree")
 		}
+
 		targetPath = filepath.Join(policy.Root, targetPath)
 	}
+
 	return sourceEditorTargetResult{
 		fileName:             m.file.name,
 		sourcePath:           targetPath,
@@ -205,6 +224,7 @@ func (m Model) hasCurrentFileLineAnnotations() bool {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -222,15 +242,18 @@ func (m Model) sourceEditorLine() (line int, ok bool, err error) {
 	if !ok {
 		return 0, false, nil
 	}
+
 	if dl.IsBinary || dl.IsPlaceholder {
 		return 0, false, errors.New("no source line")
 	}
+
 	if dl.ChangeType == git.ChangeRemove && m.modes.collapsed.enabled {
 		hunks := m.findHunks()
 		if m.isDeleteOnlyPlaceholder(m.nav.diffCursor, hunks) || m.isCollapsedHidden(m.nav.diffCursor, hunks) {
 			return 0, false, errors.New("no source line")
 		}
 	}
+
 	switch dl.ChangeType {
 	case git.ChangeAdd, git.ChangeContext:
 		if dl.NewNum > 0 {
@@ -240,10 +263,12 @@ func (m Model) sourceEditorLine() (line int, ok bool, err error) {
 		if line := m.nearestCurrentLine(); line > 0 {
 			return line, true, nil
 		}
+
 		return 0, false, nil
 	case git.ChangeDivider:
 		return 0, false, errors.New("skipped context")
 	}
+
 	return 0, false, nil
 }
 
@@ -260,6 +285,7 @@ func (m Model) nearestCurrentLine() int {
 				}
 			}
 		}
+
 		if next := m.nav.diffCursor + distance; next < len(m.file.lines) {
 			dl := m.file.lines[next]
 			if !dl.IsBinary && !dl.IsPlaceholder && dl.ChangeType != git.ChangeDivider && dl.ChangeType != git.ChangeRemove {
@@ -269,6 +295,7 @@ func (m Model) nearestCurrentLine() int {
 			}
 		}
 	}
+
 	return 0
 }
 
@@ -283,6 +310,7 @@ func (m Model) handleEditorFinished(msg editorFinishedMsg) (tea.Model, tea.Cmd) 
 	if msg.restoreMouse {
 		cmd = tea.EnableMouseCellMotion
 	}
+
 	if msg.err != nil {
 		// covers editor spawn failure, non-zero exit, tty release/restore errors,
 		// temp-file creation/write failures, and post-exit file read errors.
@@ -290,16 +318,17 @@ func (m Model) handleEditorFinished(msg editorFinishedMsg) (tea.Model, tea.Cmd) 
 		if msg.content == "" || msg.content == msg.seed {
 			// launch-time failure (temp file untouched, read-back returns seed) or
 			// nothing to save - preserve annotation mode with prior input intact.
-			// known edge case: seed comparison is a heuristic for "editor did not
+			// Known edge case: seed comparison is a heuristic for "editor did not
 			// produce new content." false negative when user saves content identical
 			// to the seed AND RestoreTerminal fails afterward - treated as no-edit
-			// and dropped. preserving the input on an ambiguous error lets the
+			// and dropped. Preserving the input on an ambiguous error lets the
 			// user retry, and saving any non-empty content would store the seed
 			// after a launch failure.
 			return m, cmd
 		}
 		// fall through to save: user wrote content before the error, preserve it
 	}
+
 	if msg.content == "" {
 		m.cancelAnnotation()
 
@@ -316,31 +345,40 @@ func (m Model) handleSourceEditorFinished(msg sourceEditorFinishedMsg) (tea.Mode
 	if msg.restoreMouse {
 		restoreMouseCmd = tea.EnableMouseCellMotion
 	}
+
 	if msg.err != nil {
 		log.Printf("[WARN] source editor session error: %v", msg.err)
 		m.editorState.hint = "Editor failed"
+
 		return m, restoreMouseCmd
 	}
+
 	m.editorState.hint = "Returned from editor"
 	if m.hasCurrentFileLineAnnotations() {
 		m.editorState.hint = "Returned from editor, check the annotated lines"
 	}
+
 	if !msg.reloadAfterCleanExit {
 		return m, restoreMouseCmd
 	}
+
 	// Cross-file hunk navigation can advance the tree selection before the
 	// selected file load finishes. In that window, the editor returned for a
 	// stale displayed file, so leave the queued load in control.
 	if msg.fileName != m.tree.SelectedFile() {
 		m.nav.pendingHunkJump = nil
+
 		return m, restoreMouseCmd
 	}
+
 	if msg.fileName != m.file.name {
 		return m, restoreMouseCmd
 	}
+
 	reloadCmd := m.reloadCurrentFile()
 	if restoreMouseCmd == nil {
 		return m, reloadCmd
 	}
+
 	return m, tea.Batch(restoreMouseCmd, reloadCmd)
 }

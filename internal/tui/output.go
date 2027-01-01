@@ -28,6 +28,7 @@ func (m Model) handleOutputAction(action keymap.Action) (tea.Model, tea.Cmd) {
 	if action == keymap.ActionSaveAs {
 		return m.startSaveAs()
 	}
+
 	return m.handleFlushOutput()
 }
 
@@ -43,6 +44,7 @@ func (m Model) effectiveOutputPath() string {
 	case m.defaultOutputPath != nil:
 		return m.defaultOutputPath()
 	}
+
 	return ""
 }
 
@@ -52,9 +54,11 @@ func (m Model) saveAsPrefill() string {
 	if p := m.effectiveOutputPath(); p != "" {
 		return p
 	}
+
 	if m.saveAsPath != nil {
 		return m.saveAsPath()
 	}
+
 	return ""
 }
 
@@ -64,12 +68,15 @@ func (m Model) saveAsPrefill() string {
 func (m Model) startSaveAs() (tea.Model, tea.Cmd) {
 	if m.store.Count() == 0 {
 		m.output.hint = "No annotations to save"
+
 		return m, nil
 	}
+
 	prefill := m.saveAsPrefill()
 	if m.cfg.noStatusBar {
 		return m.writeAnnotationsTo(prefill), nil
 	}
+
 	m.clearPendingInputState()
 	ti := textinput.New()
 	ti.Placeholder = "path/to/annotations.md"
@@ -80,6 +87,7 @@ func (m Model) startSaveAs() (tea.Model, tea.Cmd) {
 	ti.CursorEnd()
 	m.output.input = ti
 	m.output.saving = true
+
 	return m, cmd
 }
 
@@ -93,16 +101,21 @@ func (m Model) handleSaveAsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.output.saving = false
 		if path == "" {
 			m.output.hint = "Save canceled"
+
 			return m, nil
 		}
+
 		return m.writeAnnotationsTo(path), nil
 	case tea.KeyEsc:
 		m.output.saving = false
 		m.output.hint = "Save canceled"
+
 		return m, nil
 	}
+
 	var cmd tea.Cmd
 	m.output.input, cmd = m.output.input.Update(msg)
+
 	return m, cmd
 }
 
@@ -111,11 +124,13 @@ func (m Model) handleSaveAsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 func (m Model) writeAnnotationsTo(path string) Model {
 	if path == "" {
 		m.output.hint = "No output path configured"
+
 		return m
 	}
 
 	if err := m.writeOutput(path); err != nil {
 		m.output.hint = "Save failed: " + err.Error()
+
 		return m
 	}
 
@@ -151,17 +166,20 @@ func (m Model) handleFlushOutput() (tea.Model, tea.Cmd) {
 	n := m.store.Count()
 	if n == 0 {
 		m.output.hint = "No annotations to flush"
+
 		return m, nil
 	}
 
 	outputPath := m.effectiveOutputPath()
 	if outputPath == "" {
 		m.output.hint = "Output flush requires -o/--output or --output-dir"
+
 		return m, nil
 	}
 
 	if err := m.writeOutput(outputPath); err != nil {
 		m.output.hint = "Flush failed"
+
 		return m, nil
 	}
 

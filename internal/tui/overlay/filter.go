@@ -43,6 +43,7 @@ func (f *listFilter) handleFilterKey(msg tea.KeyMsg) bool {
 		if msg.Alt || len(msg.Runes) == 0 || strings.ContainsFunc(string(msg.Runes), func(r rune) bool { return !unicode.IsPrint(r) }) {
 			return false
 		}
+
 		f.filter += string(msg.Runes)
 
 		return true

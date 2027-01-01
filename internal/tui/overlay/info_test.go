@@ -159,7 +159,7 @@ func TestInfoOverlay_RenderCommitsHiddenWhenNotApplicable(t *testing.T) {
 
 func TestInfoOverlay_RenderSessionRowsAlwaysShownEvenWithoutCommits(t *testing.T) {
 	// the popup should be useful in every mode - including those that hide
-	// the commits section. Session rows render on their own. the title in
+	// the commits section. Session rows render on their own. The title in
 	// the top border becomes the only "commits" visible reference.
 	mgr := NewManager()
 	mgr.OpenInfo(InfoSpec{
@@ -241,7 +241,7 @@ func TestInfoOverlay_RenderErrorFlattensMultilineMessage(t *testing.T) {
 
 func TestInfoOverlay_RenderErrorTruncatesHugeMessage(t *testing.T) {
 	// raw VCS stderr can be megabytes (verbose tools, hostile branches).
-	// the error renderer must cap length so popup rendering stays bounded.
+	// The error renderer must cap length so popup rendering stays bounded.
 	huge := strings.Repeat("x", infoErrMaxLen*5)
 	mgr := NewManager()
 	mgr.OpenInfo(InfoSpec{
@@ -295,6 +295,7 @@ func TestInfoOverlay_RenderSkipsEmptyBody(t *testing.T) {
 			bodyRows++
 		}
 	}
+
 	assert.Zero(t, bodyRows, "whitespace-only body should not emit indented body rows")
 }
 
@@ -315,6 +316,7 @@ func TestInfoOverlay_ScrollJK(t *testing.T) {
 	for range 30 {
 		commits = append(commits, makeCommit("hash", "a", "subject", "", time.Time{}))
 	}
+
 	mgr := NewManager()
 	mgr.OpenInfo(InfoSpec{CommitsApplicable: true, CommitsLoaded: true, Commits: commits})
 	// force a render to set height
@@ -342,6 +344,7 @@ func TestInfoOverlay_ScrollPageUpDown(t *testing.T) {
 	for range 30 {
 		commits = append(commits, makeCommit("hash", "a", "subject", "body line", time.Time{}))
 	}
+
 	mgr := NewManager()
 	mgr.OpenInfo(InfoSpec{CommitsApplicable: true, CommitsLoaded: true, Commits: commits})
 	ctx := infoRenderCtx()
@@ -360,6 +363,7 @@ func TestInfoOverlay_ScrollHalfPageUpDown(t *testing.T) {
 	for range 30 {
 		commits = append(commits, makeCommit("hash", "a", "subject", "body line", time.Time{}))
 	}
+
 	mgr := NewManager()
 	mgr.OpenInfo(InfoSpec{CommitsApplicable: true, CommitsLoaded: true, Commits: commits})
 	_ = mgr.info.render(infoRenderCtx(), mgr)
@@ -382,6 +386,7 @@ func TestInfoOverlay_ScrollGG(t *testing.T) {
 	for range 30 {
 		commits = append(commits, makeCommit("hash", "a", "subject", "", time.Time{}))
 	}
+
 	mgr := NewManager()
 	mgr.OpenInfo(InfoSpec{CommitsApplicable: true, CommitsLoaded: true, Commits: commits})
 	_ = mgr.info.render(infoRenderCtx(), mgr)
@@ -404,6 +409,7 @@ func TestInfoOverlay_ScrollHomeEnd(t *testing.T) {
 	for range 30 {
 		commits = append(commits, makeCommit("hash", "a", "subject", "", time.Time{}))
 	}
+
 	mgr := NewManager()
 	mgr.OpenInfo(InfoSpec{CommitsApplicable: true, CommitsLoaded: true, Commits: commits})
 	_ = mgr.info.render(infoRenderCtx(), mgr)
@@ -462,6 +468,7 @@ func TestInfoOverlay_HandleMouse_WheelScrollsOffset(t *testing.T) {
 	for range 20 {
 		commits = append(commits, makeCommit("hash", "a", "subject", "body", time.Time{}))
 	}
+
 	mgr := NewManager()
 	mgr.OpenInfo(InfoSpec{CommitsApplicable: true, CommitsLoaded: true, Commits: commits})
 	// render once so viewport height + content are realized. offset stays 0
@@ -558,7 +565,7 @@ func TestInfoOverlay_MetaWrapReemitsSGRState(t *testing.T) {
 	muted := style.AnsiFg("#6c6c6c")
 	// the muted escape must appear at least twice: once for the original span
 	// and at least once more reemitted on a wrapped continuation line.
-	// without Reemit, a wrapped continuation would render with no fg escape.
+	// Without Reemit, a wrapped continuation would render with no fg escape.
 	require.GreaterOrEqual(t, strings.Count(out, muted), 2,
 		"muted escape should appear on the original meta span and be reemitted on at least one wrapped continuation line")
 }
@@ -583,6 +590,7 @@ func TestInfoOverlay_ManyCommitsRender(t *testing.T) {
 	for range 10 {
 		commits = append(commits, makeCommit("hash", "a", "subject line", "body line", time.Time{}))
 	}
+
 	mgr := NewManager()
 	mgr.OpenInfo(InfoSpec{CommitsApplicable: true, CommitsLoaded: true, Commits: commits})
 	out := mgr.info.render(infoRenderCtx(), mgr)
@@ -641,8 +649,10 @@ func TestSplitBodyLines(t *testing.T) {
 			got := c.splitBodyLines(tc.in)
 			if len(tc.want) == 0 {
 				assert.Empty(t, got)
+
 				return
 			}
+
 			assert.Equal(t, tc.want, got)
 		})
 	}

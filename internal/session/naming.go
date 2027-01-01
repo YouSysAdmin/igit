@@ -12,13 +12,14 @@ const outputTimeLayout = "2006-01-02T15-04-05"
 
 // OutputFileName returns the file name for an annotation output written on
 // exit without an explicit --output path: "<repo>-<timestamp>.md". The repo
-// label is sanitized so it cannot introduce path separators or spaces. an
+// label is sanitized so it cannot introduce path separators or spaces. An
 // empty label falls back to "review".
 func OutputFileName(repo string, now time.Time) string {
 	label := sanitizeLabel(repo)
 	if label == "" {
 		label = "review"
 	}
+
 	return label + "-" + now.Format(outputTimeLayout) + ".md"
 }
 
@@ -50,6 +51,7 @@ func RepoLabel(gitRoot, workDir string, only []string) string {
 	if path == "" {
 		return ""
 	}
+
 	return filepath.Base(filepath.Clean(path))
 }
 
@@ -58,5 +60,6 @@ func sanitizeLabel(s string) string {
 	s = strings.TrimSpace(s)
 	repl := strings.NewReplacer("/", "-", "\\", "-", " ", "-", ":", "-")
 	s = repl.Replace(s)
+
 	return strings.Trim(s, "-.")
 }

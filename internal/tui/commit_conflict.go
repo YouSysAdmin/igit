@@ -26,18 +26,24 @@ func (c *CommitModel) openRegionMenu() {
 	dl, ok := c.diff.cursorDiffLine()
 	if !ok {
 		c.hint = "put the cursor on a line of the conflict"
+
 		return
 	}
+
 	regions, err := c.repo.ConflictRegions(path)
 	if err != nil {
 		c.hint = err.Error()
+
 		return
 	}
+
 	region, found := conflict.At(regions, dl.NewNum)
 	if !found {
 		c.hint = fmt.Sprintf("no conflict on this line, %s has %d %s", path, len(regions), textutil.Plural(len(regions), "conflict", "conflicts"))
+
 		return
 	}
+
 	c.pending = pendingAction{id: "region", name: path, region: region}
 	c.overlay.OpenMenu(overlay.MenuSpec{
 		Title: fmt.Sprintf("conflict %d/%d in %s", region.Index+1, len(regions), path),
@@ -54,6 +60,7 @@ func sideLabel(label string) string {
 	if label == "" {
 		return ""
 	}
+
 	return " (" + label + ")"
 }
 
@@ -63,7 +70,9 @@ func (c *CommitModel) handleRegionMenu(id string) (tea.Cmd, bool) {
 	if !ok {
 		return nil, false
 	}
+
 	path, region := c.pending.name, c.pending.region
+
 	return c.runOp(fmt.Sprintf("conflict %d in %s: %s", region.Index+1, path, choice), func(context.Context) error {
 		return c.repo.ResolveConflictRegion(path, region, choice)
 	}), true

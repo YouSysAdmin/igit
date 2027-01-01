@@ -552,7 +552,7 @@ func TestModel_HandleInfo_StoresErrorInSpec(t *testing.T) {
 func TestModel_HandleInfo_OpensImmediatelyDuringLoad(t *testing.T) {
 	// pressing `i` before commits finish loading must open the
 	// popup immediately. The commits section renders "loading commits..."
-	// inline. the previous behavior of refusing to open is gone.
+	// inline. The previous behavior of refusing to open is gone.
 	m := testModel([]string{"a.go"}, nil)
 	m.commits.source = &fakeCommitLog{}
 	m.commits.applicable = true
@@ -583,6 +583,7 @@ func TestModel_HandleInfo_TruncatedFlagPropagates(t *testing.T) {
 	for i := range full {
 		full[i] = git.CommitInfo{Hash: "h"}
 	}
+
 	m := testModel([]string{"a.go"}, nil)
 	m.commits.source = &fakeCommitLog{}
 	m.commits.applicable = true
@@ -611,6 +612,7 @@ func TestModel_ActionReload_NoAnnotations_DirectReload(t *testing.T) {
 	renderer := &mocks.DiffSourceMock{
 		ChangedFilesFunc: func(ref string, staged bool) ([]git.FileEntry, error) {
 			callCount++
+
 			return []git.FileEntry{{Path: "a.go"}}, nil
 		},
 		FileDiffFunc: func(git.FileDiffRequest) ([]git.DiffLine, error) { return nil, nil },
@@ -648,6 +650,7 @@ func TestModel_ActionReload_YConfirms(t *testing.T) {
 	renderer := &mocks.DiffSourceMock{
 		ChangedFilesFunc: func(ref string, staged bool) ([]git.FileEntry, error) {
 			callCount++
+
 			return []git.FileEntry{{Path: "a.go"}}, nil
 		},
 		FileDiffFunc: func(git.FileDiffRequest) ([]git.DiffLine, error) { return nil, nil },
@@ -741,6 +744,7 @@ func TestModel_ToggleCompactMode_FlipsModeAndRefetches(t *testing.T) {
 		ChangedFilesFunc: func(string, bool) ([]git.FileEntry, error) { return nil, nil },
 		FileDiffFunc: func(git.FileDiffRequest) ([]git.DiffLine, error) {
 			calls++
+
 			return nil, nil
 		},
 	}
@@ -774,6 +778,7 @@ func TestModel_ToggleCompactMode_NoOpWhenNotApplicable(t *testing.T) {
 		ChangedFilesFunc: func(string, bool) ([]git.FileEntry, error) { return nil, nil },
 		FileDiffFunc: func(git.FileDiffRequest) ([]git.DiffLine, error) {
 			calls++
+
 			return nil, nil
 		},
 	}
@@ -832,10 +837,12 @@ func TestModel_ToggleCompactMode_DoesNotReloadFilesOrCommits(t *testing.T) {
 	renderer := &mocks.DiffSourceMock{
 		ChangedFilesFunc: func(string, bool) ([]git.FileEntry, error) {
 			changedFilesCalls++
+
 			return nil, nil
 		},
 		FileDiffFunc: func(git.FileDiffRequest) ([]git.DiffLine, error) {
 			fileDiffCalls++
+
 			return nil, nil
 		},
 	}
@@ -905,7 +912,7 @@ func TestModel_ToggleCompactMode_FallsBackToHunkWhenAnchorLineDropped(t *testing
 		{NewNum: 6, Content: "z", ChangeType: git.ChangeContext},
 		{NewNum: 40, Content: "hunk add", ChangeType: git.ChangeAdd},
 	}
-	// compact view: the far context line (NewNum 5) is gone. only the hunk remains
+	// compact view: the far context line (NewNum 5) is gone. Only the hunk remains
 	compactDiff := []git.DiffLine{
 		{ChangeType: git.ChangeDivider},
 		{NewNum: 39, Content: "context", ChangeType: git.ChangeContext},
@@ -1032,6 +1039,7 @@ func TestBuildHelpSpec_SearchPromptHistoryEntries(t *testing.T) {
 			break
 		}
 	}
+
 	require.NotNil(t, searchSection, "help overlay must include a Search section")
 
 	var upEntry, downEntry *overlay.HelpEntry
@@ -1043,6 +1051,7 @@ func TestBuildHelpSpec_SearchPromptHistoryEntries(t *testing.T) {
 			downEntry = &searchSection.Entries[i]
 		}
 	}
+
 	require.NotNil(t, upEntry, "Search section must list the Up / Ctrl+P recall binding")
 	require.NotNil(t, downEntry, "Search section must list the Down / Ctrl+N recall binding")
 	assert.Contains(t, upEntry.Description, "previous", "Up entry description must mention previous query")
@@ -1057,12 +1066,14 @@ func TestBuildHelpSpec_StatusIconsOnToggleRows(t *testing.T) {
 	for _, sec := range spec.Sections {
 		sections[sec.Title] = sec
 	}
+
 	byDesc := func(sec overlay.HelpSection, suffix string) string {
 		for _, e := range sec.Entries {
 			if strings.HasSuffix(e.Description, suffix) {
 				return e.Description
 			}
 		}
+
 		return ""
 	}
 
@@ -1109,6 +1120,7 @@ func TestModel_HelpOverlayScrollsOnSmallTerminal(t *testing.T) {
 		result, _ := scrolled.Update(tea.KeyMsg{Type: tea.KeyPgDown})
 		scrolled = result.(Model)
 	}
+
 	view := scrolled.View()
 
 	assert.NotEqual(t, top, view, "page-down must scroll the help body")
@@ -1141,6 +1153,7 @@ func TestModel_HelpOverlayNeverExceedsTerminal(t *testing.T) {
 			if sz.overflows {
 				assert.Contains(t, view, "↑/↓ scroll", "the hint is the popup's last row, so its absence means the bottom was clipped")
 			}
+
 			for line := range strings.SplitSeq(view, "\n") {
 				assert.LessOrEqual(t, lipgloss.Width(line), sz.w, "no rendered line may exceed the terminal width")
 			}

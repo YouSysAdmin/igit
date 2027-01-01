@@ -29,6 +29,7 @@ func (c *CommitModel) rebuildRows() {
 		if len(files) == 0 {
 			return
 		}
+
 		rows = append(rows, sidepane.ListRow{Text: fmt.Sprintf("%s (%d)", title, len(files)), Section: true})
 		for _, f := range files {
 			mark := f.ShortStatus()
@@ -48,17 +49,19 @@ func (c *CommitModel) rebuildRows() {
 }
 
 // scoped drops the files the session's file filter (--include, --exclude,
-// --only) rejects. without a filter it returns files unchanged.
+// --only) rejects. Without a filter it returns files unchanged.
 func (c *CommitModel) scoped(files []gitops.StatusEntry) []gitops.StatusEntry {
 	if c.filter == nil {
 		return files
 	}
+
 	kept := make([]gitops.StatusEntry, 0, len(files))
 	for _, f := range files {
 		if c.filter(f.Path) {
 			kept = append(kept, f)
 		}
 	}
+
 	return kept
 }
 
@@ -77,10 +80,12 @@ func (c *CommitModel) statusMark(f gitops.StatusEntry, staged bool) string {
 	default:
 		key = style.ColorKeyModifyLineFg
 	}
+
 	fg := c.diff.resolver.Color(key)
 	if fg == "" {
 		return f.ShortStatus() + " "
 	}
+
 	return string(fg) + f.ShortStatus() + string(style.ResetFg) + " "
 }
 
@@ -90,7 +95,9 @@ func (c *CommitModel) cursorFile() (fileRow, bool) {
 	if !ok {
 		return fileRow{}, false
 	}
+
 	fr, ok := row.Meta.(fileRow)
+
 	return fr, ok
 }
 
@@ -106,10 +113,11 @@ func specFor(fr fileRow) gitops.DiffSpec {
 	case fr.file.Untracked:
 		spec.Untracked = true
 	}
+
 	return spec
 }
 
-// loadDiffForCursor (re)loads the diff pane for the current row. an empty list
+// loadDiffForCursor (re)loads the diff pane for the current row. An empty list
 // clears the pane. A row switched to its other side with the staged view key
 // stays there while that side has changes, moving to another row ends it.
 func (c *CommitModel) loadDiffForCursor() tea.Cmd {
@@ -154,22 +162,28 @@ func (c *CommitModel) handleKey(msg tea.KeyMsg) tea.Cmd {
 		if c.overlay.Kind() == overlay.KindThemeSelect {
 			return c.forwardToDiff(msg) // the theme selector is driven by the embedded review model
 		}
+
 		return c.handleOverlayKey(msg, action)
 	}
+
 	if c.diff.paneSearching() {
 		return c.forwardToDiff(msg) // the search prompt owns every key, as in review mode
 	}
+
 	if cmd, ok := c.handleGlobalNav(action); ok {
 		return cmd
 	}
+
 	switch action {
 	case keymap.ActionQuit:
 		return tea.Quit
 	case keymap.ActionHelp:
 		c.overlay.OpenHelp(c.buildHelpSpec())
+
 		return nil
 	case keymap.ActionReload:
 		c.hint = "refreshing"
+
 		return c.Refresh()
 	case keymap.ActionStageAll, keymap.ActionUnstageAll:
 		return c.stageAll(action == keymap.ActionStageAll)
@@ -187,12 +201,15 @@ func (c *CommitModel) handleKey(msg tea.KeyMsg) tea.Cmd {
 		return c.handleTabAction(action)
 	default: // pane-specific actions below
 	}
+
 	if c.focus == focusDiff {
 		return c.handleDiffKey(action)
 	}
+
 	if c.tab != tabFiles {
 		return c.handleHistoryKey(action)
 	}
+
 	return c.handleFilesKey(action)
 }
 
@@ -220,6 +237,7 @@ func (c *CommitModel) handlePaneAction(action keymap.Action) tea.Cmd {
 	case keymap.ActionToggleWrap, keymap.ActionToggleLineNums, keymap.ActionToggleWordDiff:
 		c.applyDiffViewToggle(action)
 	}
+
 	return nil
 }
 
@@ -236,8 +254,10 @@ func (c *CommitModel) applyDiffViewToggle(action keymap.Action) {
 func (c *CommitModel) handleRepoAction(action keymap.Action) tea.Cmd {
 	if c.busy != "" {
 		c.hint = c.busy + " in progress, wait for it to finish"
+
 		return nil
 	}
+
 	switch action { //nolint:exhaustive // only the repo actions reach here
 	case keymap.ActionCommit:
 		return c.prepareCommitPrompt(false)
@@ -245,11 +265,14 @@ func (c *CommitModel) handleRepoAction(action keymap.Action) tea.Cmd {
 		return c.commitInEditor("")
 	case keymap.ActionAmend:
 		c.openAmendMenu()
+
 		return nil
 	case keymap.ActionStash:
 		c.openStashMenu()
+
 		return nil
 	}
+
 	return c.handleSyncAction(action)
 }
 
@@ -269,12 +292,15 @@ func (c *CommitModel) forwardToDiff(msg tea.KeyMsg) tea.Cmd {
 func (c *CommitModel) stageAll(stage bool) tea.Cmd {
 	if c.tab != tabFiles {
 		c.hint = "staging works on the Files tab"
+
 		return nil
 	}
+
 	if !stage && c.status.InProgress.Active() {
 		// `git reset` drops every merge stage and the MERGE_HEAD with them,
 		// leaving a tree that can be neither resolved nor aborted
 		c.hint = "unstage all would destroy the " + string(c.status.InProgress.State) + " state, undo one file at a time or abort with " + legendKey(c.keymap, keymap.ActionAbortOrContinue)
+
 		return nil
 	}
 
@@ -338,9 +364,11 @@ func (c *CommitModel) handleGlobalNav(action keymap.Action) (tea.Cmd, bool) {
 		return c.hunkNav(action == keymap.ActionNextHunk), true
 	case keymap.ActionScrollDiffDown:
 		c.diff.scrollDiffViewportLine(wheelStep)
+
 		return nil, true
 	case keymap.ActionScrollDiffUp:
 		c.diff.scrollDiffViewportLine(-wheelStep)
+
 		return nil, true
 	case keymap.ActionNextItem, keymap.ActionPrevItem:
 		if len(c.diff.paneSearchMatches()) > 0 {
@@ -350,6 +378,7 @@ func (c *CommitModel) handleGlobalNav(action keymap.Action) (tea.Cmd, bool) {
 
 			return nil, true
 		}
+
 		move := keymap.ActionDown
 		if action == keymap.ActionPrevItem {
 			move = keymap.ActionUp
@@ -376,19 +405,23 @@ func (c *CommitModel) hunkNav(forward bool) tea.Cmd {
 			return nil
 		}
 	}
+
 	if !c.crossFileHunks || (c.tab != tabFiles && c.hist.detail == nil) {
 		return nil
 	}
+
 	move := keymap.ActionDown
 	if !forward {
 		move = keymap.ActionUp
 	}
+
 	jump := forward
 	c.diff.setPaneHunkJump(&jump)
 	cmd := c.moveSide(move)
 	if cmd == nil { // already on the last (first) file
 		c.diff.setPaneHunkJump(nil)
 	}
+
 	return cmd
 }
 
@@ -404,11 +437,13 @@ func (c *CommitModel) handleFilesKey(action keymap.Action) tea.Cmd {
 		return c.toggleStageFile()
 	case keymap.ActionDiscardChanges:
 		c.openDiscardMenu()
+
 		return nil
 	case keymap.ActionDismiss, "":
 		return nil
 	default:
 		c.hint = unavailableHere(action)
+
 		return nil
 	}
 }
@@ -419,6 +454,7 @@ func unavailableHere(action keymap.Action) string {
 	if branchTabActions[action] {
 		return string(action) + " works on the branches tab"
 	}
+
 	return "commit mode: " + string(action) + " is not implemented yet"
 }
 
@@ -437,9 +473,11 @@ func (c *CommitModel) handleDiffKey(action keymap.Action) tea.Cmd {
 	if cmd, ok := c.handleSelectionKey(action); ok {
 		return cmd
 	}
+
 	if c.diff.handleDiffMovement(action) {
 		return nil
 	}
+
 	switch action {
 	case keymap.ActionScrollLeft:
 		c.diff.handleHorizontalScroll(-1)
@@ -448,8 +486,10 @@ func (c *CommitModel) handleDiffKey(action keymap.Action) tea.Cmd {
 	case keymap.ActionDismiss:
 		if c.staging.mode != selectLine {
 			c.clearSelection()
+
 			return nil
 		}
+
 		c.showSidePane()
 		c.focus = focusSide
 		c.diff.syncViewportToCursor()
@@ -457,11 +497,13 @@ func (c *CommitModel) handleDiffKey(action keymap.Action) tea.Cmd {
 		if c.browsableEntry() {
 			return c.browseEntryFiles()
 		}
+
 		c.hint = unavailableHere(action)
 	case "":
 	default:
 		c.hint = unavailableHere(action)
 	}
+
 	return nil
 }
 
@@ -477,19 +519,22 @@ func (c *CommitModel) browseEntryFiles() tea.Cmd {
 	c.showSidePane()
 	c.focus = focusSide
 	c.clearSelection()
+
 	return c.enterDetail()
 }
 
 // togglePane switches focus between the side pane and the diff, as tab does in
-// review mode. a hidden side pane is shown again on the way back.
+// review mode. A hidden side pane is shown again on the way back.
 func (c *CommitModel) togglePane() tea.Cmd {
 	if c.focus == focusDiff {
 		c.showSidePane()
 		c.focus = focusSide
 		c.clearSelection()
 		c.diff.syncViewportToCursor()
+
 		return nil
 	}
+
 	return c.focusDiffPane()
 }
 
@@ -497,10 +542,13 @@ func (c *CommitModel) togglePane() tea.Cmd {
 func (c *CommitModel) startSearch() tea.Cmd {
 	if c.diff.paneRowCount() == 0 {
 		c.hint = "no diff to search"
+
 		return nil
 	}
+
 	c.focus = focusDiff
 	c.clearSelection()
+
 	return c.diff.startSearch()
 }
 
@@ -508,9 +556,12 @@ func (c *CommitModel) startSearch() tea.Cmd {
 func (c *CommitModel) focusDiffPane() tea.Cmd {
 	if c.diff.paneRowCount() == 0 {
 		c.hint = "no diff to navigate"
+
 		return nil
 	}
+
 	c.focus = focusDiff
+
 	return nil
 }
 
@@ -521,12 +572,15 @@ func (c *CommitModel) toggleStageFile() tea.Cmd {
 	if !ok {
 		return nil
 	}
+
 	if fr.file.Conflict {
 		// staging a conflict marks it resolved, which is a decision rather than
 		// a toggle: offer the sides instead of picking one silently
 		c.openResolveMenu(fr.file)
+
 		return nil
 	}
+
 	path := fr.file.Path
 	if fr.staged {
 		unborn := c.status.Head.Unborn
@@ -538,6 +592,7 @@ func (c *CommitModel) toggleStageFile() tea.Cmd {
 
 		return c.runOp("unstage "+path, func(ctx context.Context) error { return c.repo.UnstageFiles(ctx, fr.file.StagedPaths(), unborn) })
 	}
+
 	return c.runOp("stage "+path, func(ctx context.Context) error { return c.repo.StageFiles(ctx, []string{path}) })
 }
 
@@ -583,6 +638,7 @@ func (c *CommitModel) openDiscardMenu() {
 	if !ok {
 		return
 	}
+
 	var items []overlay.MenuItem
 	switch {
 	case fr.file.Untracked:
@@ -593,8 +649,10 @@ func (c *CommitModel) openDiscardMenu() {
 		if fr.file.HasUnstaged() {
 			items = append(items, overlay.MenuItem{Key: 'u', Label: "discard unstaged changes", ID: "unstaged"})
 		}
+
 		items = append(items, overlay.MenuItem{Key: 'a', Label: "discard all changes (index and worktree)", ID: "all"})
 	}
+
 	c.pending = pendingAction{file: fr.file}
 	c.overlay.OpenMenu(overlay.MenuSpec{Title: "discard " + fr.file.Path, Items: items})
 }
@@ -620,6 +678,7 @@ func (c *CommitModel) handleResolveMenu(choice string) (tea.Cmd, bool) {
 	case "resolve-theirs":
 		return c.runOp("resolve "+path+" as theirs", func(ctx context.Context) error { return c.repo.ResolveConflict(ctx, path, false) }), true
 	}
+
 	return nil, false
 }
 
@@ -640,6 +699,7 @@ func (c *CommitModel) handleOverlayKey(msg tea.KeyMsg, action keymap.Action) tea
 	case overlay.OutcomeNone, overlay.OutcomeAnnotationChosen, overlay.OutcomeThemePreview,
 		overlay.OutcomeThemeConfirmed, overlay.OutcomeThemeCanceled, overlay.OutcomeFileChosen:
 	}
+
 	return nil
 }
 
@@ -649,42 +709,53 @@ func (c *CommitModel) handleMenuChoice(choice string) tea.Cmd {
 	if cmd, ok := c.handleHistoryMenu(choice); ok {
 		return cmd
 	}
+
 	if cmd, ok := c.handlePushMenu(choice); ok {
 		return cmd
 	}
+
 	if cmd, ok := c.handleResolveMenu(choice); ok {
 		return cmd
 	}
+
 	if cmd, ok := c.handleRegionMenu(choice); ok {
 		return cmd
 	}
+
 	if cmd, ok := c.handleInProgressMenu(choice); ok {
 		return cmd
 	}
+
 	switch choice {
 	case "amend-keep":
 		c.pending = pendingAction{id: "amend"}
 		c.overlay.OpenConfirm(overlay.ConfirmSpec{ID: "amend", Title: "amend",
 			Body: "Amend HEAD with the staged changes and keep its message?"})
+
 		return nil
 	case "amend-edit":
 		return c.prepareCommitPrompt(true)
 	}
+
 	if c.pending.file.Path == "" {
 		return nil
 	}
+
 	scope := gitops.DiscardUnstaged
 	body := "Discard the unstaged changes to " + c.pending.file.Path + "?"
 	if choice == "all" {
 		scope = gitops.DiscardAll
 		body = "Discard every change to " + c.pending.file.Path + " (index and worktree)?"
 	}
+
 	if c.pending.file.Untracked {
 		body = "Delete the untracked file " + c.pending.file.Path + "?"
 	}
+
 	c.pending.scope = scope
 	c.pending.id = "discard"
 	c.overlay.OpenConfirm(overlay.ConfirmSpec{ID: c.pending.id, Title: "discard", Body: body, Danger: true})
+
 	return nil
 }
 
@@ -700,15 +771,20 @@ func (c *CommitModel) handleConfirmed(id string) tea.Cmd {
 	case "amend":
 		opts := c.commitOpts(true)
 		opts.NoEdit = true
+
 		return c.commitWith("", opts)
 	}
+
 	if cmd, ok := c.handleHistoryConfirmed(id, p); ok {
 		return cmd
 	}
+
 	if id != "discard" || p.file.Path == "" {
 		return nil
 	}
+
 	unborn := c.status.Head.Unborn
+
 	return c.runOp("discard "+p.file.Path, func(ctx context.Context) error {
 		return c.repo.Discard(ctx, p.file, p.scope, unborn)
 	})
@@ -744,20 +820,25 @@ func (c *CommitModel) openInEditor() tea.Cmd {
 
 	if c.editor == nil {
 		c.hint = "no editor configured"
+
 		return nil
 	}
+
 	line := 1
 	if c.focus == focusDiff {
 		if dl, ok := c.diff.cursorDiffLine(); ok && dl.NewNum > 0 {
 			line = dl.NewNum
 		}
 	}
+
 	if c.repoRoot != "" {
 		path = filepath.Join(c.repoRoot, path)
 	}
+
 	cmd, err := c.editor.SourceCommand(path, line)
 	if err != nil {
 		c.hint = "cannot open editor: " + err.Error()
+
 		return nil
 	}
 

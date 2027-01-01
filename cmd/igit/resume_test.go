@@ -228,6 +228,7 @@ func revParse(t *testing.T, dir string) string {
 	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "HOME="+dir)
 	out, err := cmd.Output()
 	require.NoError(t, err)
+
 	return strings.TrimSpace(string(out))
 }
 

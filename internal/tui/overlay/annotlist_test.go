@@ -107,6 +107,7 @@ func TestAnnotListOverlay_RenderPopupWidthScaling(t *testing.T) {
 					maxLine = w
 				}
 			}
+
 			assert.Equal(t, tt.wantPopup+borderCols, maxLine, tt.comment)
 		})
 	}
@@ -123,6 +124,7 @@ func TestAnnotListOverlay_RenderWidePopupFitsMoreCommentText(t *testing.T) {
 
 	render := func(ctxW int) string {
 		ctx := RenderCtx{Width: ctxW, Height: 30, Resolver: style.PlainResolver()}
+
 		return mgr.annotLst.render(ctx, mgr)
 	}
 	visibleAlpha := func(s string) int {
@@ -132,6 +134,7 @@ func TestAnnotListOverlay_RenderWidePopupFitsMoreCommentText(t *testing.T) {
 				n++
 			}
 		}
+
 		return n
 	}
 
@@ -145,6 +148,7 @@ func TestAnnotListOverlay_RenderScrollOffset(t *testing.T) {
 	for i := range items {
 		items[i] = annotItem("a.go", i+1, "+", "note")
 	}
+
 	mgr := NewManager()
 	mgr.OpenAnnotList(annotListSpec(items...))
 	mgr.annotLst.cursor = 15
@@ -344,6 +348,7 @@ func TestAnnotListOverlay_HandleKey_ScrollDown(t *testing.T) {
 	for i := range items {
 		items[i] = annotItem("a.go", i+1, "+", "note")
 	}
+
 	mgr := NewManager()
 	mgr.OpenAnnotList(annotListSpec(items...))
 	mgr.annotLst.height = 10 // maxVisible = max(min(10, 10-6), 1) = 4
@@ -352,6 +357,7 @@ func TestAnnotListOverlay_HandleKey_ScrollDown(t *testing.T) {
 	for range 4 {
 		mgr.HandleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'j'}}, keymap.ActionDown)
 	}
+
 	assert.Equal(t, 4, mgr.annotLst.cursor)
 	assert.Equal(t, 1, mgr.annotLst.offset, "offset should scroll down")
 }
@@ -361,6 +367,7 @@ func TestAnnotListOverlay_HandleKey_ScrollUp(t *testing.T) {
 	for i := range items {
 		items[i] = annotItem("a.go", i+1, "+", "note")
 	}
+
 	mgr := NewManager()
 	mgr.OpenAnnotList(annotListSpec(items...))
 	mgr.annotLst.cursor = 3
@@ -377,6 +384,7 @@ func TestAnnotListOverlay_HandleMouse_WheelMovesCursor(t *testing.T) {
 	for i := range items {
 		items[i] = annotItem("a.go", i+1, "+", "note")
 	}
+
 	mgr := NewManager()
 	mgr.OpenAnnotList(annotListSpec(items...))
 	mgr.annotLst.height = 10 // maxVisible ends up = max(min(10, 10-6), 1) = 4
@@ -412,6 +420,7 @@ func TestAnnotListOverlay_HandleMouse_WheelMovesCursor(t *testing.T) {
 		for range 4 {
 			mgr.HandleMouse(tea.MouseMsg{Button: tea.MouseButtonWheelDown, Action: tea.MouseActionPress})
 		}
+
 		assert.Equal(t, 4, mgr.annotLst.cursor)
 		assert.Equal(t, 1, mgr.annotLst.offset, "offset follows cursor past visible window")
 	})
@@ -458,6 +467,7 @@ func TestAnnotListOverlay_HandleLeftClick(t *testing.T) {
 		mgr.OpenAnnotList(annotListSpec(items...))
 		mgr.annotLst.height = 20 // maxVisible = max(min(3, 20-6), 1) = 3
 		mgr.annotLst.popupWidth = popupWidth
+
 		return mgr
 	}
 
@@ -533,6 +543,7 @@ func TestAnnotListOverlay_HandleLeftClick(t *testing.T) {
 		for i := range many {
 			many[i] = annotItem("a.go", i+1, "+", "note")
 		}
+
 		mgr.OpenAnnotList(annotListSpec(many...))
 		mgr.annotLst.height = 10 // maxVisible = 4
 		mgr.annotLst.popupWidth = popupWidth

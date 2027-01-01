@@ -17,16 +17,20 @@ func (c *CommitModel) openInProgressMenu() {
 	op := c.status.InProgress
 	if !op.Active() {
 		c.hint = "nothing in progress: no merge, rebase or cherry-pick to finish"
+
 		return
 	}
+
 	items := []overlay.MenuItem{}
 	if op.CanContinue() {
 		items = append(items, overlay.MenuItem{Key: 'c', Label: "continue, opens the message in $EDITOR", ID: "op-continue"})
 	}
+
 	label := "abort and restore the branch"
 	if op.State == gitops.StateBisecting {
 		label = "reset the bisect"
 	}
+
 	items = append(items, overlay.MenuItem{Key: 'a', Label: label, ID: "op-abort"})
 	c.overlay.OpenMenu(overlay.MenuSpec{Title: op.Label(), Items: items})
 }
@@ -41,11 +45,13 @@ func (c *CommitModel) handleInProgressMenu(choice string) (tea.Cmd, bool) {
 		cmd, err := c.repo.ContinueCmd(state)
 		if err != nil {
 			c.hint = err.Error()
+
 			return nil, true
 		}
 
 		return c.runInteractive(interactive{name: "continue " + string(state), cmd: cmd, capture: captureStderr}), true
 	}
+
 	return nil, false
 }
 
@@ -59,14 +65,17 @@ func (c *CommitModel) handleSyncAction(action keymap.Action) tea.Cmd {
 	case keymap.ActionPull:
 		if c.status.Head.Upstream == "" {
 			c.hint = "no upstream configured: set one with U on the Branches tab"
+
 			return nil
 		}
+
 		return c.runSync("pull", c.repo.PullCmd())
 	case keymap.ActionPush:
 		c.openPushMenu()
 	case keymap.ActionAbortOrContinue:
 		c.openInProgressMenu()
 	}
+
 	return nil
 }
 
@@ -74,14 +83,17 @@ func (c *CommitModel) handleSyncAction(action keymap.Action) tea.Cmd {
 func (c *CommitModel) openPushMenu() {
 	if c.status.Head.Detached || c.status.Head.Unborn {
 		c.hint = "nothing to push: check out a branch with commits first"
+
 		return
 	}
+
 	items := []overlay.MenuItem{}
 	if c.status.Head.Upstream == "" {
 		items = append(items, overlay.MenuItem{Key: 'u', Label: "push and set upstream (origin/" + c.status.Head.Name + ")", ID: "push-upstream"})
 	} else {
 		items = append(items, overlay.MenuItem{Key: 'p', Label: "push to " + c.status.Head.Upstream, ID: "push"})
 	}
+
 	items = append(items, overlay.MenuItem{Key: 'f', Label: "force push (--force-with-lease)", ID: "push-force"})
 	c.overlay.OpenMenu(overlay.MenuSpec{Title: "push " + c.status.Head.Name, Items: items})
 }
@@ -98,8 +110,10 @@ func (c *CommitModel) handlePushMenu(choice string) (tea.Cmd, bool) {
 		if c.status.Head.Upstream == "" {
 			remote = "origin"
 		}
+
 		return c.runSync("force push", c.repo.PushCmd(gitops.PushOpts{Remote: remote, ForceWithLease: true})), true
 	}
+
 	return nil, false
 }
 

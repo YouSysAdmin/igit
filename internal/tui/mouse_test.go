@@ -159,7 +159,7 @@ func TestModel_hitTest(t *testing.T) {
 }
 
 // mouseTestModel builds a Model with known layout dimensions, a diff loaded
-// into the viewport, and a multi-file tree. suitable for exercising
+// into the viewport, and a multi-file tree. Suitable for exercising
 // handleMouse routing end-to-end. caller may tweak any grouped state after
 // the call, e.g. m.layout.focus.
 func mouseTestModel(t *testing.T, files []string, diffs map[string][]git.DiffLine) Model {
@@ -176,6 +176,7 @@ func mouseTestModel(t *testing.T, files []string, diffs map[string][]git.DiffLin
 			m.file.lines = d
 		}
 	}
+
 	return m
 }
 
@@ -189,8 +190,8 @@ func wheelMsg(button tea.MouseButton, x, y int, shift bool) tea.MouseMsg {
 
 // updateWheelAndFlush dispatches a wheel event through Update, then dispatches
 // the resulting wheelDebounceMsg (if any) so the test sees the final post-flush
-// state. mirrors what bubbletea does after wheelRenderDelay idle: the latest
-// debounce tick fires, the cursor pins and the diff re-renders. tests that
+// state. Mirrors what bubbletea does after wheelRenderDelay idle: the latest
+// debounce tick fires, the cursor pins and the diff re-renders. Tests that
 // want to observe burst-time state (pre-flush) should call Update directly
 // instead.
 //
@@ -205,12 +206,15 @@ func updateWheelAndFlush(t *testing.T, m Model, msg tea.MouseMsg) Model {
 	if cmd == nil {
 		return model
 	}
+
 	produced := cmd()
 	debounceMsg, ok := produced.(wheelDebounceMsg)
 	if !ok {
 		t.Fatalf("updateWheelAndFlush: wheel handler returned non-wheelDebounceMsg cmd: %T", produced)
 	}
+
 	result, _ = model.Update(debounceMsg)
+
 	return result.(Model)
 }
 
@@ -226,18 +230,19 @@ func TestModel_HandleMouse_WheelInDiff(t *testing.T) {
 	for i := range lines {
 		lines[i] = git.DiffLine{NewNum: i + 1, Content: "line", ChangeType: git.ChangeContext}
 	}
+
 	m := mouseTestModel(t, []string{"a.go"}, map[string][]git.DiffLine{"a.go": lines})
 	m.file.lines = lines
 	m.layout.viewport.SetContent(m.renderDiff())
 
-	// wheel-down scrolls the viewport by wheelStep. the cursor at line 0
+	// wheel-down scrolls the viewport by wheelStep. The cursor at line 0
 	// is now above the visible range and is pinned to the new top after the
 	// debounce flush (the pin is deferred so the per-event path stays O(1)).
 	model := updateWheelAndFlush(t, m, wheelMsg(tea.MouseButtonWheelDown, 60, 10, false))
 	assert.Equal(t, wheelStep, model.layout.viewport.YOffset, "wheel-down must scroll viewport by wheelStep")
 	assert.Equal(t, wheelStep, model.nav.diffCursor, "cursor must pin to top of visible range when scrolled off-screen")
 
-	// wheel-up scrolls the viewport back. cursor at line 3 stays in view, so it does not move.
+	// wheel-up scrolls the viewport back. Cursor at line 3 stays in view, so it does not move.
 	model = updateWheelAndFlush(t, model, wheelMsg(tea.MouseButtonWheelUp, 60, 10, false))
 	assert.Equal(t, 0, model.layout.viewport.YOffset, "wheel-up must scroll viewport back to the top")
 	assert.Equal(t, wheelStep, model.nav.diffCursor, "cursor stays put when its visual range still overlaps the viewport")
@@ -250,6 +255,7 @@ func TestModel_HandleMouse_WheelInDiff_CursorStaysWhenInView(t *testing.T) {
 	for i := range lines {
 		lines[i] = git.DiffLine{NewNum: i + 1, Content: "line", ChangeType: git.ChangeContext}
 	}
+
 	m := mouseTestModel(t, []string{"a.go"}, map[string][]git.DiffLine{"a.go": lines})
 	m.file.lines = lines
 	m.layout.viewport.SetContent(m.renderDiff())
@@ -263,12 +269,13 @@ func TestModel_HandleMouse_WheelInDiff_CursorStaysWhenInView(t *testing.T) {
 
 func TestModel_HandleMouse_WheelInDiff_NoopWhenContentFits(t *testing.T) {
 	// when the entire diff fits in the viewport (TotalLineCount <= Height),
-	// there is no room to scroll and wheel events become no-ops. cursor and
+	// there is no room to scroll and wheel events become no-ops. Cursor and
 	// YOffset both stay put.
 	lines := make([]git.DiffLine, 5)
 	for i := range lines {
 		lines[i] = git.DiffLine{NewNum: i + 1, Content: "line", ChangeType: git.ChangeContext}
 	}
+
 	m := mouseTestModel(t, []string{"a.go"}, map[string][]git.DiffLine{"a.go": lines})
 	m.file.lines = lines
 	m.layout.viewport.SetContent(m.renderDiff())
@@ -281,11 +288,12 @@ func TestModel_HandleMouse_WheelInDiff_NoopWhenContentFits(t *testing.T) {
 
 func TestModel_HandleMouse_WheelUp_PinsCursorToBottom(t *testing.T) {
 	// wheel-up when cursor is below the new viewport range must pin the cursor
-	// to the bottommost visible row. exercises the targetRow=viewBottom branch.
+	// to the bottommost visible row. Exercises the targetRow=viewBottom branch.
 	lines := make([]git.DiffLine, 60)
 	for i := range lines {
 		lines[i] = git.DiffLine{NewNum: i + 1, Content: "line", ChangeType: git.ChangeContext}
 	}
+
 	m := mouseTestModel(t, []string{"a.go"}, map[string][]git.DiffLine{"a.go": lines})
 	m.file.lines = lines
 	m.layout.viewport.SetContent(m.renderDiff())
@@ -309,6 +317,7 @@ func TestModel_HandleMouse_WheelDown_NoopAtMaxOffset(t *testing.T) {
 	for i := range lines {
 		lines[i] = git.DiffLine{NewNum: i + 1, Content: "line", ChangeType: git.ChangeContext}
 	}
+
 	m := mouseTestModel(t, []string{"a.go"}, map[string][]git.DiffLine{"a.go": lines})
 	m.file.lines = lines
 	m.layout.viewport.SetContent(m.renderDiff())
@@ -327,12 +336,13 @@ func TestModel_HandleMouse_WheelInWrapMode_CursorAboveViewport(t *testing.T) {
 	// in wrap mode, when wheel-down scrolls the viewport so that the cursor's first
 	// visual row (marker row) is entirely above the new viewTop, the cursor must pin
 	// to the first line whose marker row is within the new viewport.
-	// this exercises the cursorTop < viewTop && cursorBottom < viewTop path.
+	// This exercises the cursorTop < viewTop && cursorBottom < viewTop path.
 	lines := make([]git.DiffLine, 40)
 	lines[0] = git.DiffLine{NewNum: 1, Content: strings.Repeat("X", 90), ChangeType: git.ChangeContext}
 	for i := 1; i < len(lines); i++ {
 		lines[i] = git.DiffLine{NewNum: i + 1, Content: "short", ChangeType: git.ChangeContext}
 	}
+
 	m := mouseTestModel(t, []string{"a.go"}, map[string][]git.DiffLine{"a.go": lines})
 	m.file.lines = lines
 	m.modes.wrap = true
@@ -353,16 +363,17 @@ func TestModel_HandleMouse_WheelInWrapMode_StraddlePinsToNextLine(t *testing.T) 
 	// in wrap mode, when wheel-down scrolls the viewport so that viewTop lands
 	// INSIDE the cursor line's wrapped span (cursorTop < viewTop <= cursorBottom),
 	// the cursor must advance past the continuation rows to the next line.
-	// this exercises the cursorBottom+1 straddle branch in pinDiffCursorTo.
+	// This exercises the cursorBottom+1 straddle branch in pinDiffCursorTo.
 	//
 	// mouseTestModel layout: width=120, treeWidth=36, wrapWidth about 77 chars/row.
-	// a 350-char line wraps to 5 rows (rows 0-4), so cursorBottom=4 > wheelStep=3.
+	// A 350-char line wraps to 5 rows (rows 0-4), so cursorBottom=4 > wheelStep=3.
 	// after wheel-down, viewTop=3 lands inside rows 0-4 -> straddle fires.
 	lines := make([]git.DiffLine, 40)
 	lines[0] = git.DiffLine{NewNum: 1, Content: strings.Repeat("X", 350), ChangeType: git.ChangeContext}
 	for i := 1; i < len(lines); i++ {
 		lines[i] = git.DiffLine{NewNum: i + 1, Content: "short", ChangeType: git.ChangeContext}
 	}
+
 	m := mouseTestModel(t, []string{"a.go"}, map[string][]git.DiffLine{"a.go": lines})
 	m.file.lines = lines
 	m.modes.wrap = true
@@ -386,6 +397,7 @@ func TestModel_HandleMouse_ShiftWheelHalfPage(t *testing.T) {
 	for i := range lines {
 		lines[i] = git.DiffLine{NewNum: i + 1, Content: "line", ChangeType: git.ChangeContext}
 	}
+
 	m := mouseTestModel(t, []string{"a.go"}, map[string][]git.DiffLine{"a.go": lines})
 	m.file.lines = lines
 	m.layout.viewport = viewport.New(80, 20) // Height=20 so half-page = 10
@@ -463,7 +475,7 @@ func TestModel_HandleMouse_WheelInTreeMovesTreeCursor(t *testing.T) {
 
 	t.Run("tree wheel does not touch diff wheelState", func(t *testing.T) {
 		// negative invariant: the hitTree branch is independent of the
-		// diff-pane debounce state. a change that accidentally bumped
+		// diff-pane debounce state. A change that accidentally bumped
 		// wheel.gen or set wheel.renderPending in the tree path would
 		// silently extend a later diff-pane debounce.
 		m := mouseTestModel(t, files, diffs)
@@ -533,6 +545,7 @@ func TestModel_HandleMouse_LeftClickInDiff(t *testing.T) {
 	for i := range lines {
 		lines[i] = git.DiffLine{NewNum: i + 1, Content: "line", ChangeType: git.ChangeContext}
 	}
+
 	m := mouseTestModel(t, []string{"a.go"}, map[string][]git.DiffLine{"a.go": lines})
 	m.file.lines = lines
 	m.layout.focus = paneTree // click should flip focus to diff
@@ -547,14 +560,15 @@ func TestModel_HandleMouse_LeftClickInDiff(t *testing.T) {
 
 func TestModel_HandleMouse_LeftClickInDiffWithScrolledViewport(t *testing.T) {
 	// verifies the full clickDiff formula: row = (y - diffTopRow()) + YOffset.
-	// a YOffset > 0 case guards the
-	// scroll-adjusted click mapping. without this, clicks on a scrolled
+	// A YOffset > 0 case guards the
+	// scroll-adjusted click mapping. Without this, clicks on a scrolled
 	// viewport could silently drop the YOffset term and land on the wrong
 	// diff line.
 	lines := make([]git.DiffLine, 60)
 	for i := range lines {
 		lines[i] = git.DiffLine{NewNum: i + 1, Content: "line", ChangeType: git.ChangeContext}
 	}
+
 	m := mouseTestModel(t, []string{"a.go"}, map[string][]git.DiffLine{"a.go": lines})
 	m.file.lines = lines
 	m.layout.viewport.SetContent(m.renderDiff())
@@ -607,8 +621,8 @@ func TestModel_HandleMouse_LeftClickSetsCursorOnAnnotation(t *testing.T) {
 
 func TestModel_HandleMouse_LeftClickOnDeleteOnlyPlaceholderDoesNotLandOnAnnotation(t *testing.T) {
 	// in collapsed mode, a delete-only hunk renders a single "N lines deleted" placeholder
-	// placeholder. annotations on the underlying removed lines are NOT rendered
-	// (see renderCollapsedDiff). clicking the placeholder must not set
+	// placeholder. Annotations on the underlying removed lines are NOT rendered
+	// (see renderCollapsedDiff). Clicking the placeholder must not set
 	// onAnnotationRow, mirroring keyboard navigation guarded by
 	// TestModel_CollapsedCursorDownSkipsPlaceholderAnnotation.
 	lines := []git.DiffLine{
@@ -644,7 +658,7 @@ func TestModel_HandleMouse_LeftClickInTreeSelectsAndLoads(t *testing.T) {
 	m := mouseTestModel(t, files, diffs)
 	m.layout.focus = paneDiff
 
-	// treeTopRow=1. entries render at rows 1,2,3 -> click y=3 hits entry at visible row 2 (c.go or b.go depending on layout)
+	// treeTopRow=1. Entries render at rows 1,2,3 -> click y=3 hits entry at visible row 2 (c.go or b.go depending on layout)
 	result, cmd := m.Update(leftPressAt(5, 3))
 	model := result.(Model)
 	assert.Equal(t, paneTree, model.layout.focus, "click in tree must set focus to paneTree")
@@ -840,6 +854,7 @@ func TestModel_HandleMouse_WheelScrollsInfoOverlay(t *testing.T) {
 	for range 20 {
 		commits = append(commits, git.CommitInfo{Hash: "abc", Author: "a", Subject: "subject", Body: "body"})
 	}
+
 	mgr.OpenInfo(overlay.InfoSpec{CommitsApplicable: true, CommitsLoaded: true, Commits: commits})
 	ctx := overlay.RenderCtx{Width: m.layout.width, Height: m.layout.height, Resolver: m.resolver}
 	_ = mgr.Compose(makeOverlayBase(m.layout.width, m.layout.height), ctx)
@@ -908,6 +923,7 @@ func makeOverlayBase(width, height int) string {
 	for i := range lines {
 		lines[i] = line
 	}
+
 	return strings.Join(lines, "\n")
 }
 
@@ -930,7 +946,7 @@ func TestModel_HandleMouse_ClickConfirmsThemeSelect(t *testing.T) {
 
 	// themeselect layout with 3 entries on a 120x40 viewport: popup spans rows
 	// 15-23 (9 rows total = top border, top pad, filter, blank, 3 entries, bot
-	// pad, bot border). entries are at screen y=19, 20, 21. click the second
+	// pad, bot border). Entries are at screen y=19, 20, 21. click the second
 	// entry ("dracula") so confirmThemeByName changes activeThemeName from its
 	// initial "igit".
 	clickX, clickY := 60, 20
@@ -967,7 +983,7 @@ func TestModel_HandleMouse_ClickJumpsAnnotList(t *testing.T) {
 	_ = mgr.Compose(makeOverlayBase(m.layout.width, m.layout.height), ctx)
 
 	// annotlist layout with 5 items on a 120x40 viewport: popup width = 70,
-	// popup height = 5 items + 4 chrome = 9 rows. centered at startX=(120-70)/2=25,
+	// popup height = 5 items + 4 chrome = 9 rows. Centered at startX=(120-70)/2=25,
 	// startY=(40-9)/2=15. items[2] (b.go, the cross-file target) is at screen
 	// y = startY + 2 + 2 = 19.
 	clickX, clickY := 60, 19
@@ -976,7 +992,7 @@ func TestModel_HandleMouse_ClickJumpsAnnotList(t *testing.T) {
 
 	assert.False(t, model.overlay.Active(), "jump outcome closes the overlay")
 	// cross-file target (b.go != current a.go) - jumpToAnnotationTarget must
-	// set pendingAnnotJump before loadSelectedIfChanged fires. this is the
+	// set pendingAnnotJump before loadSelectedIfChanged fires. This is the
 	// real Model-side effect. Manager.HandleMouse alone would not set it.
 	require.NotNil(t, model.pendingAnnotJump, "jumpToAnnotationTarget must set pendingAnnotJump for cross-file target")
 	assert.Equal(t, "b.go", model.pendingAnnotJump.File)
@@ -1021,13 +1037,14 @@ func TestModel_HandleMouse_StdinModeTreeHiddenClickLandsOnDiff(t *testing.T) {
 
 func TestModel_HandleMouse_WheelDeferredRender_SchedulesDebounceWhenYOffsetChanges(t *testing.T) {
 	// when a wheel event shifts YOffset, both the cursor pin AND the render are
-	// deferred to handleWheelDebounce. the wheel handler returns a tea.Tick
-	// command carrying the current gen. the per-event path is O(1) so a burst
+	// deferred to handleWheelDebounce. The wheel handler returns a tea.Tick
+	// command carrying the current gen. The per-event path is O(1) so a burst
 	// of events doesn't queue behind expensive per-event work.
 	lines := make([]git.DiffLine, 60)
 	for i := range lines {
 		lines[i] = git.DiffLine{NewNum: i + 1, Content: "line", ChangeType: git.ChangeContext}
 	}
+
 	m := mouseTestModel(t, []string{"a.go"}, map[string][]git.DiffLine{"a.go": lines})
 	m.file.lines = lines
 	m.layout.viewport.SetContent(m.renderDiff())
@@ -1054,6 +1071,7 @@ func TestModel_HandleMouse_WheelDeferredRender_NoDebounceWhenYOffsetCannotChange
 	for i := range lines {
 		lines[i] = git.DiffLine{NewNum: i + 1, Content: "line", ChangeType: git.ChangeContext}
 	}
+
 	m := mouseTestModel(t, []string{"a.go"}, map[string][]git.DiffLine{"a.go": lines})
 	m.file.lines = lines
 	m.layout.viewport.SetContent(m.renderDiff())
@@ -1072,7 +1090,7 @@ func TestModel_HandleMouse_WheelDeferredRender_NoDebounceWhenYOffsetCannotChange
 func TestModel_HandleMouse_WheelDebounceMsg_RendersOnMatchingGen(t *testing.T) {
 	// wheelDebounceMsg with matching gen and renderPending=true flushes the
 	// deferred cursor pin AND diff render, then clears renderPending +
-	// tickInFlight. all four side effects must be observable: state flags
+	// tickInFlight. All four side effects must be observable: state flags
 	// clear, cursor pins, AND the viewport content reflects the post-pin
 	// render (asserting against viewport.View() catches the case where
 	// SetContent(renderDiff()) is removed from flushWheelPending).
@@ -1083,6 +1101,7 @@ func TestModel_HandleMouse_WheelDebounceMsg_RendersOnMatchingGen(t *testing.T) {
 	for i := range lines {
 		lines[i] = git.DiffLine{NewNum: i + 1, Content: fmt.Sprintf("line %d", i), ChangeType: git.ChangeContext}
 	}
+
 	m := mouseTestModel(t, []string{"a.go"}, map[string][]git.DiffLine{"a.go": lines})
 	m.file.lines = lines
 	// initial render with cursor at 0, YOffset=0 - establishes the baseline
@@ -1111,7 +1130,7 @@ func TestModel_HandleMouse_WheelDebounceMsg_RendersOnMatchingGen(t *testing.T) {
 	// the deferred SetContent(renderDiff()) ran during flushWheelPending, so
 	// viewport.View() must now reflect the post-pin state - at minimum,
 	// scrolled lines (YOffset+wheelStep) are visible where pre-burst lines
-	// used to be. without the assertion, removing SetContent from
+	// used to be. Without the assertion, removing SetContent from
 	// flushWheelPending would still pass the flag/cursor checks above.
 	postContent := model.layout.viewport.View()
 	assert.NotEqual(t, preContent, postContent, "matching debounce msg must re-render viewport content via SetContent(renderDiff())")
@@ -1122,13 +1141,14 @@ func TestModel_HandleMouse_WheelDebounceMsg_SkipsRenderWhenCursorStaysInView(t *
 	// when the burst left the cursor inside the viewport (pinDiffCursorTo
 	// returns false), the deferred flush must skip the expensive
 	// SetContent(renderDiff()) - the existing viewport content already
-	// has the correct cursor highlight. only the state flags clear.
-	// without this gate, every wheel-burst-then-flush forces a redundant
+	// has the correct cursor highlight. Only the state flags clear.
+	// Without this gate, every wheel-burst-then-flush forces a redundant
 	// full-diff render even on short bursts where nothing visually changed.
 	lines := make([]git.DiffLine, 60)
 	for i := range lines {
 		lines[i] = git.DiffLine{NewNum: i + 1, Content: fmt.Sprintf("line %d", i), ChangeType: git.ChangeContext}
 	}
+
 	m := mouseTestModel(t, []string{"a.go"}, map[string][]git.DiffLine{"a.go": lines})
 	m.file.lines = lines
 	m.layout.viewport.SetContent(m.renderDiff())
@@ -1154,7 +1174,7 @@ func TestModel_HandleMouse_WheelDebounceMsg_SkipsRenderWhenCursorStaysInView(t *
 
 func TestModel_HandleMouse_WheelDebounceMsg_StaleGenReschedules(t *testing.T) {
 	// a debounce msg whose gen lags the current wheel gen represents an older
-	// burst tick that arrived while the burst is still going. it must NOT
+	// burst tick that arrived while the burst is still going. It must NOT
 	// render or clear state, but it MUST reschedule a new tick for the
 	// current gen - otherwise the burst would never get a flush after the
 	// initial tick fires stale (only one tick is in flight at a time).
@@ -1197,15 +1217,16 @@ func TestModel_HandleMouse_WheelDebounceMsg_NoopWhenRenderNotPending(t *testing.
 
 func TestModel_HandleMouse_WheelBurst_OppositeDirectionProcessesImmediately(t *testing.T) {
 	// a wheel-up event arriving during a wheel-down
-	// burst must NOT wait for buffered events' renders to complete. each wheel
+	// burst must NOT wait for buffered events' renders to complete. Each wheel
 	// event shifts YOffset synchronously and defers cursor pin + renderDiff to
-	// a single debounce tick. only the first wheel of a burst schedules a tea
+	// a single debounce tick. Only the first wheel of a burst schedules a tea
 	// Tick (subsequent wheels just bump gen) so per-event message count is
 	// O(1) regardless of burst length.
 	lines := make([]git.DiffLine, 200)
 	for i := range lines {
 		lines[i] = git.DiffLine{NewNum: i + 1, Content: "line", ChangeType: git.ChangeContext}
 	}
+
 	m := mouseTestModel(t, []string{"a.go"}, map[string][]git.DiffLine{"a.go": lines})
 	m.file.lines = lines
 	m.layout.viewport.SetContent(m.renderDiff())
@@ -1224,12 +1245,13 @@ func TestModel_HandleMouse_WheelBurst_OppositeDirectionProcessesImmediately(t *t
 			assert.Nil(t, cmd, "wheel #%d must not schedule a new tick while one is already in flight", i)
 		}
 	}
+
 	require.Equal(t, 5*wheelStep, model.layout.viewport.YOffset, "five wheel-down events must scroll by 5*wheelStep")
 	assert.True(t, model.wheel.tickInFlight, "tickInFlight must stay true while the burst is alive")
 
-	// wheel-up arrives mid-burst (gen=1 tick is still in flight). the up event
+	// wheel-up arrives mid-burst (gen=1 tick is still in flight). The up event
 	// shifts YOffset immediately and bumps gen to 6 - no new tick scheduled
-	// because tickInFlight is still true. the in-flight gen=1 tick will fire
+	// because tickInFlight is still true. The in-flight gen=1 tick will fire
 	// stale and reschedule itself for gen 6.
 	result, cmd := model.Update(wheelMsg(tea.MouseButtonWheelUp, 60, 10, false))
 	model = result.(Model)
@@ -1247,7 +1269,7 @@ func TestModel_HandleMouse_WheelBurst_OppositeDirectionProcessesImmediately(t *t
 	require.True(t, ok)
 	assert.Equal(t, 6, rescheduled.gen, "rescheduled tick must target current gen")
 
-	// rescheduled gen=6 tick fires - burst has settled. flushes pin + render
+	// rescheduled gen=6 tick fires - burst has settled. Flushes pin + render
 	// and clears tickInFlight so the next burst's first wheel can schedule
 	// fresh.
 	result, _ = model.Update(wheelDebounceMsg{gen: 6})
@@ -1259,13 +1281,14 @@ func TestModel_HandleMouse_WheelBurst_OppositeDirectionProcessesImmediately(t *t
 func TestModel_HandleKey_FlushesPendingWheelBeforeAction(t *testing.T) {
 	// handleKey calls flushWheelPending at the top so cursor-relative key
 	// actions (j/k, save annotation, search) read a freshly pinned cursor
-	// rather than the stale pre-burst value. without this flush the deferred
+	// rather than the stale pre-burst value. Without this flush the deferred
 	// debounce would arrive after the key action, potentially yanking the
 	// cursor back to a viewport edge.
 	lines := make([]git.DiffLine, 60)
 	for i := range lines {
 		lines[i] = git.DiffLine{NewNum: i + 1, Content: "line", ChangeType: git.ChangeContext}
 	}
+
 	m := mouseTestModel(t, []string{"a.go"}, map[string][]git.DiffLine{"a.go": lines})
 	m.file.lines = lines
 	m.layout.viewport.SetContent(m.renderDiff())
@@ -1292,12 +1315,13 @@ func TestModel_HandleKey_FlushesPendingWheelBeforeAction(t *testing.T) {
 func TestModel_HandleResize_FlushesPendingWheelBeforeSync(t *testing.T) {
 	// handleResize calls flushWheelPending before syncViewportToCursor so the
 	// post-resize viewport anchors at the wheeled-to position rather than the
-	// pre-burst cursor. without this flush syncViewportToCursor would scroll
+	// pre-burst cursor. Without this flush syncViewportToCursor would scroll
 	// back to where the cursor used to live and lose the wheel scroll.
 	lines := make([]git.DiffLine, 60)
 	for i := range lines {
 		lines[i] = git.DiffLine{NewNum: i + 1, Content: "line", ChangeType: git.ChangeContext}
 	}
+
 	m := mouseTestModel(t, []string{"a.go"}, map[string][]git.DiffLine{"a.go": lines})
 	m.file.lines = lines
 	m.layout.viewport.SetContent(m.renderDiff())
@@ -1309,7 +1333,7 @@ func TestModel_HandleResize_FlushesPendingWheelBeforeSync(t *testing.T) {
 	require.Positive(t, wheeledOffset, "wheel must advance YOffset for the test to be meaningful")
 
 	// a window resize at the same dimensions still routes through handleResize
-	// and exercises the flush path. the values match the testModel defaults so
+	// and exercises the flush path. The values match the testModel defaults so
 	// no layout state actually changes - only the flush effect is observable.
 	result, _ = model.Update(tea.WindowSizeMsg{Width: model.layout.width, Height: model.layout.height})
 	model = result.(Model)
@@ -1328,6 +1352,7 @@ func TestModel_HandleBlameLoaded_FlushesPendingWheelBeforeSync(t *testing.T) {
 	for i := range lines {
 		lines[i] = git.DiffLine{NewNum: i + 1, Content: "line", ChangeType: git.ChangeContext}
 	}
+
 	m := mouseTestModel(t, []string{"a.go"}, map[string][]git.DiffLine{"a.go": lines})
 	m.file.lines = lines
 	m.modes.showBlame = true

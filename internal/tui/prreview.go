@@ -60,6 +60,7 @@ type PRReviewer interface {
 	Describe() string // e.g. "PR #12: title"
 	Plan(ctx context.Context, annots []annot.Annotation) (PRPlan, error)
 	Submit(ctx context.Context, event PREvent, annots []annot.Annotation) (PRSubmission, error)
+
 	// Verdicts lists the events the service accepts, in menu order. The quit
 	// menu offers only these.
 	Verdicts() []PREvent
@@ -108,7 +109,7 @@ func (m Model) PRSubmission() *PRSubmission { return m.pr.result }
 func (m Model) PRPosted() []annot.Annotation { return m.pr.posted }
 
 // handleQuitWithPR intercepts quit in a pull-request session that has
-// annotations: instead of leaving, it opens the submit menu. handled is false
+// annotations: instead of leaving, it opens the submit menu. Handled is false
 // when there is nothing to post or the user already declined.
 func (m Model) handleQuitWithPR() (Model, bool) {
 	if m.pr.reviewer == nil || m.pr.skip {
@@ -130,28 +131,35 @@ func (m Model) handleQuitWithPR() (Model, bool) {
 			title += fmt.Sprintf(" (%d in the body)", plan.InBody)
 		}
 	}
+
 	offered := m.pr.reviewer.Verdicts()
 	items := make([]overlay.MenuItem, 0, len(prVerdictItems)+1)
 	for _, v := range prVerdictItems {
 		if !slices.Contains(offered, v.event) {
 			continue
 		}
+
 		// a review that found nothing still carries a verdict, but a comment
 		// with neither comments nor a body is one both services reject
 		if n == 0 && v.event == PRComment {
 			continue
 		}
+
 		items = append(items, v.item)
 	}
+
 	skip := "Quit without posting"
 	if n == 0 {
 		skip = "Quit without a verdict"
 	}
+
 	items = append(items, overlay.MenuItem{Key: 's', Label: skip, ID: prMenuSkip})
 	if len(items) == 1 {
 		return m, false // only the way out is left, so leaving is what q means
 	}
+
 	m.overlay.OpenMenu(overlay.MenuSpec{Title: title, Items: items})
+
 	return m, true
 }
 
@@ -162,6 +170,7 @@ func (m Model) handlePRMenuChoice(id string) (tea.Model, tea.Cmd) {
 	switch id {
 	case prMenuSkip:
 		m.pr.skip = true
+
 		return m, tea.Quit
 	case prMenuComment:
 		event = PRComment
@@ -172,11 +181,14 @@ func (m Model) handlePRMenuChoice(id string) (tea.Model, tea.Cmd) {
 	default:
 		return m, nil
 	}
+
 	m.pr.submitting = true
 	m.pr.hint = "posting review to " + m.pr.reviewer.Describe() + "…"
 	reviewer, annots := m.pr.reviewer, m.pendingAnnotations()
+
 	return m, func() tea.Msg {
 		sub, err := reviewer.Submit(context.Background(), event, annots)
+
 		return prSubmittedMsg{sub: sub, annots: annots, err: err}
 	}
 }
@@ -189,6 +201,7 @@ func (m Model) handlePRSubmitted(msg prSubmittedMsg) (tea.Model, tea.Cmd) {
 	m.pr.hint = ""
 	if msg.err == nil {
 		m.recordPosted(msg.sub, msg.annots)
+
 		return m, tea.Quit
 	}
 
@@ -237,5 +250,6 @@ func (m Model) Annotations() []annot.Annotation {
 	for _, f := range m.store.Files() {
 		out = append(out, m.store.Get(f)...)
 	}
+
 	return out
 }

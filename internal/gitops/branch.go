@@ -36,6 +36,7 @@ func (g *Git) Branches(ctx context.Context) ([]Branch, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	return parseBranches(out), nil
 }
 
@@ -47,13 +48,16 @@ func parseBranches(out string) []Branch {
 		if line == "" {
 			continue
 		}
+
 		f := strings.Split(line, "\x1f")
 		if len(f) < 8 {
 			continue
 		}
+
 		if len(f) > 8 && f[8] != "" {
 			continue // symbolic ref such as origin/HEAD
 		}
+
 		b := Branch{
 			Head:     f[0] == "*",
 			Name:     f[2],
@@ -65,24 +69,29 @@ func parseBranches(out string) []Branch {
 		if ts, err := strconv.ParseInt(f[6], 10, 64); err == nil {
 			b.Date = time.Unix(ts, 0)
 		}
+
 		track := f[4]
 		if track == "[gone]" {
 			b.UpstreamGone = true
 		}
+
 		for _, m := range trackRe.FindAllStringSubmatch(track, -1) {
 			if m[1] != "" {
 				b.Ahead, _ = strconv.Atoi(m[1])
 			}
+
 			if m[2] != "" {
 				b.Behind, _ = strconv.Atoi(m[2])
 			}
 		}
+
 		if b.Remote {
 			remote = append(remote, b)
 		} else {
 			local = append(local, b)
 		}
 	}
+
 	return append(local, remote...)
 }
 
@@ -105,10 +114,12 @@ func (g *Git) CheckoutRemote(ctx context.Context, remoteRef string) error {
 	if err != nil {
 		return err
 	}
+
 	local := localBranchFor(remoteRef, remotes)
 	if local == "" {
 		return fmt.Errorf("checkout %s: no remote owns this branch", remoteRef)
 	}
+
 	if g.hasLocalBranch(ctx, local) {
 		return g.Checkout(ctx, local)
 	}
@@ -128,9 +139,11 @@ func localBranchFor(remoteRef string, remotes []string) string {
 			best = r
 		}
 	}
+
 	if best == "" {
 		return ""
 	}
+
 	return strings.TrimPrefix(remoteRef, best+"/")
 }
 
@@ -171,9 +184,11 @@ func (g *Git) CreateBranch(ctx context.Context, name, base string, checkout bool
 	} else {
 		args = []string{"branch", name}
 	}
+
 	if base != "" {
 		args = append(args, g.branchRef(ctx, base))
 	}
+
 	_, err := g.Run(ctx, git.RunOpts{GlobPathspecs: true}, args...)
 
 	return err
@@ -185,13 +200,16 @@ func (g *Git) DeleteBranch(ctx context.Context, name string, force bool) error {
 	if force {
 		flag = "-D"
 	}
+
 	_, err := g.Run(ctx, git.RunOpts{}, "branch", flag, name)
+
 	return err
 }
 
 // RenameBranch renames a local branch.
 func (g *Git) RenameBranch(ctx context.Context, oldName, newName string) error {
 	_, err := g.Run(ctx, git.RunOpts{}, "branch", "--move", oldName, newName)
+
 	return err
 }
 
@@ -210,7 +228,9 @@ func (g *Git) Merge(ctx context.Context, name string, o MergeOpts) error {
 	case o.NoFF:
 		args = append(args, "--no-ff")
 	}
+
 	_, err := g.Run(ctx, git.RunOpts{GlobPathspecs: true, ExtraEnv: []string{"GIT_MERGE_AUTOEDIT=no"}}, append(args, g.branchRef(ctx, name))...)
+
 	return err
 }
 
@@ -229,6 +249,7 @@ func (g *Git) Rebase(ctx context.Context, onto string, o RebaseOpts) error {
 	if o.Autostash {
 		args = append(args, "--autostash")
 	}
+
 	// the sequence editor is never needed for a plain rebase, pin it to a no-op
 	// so a configured interactive editor cannot capture the terminal
 	opts := git.RunOpts{GlobPathspecs: true, ExtraEnv: []string{"GIT_SEQUENCE_EDITOR=:", "GIT_EDITOR=:"}}
@@ -253,13 +274,16 @@ func (g *Git) Reset(ctx context.Context, ref string, mode ResetMode) error {
 	if mode == "" {
 		mode = ResetMixed
 	}
+
 	_, err := g.Run(ctx, git.RunOpts{}, "reset", "-q", string(mode), g.branchRef(ctx, ref), "--")
+
 	return err
 }
 
 // SetUpstream points branch at remote/remoteBranch.
 func (g *Git) SetUpstream(ctx context.Context, branch, remote, remoteBranch string) error {
 	_, err := g.Run(ctx, git.RunOpts{}, "branch", fmt.Sprintf("--set-upstream-to=%s/%s", remote, remoteBranch), branch)
+
 	return err
 }
 
@@ -269,11 +293,13 @@ func (g *Git) Remotes(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	var names []string
 	for line := range strings.SplitSeq(strings.TrimSpace(out), "\n") {
 		if line != "" {
 			names = append(names, line)
 		}
 	}
+
 	return names, nil
 }

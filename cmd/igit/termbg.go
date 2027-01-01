@@ -12,7 +12,7 @@ import (
 )
 
 // maskedTerm is the TERM value reported to termenv when the real TERM belongs
-// to tmux. any plain xterm value works - it only needs to not match termenv's
+// to tmux. Any plain xterm value works - it only needs to not match termenv's
 // multiplexer prefixes so the OSC query path stays enabled.
 const maskedTerm = "xterm-256color"
 
@@ -32,32 +32,37 @@ func detectDarkBackground() bool {
 	if !insideTmux(os.Getenv("TMUX"), os.Getenv("TERM"), os.Getenv("TERM_PROGRAM")) {
 		return termenv.HasDarkBackground()
 	}
+
 	if dark, ok := parseTmuxClientTheme(tmuxClientTheme()); ok {
 		return dark
 	}
+
 	if dark, ok := pickTmuxClientTheme(tmuxClientThemes()); ok {
 		return dark
 	}
+
 	return termenv.NewOutput(os.Stdout, termenv.WithEnvironment(tmuxEnviron{})).HasDarkBackground()
 }
 
 // insideTmux reports whether the process runs inside tmux: the $TMUX socket
 // variable is the canonical signal. TERM=tmux-* and TERM=screen-* with
-// TERM_PROGRAM=tmux cover environments that scrub $TMUX. plain GNU screen is
+// TERM_PROGRAM=tmux cover environments that scrub $TMUX. Plain GNU screen is
 // excluded - it does not answer OSC 11, so masking TERM would only add a
 // query round-trip.
 func insideTmux(tmuxSocket, term, termProgram string) bool {
 	if tmuxSocket != "" {
 		return true
 	}
+
 	if strings.HasPrefix(term, "tmux") {
 		return true
 	}
+
 	return strings.HasPrefix(term, "screen") && termProgram == "tmux"
 }
 
-// tmuxClientTheme asks tmux for the current client's reported theme. returns
-// the raw output. empty on error, timeout, or when the format is unknown
+// tmuxClientTheme asks tmux for the current client's reported theme. Returns
+// the raw output. Empty on error, timeout, or when the format is unknown
 // (tmux < 3.5 expands unknown formats to an empty string).
 func tmuxClientTheme() string {
 	ctx, cancel := context.WithTimeout(context.Background(), tmuxQueryTimeout)
@@ -66,11 +71,12 @@ func tmuxClientTheme() string {
 	if err != nil {
 		return ""
 	}
+
 	return string(out)
 }
 
 // tmuxClientThemes asks tmux for every server client's reported theme, one
-// "<activity-epoch> <theme>" line per client. returns the raw output. empty
+// "<activity-epoch> <theme>" line per client. Returns the raw output. Empty
 // on error, timeout, or when the format is unknown (tmux < 3.5 expands
 // unknown formats to an empty string).
 func tmuxClientThemes() string {
@@ -80,13 +86,14 @@ func tmuxClientThemes() string {
 	if err != nil {
 		return ""
 	}
+
 	return string(out)
 }
 
 // pickTmuxClientTheme scans tmuxClientThemes output and returns the theme of
 // the most recently active client that reports one. Clients with no theme
 // (nested tmux clients, terminals without light/dark reporting) are skipped.
-// with several real terminals attached to the server, recency is a heuristic
+// With several real terminals attached to the server, recency is a heuristic
 // for "the terminal the user is looking at" - not a guarantee. ok is false
 // when no client reports a theme, signaling the caller to fall through to
 // the next detection method.
@@ -97,14 +104,17 @@ func pickTmuxClientTheme(clientThemes string) (dark, ok bool) {
 		if len(fields) != 2 {
 			continue
 		}
+
 		activity, err := strconv.ParseInt(fields[0], 10, 64)
 		if err != nil || activity <= bestActivity {
 			continue
 		}
+
 		if lineDark, themeOK := parseTmuxClientTheme(fields[1]); themeOK {
 			bestActivity, dark, ok = activity, lineDark, true
 		}
 	}
+
 	return dark, ok
 }
 
@@ -124,7 +134,7 @@ func parseTmuxClientTheme(theme string) (dark, ok bool) {
 
 // tmuxEnviron exposes the process environment to termenv with TERM masked to
 // a plain xterm value, re-enabling termenv's OSC 11 background query inside
-// tmux. all other variables pass through unchanged.
+// tmux. All other variables pass through unchanged.
 type tmuxEnviron struct{}
 
 // Environ returns the process environment with any TERM entry masked.
@@ -135,6 +145,7 @@ func (tmuxEnviron) Environ() []string {
 			env[i] = "TERM=" + maskedTerm
 		}
 	}
+
 	return env
 }
 
@@ -144,5 +155,6 @@ func (tmuxEnviron) Getenv(key string) string {
 	if key == "TERM" {
 		return maskedTerm
 	}
+
 	return os.Getenv(key)
 }

@@ -23,6 +23,7 @@ func (p *Patch) ViewLines() []ViewLine {
 		out = append(out, ViewLine{PatchIdx: idx, Kind: KindHeader, Content: h, HunkIdx: -1})
 		idx++
 	}
+
 	for hi, hunk := range p.hunks {
 		oldNum, newNum := hunk.oldStart, hunk.newStart
 		out = append(out, ViewLine{
@@ -51,10 +52,12 @@ func (p *Patch) ViewLines() []ViewLine {
 				newNum++
 			case KindNoNewline, KindHeader, KindHunkHeader:
 			}
+
 			out = append(out, vl)
 			idx++
 		}
 	}
+
 	return out
 }
 
@@ -62,5 +65,6 @@ func stripMarker(content string) string {
 	if content == "" {
 		return ""
 	}
+
 	return content[1:]
 }

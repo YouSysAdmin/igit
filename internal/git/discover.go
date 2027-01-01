@@ -14,14 +14,17 @@ func DiscoverRoot(startDir string) (root string, ok bool) {
 	if err != nil {
 		return "", false
 	}
+
 	for {
 		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
 			return dir, true
 		}
+
 		parent := filepath.Dir(dir)
 		if parent == dir {
 			return "", false
 		}
+
 		dir = parent
 	}
 }

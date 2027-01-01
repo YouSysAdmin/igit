@@ -33,6 +33,7 @@ func newSelectCommit(t *testing.T) *CommitModel {
 	loadAll(t, c)
 	require.Nil(t, c.Update(tea.KeyMsg{Type: tea.KeyEnter}))
 	require.Equal(t, focusDiff, c.focus)
+
 	return c
 }
 
@@ -193,7 +194,7 @@ func TestCommitModel_CursorRestoredAfterReload(t *testing.T) {
 	assert.Equal(t, 6, c.diff.paneCursor())
 	assert.Equal(t, -1, c.staging.restoreRow)
 
-	// same view refresh keeps the cursor. a shorter diff clamps it
+	// same view refresh keeps the cursor. A shorter diff clamps it
 	c.diff.nav.diffCursor = 7
 	c.installRaw(gitops.DiffSpec{Path: "f.go"}, sampleRaw)
 	assert.Equal(t, 4, c.diff.paneCursor())

@@ -55,6 +55,7 @@ func (o options) startMode() string {
 	case o.prSubcommand:
 		return "review"
 	}
+
 	return o.Mode
 }
 
@@ -68,6 +69,7 @@ func commitUnavailableReason(opts options, isGit bool) string {
 	case !isGit:
 		return "commit mode requires a git repository"
 	}
+
 	return ""
 }
 
@@ -80,6 +82,7 @@ type modeInputs struct {
 	gitRoot  string
 	startDir string // where igit was started, --only patterns are relative to it
 	isGit    bool
+
 	// inProgress is the unfinished merge, rebase or cherry-pick, read once by
 	// the composition root.
 	inProgress gitops.InProgress
@@ -130,6 +133,7 @@ func resolveModes(in modeInputs) modeSetup {
 		}
 		setup.start, setup.startNote = openWhereTheWorkIs(in.opts, in.inProgress, setup.start)
 	}
+
 	return setup
 }
 
@@ -139,6 +143,7 @@ func openWhereTheWorkIs(opts options, op gitops.InProgress, start tui.Mode) (tui
 	if start != tui.ModeReview || opts.commitSubcommand || opts.prSubcommand {
 		return start, "" // a subcommand named the mode, or commit is already it
 	}
+
 	return startModeFor(start, op)
 }
 
@@ -151,6 +156,7 @@ func startModeFor(start tui.Mode, op gitops.InProgress) (tui.Mode, string) {
 	if !op.Active() {
 		return start, ""
 	}
+
 	return tui.ModeCommit, op.Label() + ", started in commit mode where it is finished"
 }
 
@@ -164,20 +170,25 @@ func fileScope(opts options, gitRoot, startDir string) func(string) bool {
 	if len(opts.Include) == 0 && len(opts.Exclude) == 0 && len(opts.Review.Only) == 0 {
 		return nil
 	}
+
 	prefixes := git.PathFilter(opts.Include, opts.Exclude)
 	only := onlyPatterns(opts.Review.Only, gitRoot, startDir)
+
 	return func(path string) bool {
 		if !prefixes(path) {
 			return false
 		}
+
 		if len(only) == 0 {
 			return true
 		}
+
 		for _, p := range only {
 			if path == p || strings.HasSuffix(path, "/"+p) {
 				return true
 			}
 		}
+
 		return false
 	}
 }

@@ -8,11 +8,13 @@ func formatPlain(p *Patch) string {
 	if !p.ContainsChanges() {
 		return ""
 	}
+
 	var b strings.Builder
 	for _, line := range p.header {
 		b.WriteString(line)
 		b.WriteByte('\n')
 	}
+
 	for _, hunk := range p.hunks {
 		b.WriteString(hunk.formatHeaderLine())
 		b.WriteByte('\n')
@@ -21,5 +23,6 @@ func formatPlain(p *Patch) string {
 			b.WriteByte('\n')
 		}
 	}
+
 	return b.String()
 }

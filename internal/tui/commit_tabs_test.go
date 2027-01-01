@@ -28,6 +28,7 @@ func press(t *testing.T, c *CommitModel, k string) {
 	default:
 		msg = keyRunes(k)
 	}
+
 	drainCommit(t, c, c.Update(msg))
 }
 
@@ -40,6 +41,7 @@ func drainCommit(t *testing.T, c *CommitModel, cmd tea.Cmd) {
 		if cur == nil {
 			continue
 		}
+
 		msg := cur()
 		switch m := msg.(type) {
 		case nil:
@@ -118,6 +120,7 @@ func TestCommitModel_LogDetailAndDiff(t *testing.T) {
 	for _, want := range []string{"a.go", "old.txt -> new.txt", "gone.md (deleted)", "logo.png"} {
 		assert.Contains(t, view, want)
 	}
+
 	assert.Empty(t, rendered.Path, "no per-file request while the commit is only selected")
 
 	// enter drills into the file list, j moves to the second file, esc goes back
@@ -154,6 +157,7 @@ func (f *fakeRenderer) FileDiff(req git.FileDiffRequest) ([]git.DiffLine, error)
 	if f.onFileDiff != nil {
 		f.onFileDiff(req)
 	}
+
 	return []git.DiffLine{{OldNum: 1, NewNum: 1, Content: "x", ChangeType: git.ChangeContext}, {NewNum: 2, Content: "y", ChangeType: git.ChangeAdd}}, nil
 }
 
@@ -163,7 +167,7 @@ func TestCommitModel_BranchActions(t *testing.T) {
 	loadAll(t, c)
 	press(t, c, "2")
 
-	// enter on HEAD does nothing. on another branch it confirms a checkout
+	// enter on HEAD does nothing. On another branch it confirms a checkout
 	press(t, c, "enter")
 	assert.False(t, c.overlay.Active())
 	press(t, c, "j") // feature
@@ -235,6 +239,7 @@ func TestCommitModel_BranchActions(t *testing.T) {
 // handlePromptSubmittedForTest exposes the prompt handler with a pending branch.
 func (c *CommitModel) handlePromptSubmittedForTest(id, value string) tea.Cmd {
 	c.pending = pendingAction{id: id, name: "feature"}
+
 	return c.handlePromptSubmitted(id, value)
 }
 
@@ -347,6 +352,7 @@ func TestCommitModel_SyncActions(t *testing.T) {
 	c.run = func(cmd *exec.Cmd, done func(error) tea.Msg) tea.Cmd {
 		return func() tea.Msg {
 			_, _ = cmd.Stderr.Write([]byte("fatal: could not read from remote\n"))
+
 			return done(errors.New("exit status 128"))
 		}
 	}
@@ -467,6 +473,7 @@ func manyPatchFiles(n int) []patchFile {
 				"\n@@ -1,1 +1,1 @@\n-old\n+new\n",
 		}
 	}
+
 	return files
 }
 
@@ -478,6 +485,7 @@ func TestCommitModel_EntryDiffFileCap(t *testing.T) {
 				out = append(out, dl.Content)
 			}
 		}
+
 		return out
 	}
 

@@ -33,6 +33,7 @@ func (c *CommitModel) selectedRows() (first, last int) {
 		}
 	case selectLine:
 	}
+
 	return cur, cur
 }
 
@@ -42,7 +43,9 @@ func (c *CommitModel) isRowSelected(idx int) bool {
 	if c.focus != focusDiff || c.staging.mode == selectLine {
 		return false
 	}
+
 	first, last := c.selectedRows()
+
 	return idx >= first && idx <= last
 }
 
@@ -58,6 +61,7 @@ func (c *CommitModel) selectedPatchIndices() []int {
 			out = append(out, c.staging.viewToPatch[i])
 		}
 	}
+
 	return out
 }
 
@@ -74,19 +78,23 @@ func (c *CommitModel) handleSelectionKey(action keymap.Action) (tea.Cmd, bool) {
 			c.staging.mode = selectRange
 			c.staging.anchor = c.diff.paneCursor()
 		}
+
 		if action == keymap.ActionSelectExtendDown {
 			c.diff.moveDiffCursorDown()
 		} else {
 			c.diff.moveDiffCursorUp()
 		}
+
 		c.diff.syncViewportToCursor()
 	case keymap.ActionStageToggle:
 		if c.conflictedPath(c.staging.spec.Path) {
 			// a conflict is settled block by block, staging lines of it is
 			// something git refuses anyway
 			c.openRegionMenu()
+
 			return nil, true
 		}
+
 		return c.applySelectedLines(), true
 	case keymap.ActionStageHunk:
 		// like s in review mode: the change block under the cursor, unless a
@@ -94,12 +102,14 @@ func (c *CommitModel) handleSelectionKey(action keymap.Action) (tea.Cmd, bool) {
 		if c.staging.mode == selectLine {
 			c.staging.mode = selectHunk
 		}
+
 		return c.applySelectedLines(), true
 	case keymap.ActionDiscardChanges:
 		c.confirmDiscardLines()
 	default:
 		return nil, false
 	}
+
 	return nil, true
 }
 
@@ -112,6 +122,7 @@ func (c *CommitModel) toggleSelectMode(mode selectMode) {
 		c.staging.mode = mode
 		c.staging.anchor = c.diff.paneCursor()
 	}
+
 	c.diff.syncViewportToCursor()
 }
 
@@ -120,6 +131,7 @@ func (c *CommitModel) clearSelection() {
 	if c.staging.mode == selectLine {
 		return
 	}
+
 	c.staging.mode = selectLine
 	c.diff.syncViewportToCursor()
 }
@@ -142,6 +154,7 @@ func (c *CommitModel) lineOpAvailable() bool {
 	default:
 		return true
 	}
+
 	return false
 }
 
@@ -152,6 +165,7 @@ func (c *CommitModel) conflictedPath(path string) bool {
 			return f.Conflict
 		}
 	}
+
 	return false
 }
 
@@ -161,17 +175,21 @@ func (c *CommitModel) applySelectedLines() tea.Cmd {
 	if !c.lineOpAvailable() {
 		return nil
 	}
+
 	indices := c.selectedPatchIndices()
 	if len(indices) == 0 {
 		c.hint = "select changed lines first"
+
 		return nil
 	}
+
 	op := gitops.StageLines
 	name := "stage lines"
 	if c.staging.spec.Cached {
 		op = gitops.UnstageLines
 		name = "unstage lines"
 	}
+
 	req := gitops.LineRequest{Raw: c.staging.raw, Path: c.staging.spec.Path, Indices: indices, Op: op}
 
 	return c.applyLines(name, req)
@@ -197,15 +215,20 @@ func (c *CommitModel) confirmDiscardLines() {
 	if !c.lineOpAvailable() {
 		return
 	}
+
 	if c.staging.spec.Cached {
 		c.hint = "discard works on the unstaged diff, press " + legendKey(c.keymap, keymap.ActionToggleStagedView) + " to switch"
+
 		return
 	}
+
 	indices := c.selectedPatchIndices()
 	if len(indices) == 0 {
 		c.hint = "select changed lines first"
+
 		return
 	}
+
 	first, last := c.selectedRows()
 	c.pending = pendingAction{
 		id:    "discard-lines",
@@ -215,5 +238,6 @@ func (c *CommitModel) confirmDiscardLines() {
 	if last > first {
 		body = fmt.Sprintf("Discard %d selected lines in %s? This rewrites the working tree file.", last-first+1, c.staging.spec.Path)
 	}
+
 	c.overlay.OpenConfirm(overlay.ConfirmSpec{ID: "discard-lines", Title: "discard lines", Body: body, Danger: true})
 }

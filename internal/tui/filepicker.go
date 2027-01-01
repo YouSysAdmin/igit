@@ -25,7 +25,9 @@ func (m Model) jumpToFile(path string) (tea.Model, tea.Cmd) {
 	if !m.tree.SelectByPath(path) {
 		return m, nil
 	}
+
 	m.tree.EnsureVisible(m.treePageSize())
 	m.layout.focus = paneDiff
+
 	return m.loadSelectedIfChanged()
 }

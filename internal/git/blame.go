@@ -18,7 +18,7 @@ type BlameLine struct {
 }
 
 // FileBlame returns blame information for each line of the rendered side of a file diff.
-// For unstaged single-ref diffs this is the worktree. for two-ref diffs this is the target ref.
+// For unstaged single-ref diffs this is the worktree. For two-ref diffs this is the target ref.
 // For staged diffs this is the index snapshot. The returned map is keyed by 1-based line
 // number (matching DiffLine.NewNum).
 func (g *Git) FileBlame(ref, file string, staged bool) (map[int]BlameLine, error) {
@@ -28,19 +28,23 @@ func (g *Git) FileBlame(ref, file string, staged bool) (map[int]BlameLine, error
 		if err != nil {
 			return nil, err
 		}
+
 		defer func() { _ = os.Remove(tmpName) }()
 		args = append(args, "--contents", tmpName)
 	}
+
 	if !staged {
 		if targetRef := g.blameTargetRef(ref); targetRef != "" {
 			args = append(args, targetRef)
 		}
 	}
+
 	args = append(args, "--", file)
 	out, err := g.runGit(args...)
 	if err != nil {
 		return nil, fmt.Errorf("blame %s: %w", file, err)
 	}
+
 	return g.parseBlame(out)
 }
 
@@ -51,6 +55,7 @@ func (g *Git) writeStagedBlameFile(file string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("read index contents for %s: %w", file, err)
 	}
+
 	tmp, err := fsutil.WriteTemp("igit-blame-*", []byte(indexContent))
 	if err != nil {
 		return "", fmt.Errorf("blame contents for %s: %w", file, err)
@@ -65,14 +70,18 @@ func (g *Git) blameTargetRef(ref string) string {
 		if left == "" || right == "" {
 			return ""
 		}
+
 		return right
 	}
+
 	if left, right, ok := strings.Cut(ref, ".."); ok {
 		if left == "" || right == "" {
 			return ""
 		}
+
 		return right
 	}
+
 	return ""
 }
 
@@ -97,6 +106,7 @@ func (g *Git) parseBlame(raw string) (map[int]BlameLine, error) {
 					lineNum = n
 				}
 			}
+
 			author = ""
 			authorTime = time.Time{}
 			continue
@@ -111,6 +121,7 @@ func (g *Git) parseBlame(raw string) (map[int]BlameLine, error) {
 			if epoch, err := strconv.ParseInt(v, 10, 64); err == nil {
 				authorTime = time.Unix(epoch, 0)
 			}
+
 			continue
 		}
 
@@ -124,6 +135,7 @@ func (g *Git) parseBlame(raw string) (map[int]BlameLine, error) {
 	if err := scanner.Err(); err != nil {
 		return nil, fmt.Errorf("scan blame output: %w", err)
 	}
+
 	return result, nil
 }
 
@@ -132,11 +144,13 @@ func (g *Git) isHexString(s string) bool {
 	if s == "" {
 		return false
 	}
+
 	for _, c := range s {
 		if (c < '0' || c > '9') && (c < 'a' || c > 'f') && (c < 'A' || c > 'F') {
 			return false
 		}
 	}
+
 	return true
 }
 
@@ -146,6 +160,7 @@ func RelativeAge(t, now time.Time) string {
 	if t.IsZero() {
 		return "  ?"
 	}
+
 	d := max(0, now.Sub(t))
 	switch {
 	case d < time.Hour:

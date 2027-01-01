@@ -36,12 +36,16 @@ func TestShiftLightness(t *testing.T) {
 			result := shiftLightness(tc.hex, tc.amount)
 			if tc.want != "" {
 				assert.Equal(t, tc.want, result)
+
 				return
 			}
+
 			if tc.hex == "" {
 				assert.Empty(t, result)
+
 				return
 			}
+
 			// for valid color inputs, verify the result is a valid hex color
 			assert.Len(t, result, 7, "result should be #RRGGBB")
 			assert.Equal(t, byte('#'), result[0], "result should start with #")

@@ -38,8 +38,10 @@ func TestParseArgs_CommitSubcommand(t *testing.T) {
 			if tt.wantErr != "" {
 				require.Error(t, err)
 				assert.ErrorContains(t, err, tt.wantErr)
+
 				return
 			}
+
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantMode, opts.startMode())
 			assert.Equal(t, tt.wantBase, opts.Refs.Base)

@@ -63,6 +63,7 @@ func TestModel_HandleFlushOutput_Modes(t *testing.T) {
 			if tc.withPath {
 				cfg.OutputPath = path
 			}
+
 			m := testNewModel(t, plainRenderer(), store, noopHighlighter(), cfg)
 
 			result, cmd := m.handleFlushOutput()
@@ -104,6 +105,7 @@ func TestModel_HandleFlushOutput_Success(t *testing.T) {
 			for _, a := range tc.anns {
 				store.Add(a)
 			}
+
 			path := filepath.Join(t.TempDir(), "out.md")
 			m := testNewModel(t, plainRenderer(), store, noopHighlighter(), ModelConfig{OutputPath: path})
 
@@ -221,7 +223,7 @@ func TestModel_SaveAs_PromptFlow(t *testing.T) {
 	assert.Equal(t, prefill, model.output.input.Value())
 	assert.Contains(t, model.statusBarText(), "save to: "+prefill)
 
-	// typing edits the path. mouse events are swallowed while the prompt is open
+	// typing edits the path. Mouse events are swallowed while the prompt is open
 	result, _ = model.Update(keyRunes("x"))
 	model = result.(Model)
 	assert.True(t, model.output.saving)
@@ -316,6 +318,7 @@ func TestModel_HandleFlushOutput_DefaultOutputDirPinsPath(t *testing.T) {
 	m := testNewModel(t, plainRenderer(), store, noopHighlighter(), ModelConfig{
 		DefaultOutputPath: func() string {
 			calls++
+
 			return filepath.Join(dir, fmt.Sprintf("out-%d.md", calls))
 		},
 	})

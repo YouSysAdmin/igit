@@ -68,6 +68,7 @@ func (c *infoOverlay) render(ctx RenderCtx, mgr *Manager) string {
 	if h := strings.TrimSpace(c.spec.HeaderText); h != "" {
 		title = c.sanitizeInfoText(c.spec.HeaderText)
 	}
+
 	box := mgr.frame(ctx, style.StyleKeyInfoBox, popupWidth, title, content[first:last])
 
 	if f := strings.TrimSpace(c.spec.FooterText); f != "" {
@@ -81,18 +82,20 @@ func (c *infoOverlay) render(ctx RenderCtx, mgr *Manager) string {
 func (c *infoOverlay) popupWidth(termWidth int) int {
 	target := int(float64(termWidth) * infoPopupWidthRatio)
 	w := min(target, infoPopupMaxWidth)
+
 	return max(w, infoPopupMinWidth)
 }
 
 // viewportHeight returns the content height inside the popup box.
 func (c *infoOverlay) viewportHeight(termHeight int) int {
 	usable := termHeight - infoHeightMargin - infoPopupChromeLines
+
 	return max(usable, 1)
 }
 
 // buildContent assembles the wrapped, padded content for the popup. Two
 // optional sections render top-to-bottom: session info and the commit log. Each section that has nothing to show is skipped
-// entirely (no header, no padding) so the popup never has dead space. a
+// entirely (no header, no padding) so the popup never has dead space. A
 // blank line separates the sections that do render. The total list of lines
 // is then sliced by applyScroll using the overlay offset.
 func (c *infoOverlay) buildContent(innerWidth int, resolver Resolver) []string {
@@ -101,20 +104,23 @@ func (c *infoOverlay) buildContent(innerWidth int, resolver Resolver) []string {
 		if len(section) == 0 {
 			return
 		}
+
 		if len(out) > 0 {
 			out = append(out, style.PadRight("", innerWidth))
 		}
+
 		out = append(out, section...)
 	}
 	appendSection(c.buildDetailRows(innerWidth, resolver))
 	appendSection(c.buildCommitsSection(innerWidth, resolver))
 	if len(out) == 0 {
-		// Header+footer carry the popup's signal post-redesign. an empty body
+		// Header+footer carry the popup's signal post-redesign. An empty body
 		// is fine when both are populated (e.g. working-tree mode with no
 		// filters, no commits applicable). A single padded
 		// blank row keeps the box from collapsing visually.
 		return []string{style.PadRight("", innerWidth)}
 	}
+
 	return out
 }
 
@@ -138,11 +144,14 @@ func (c *infoOverlay) buildDetailRows(innerWidth int, resolver Resolver) []strin
 		if label == "" || value == "" {
 			continue
 		}
+
 		if suffix := c.sanitizeInfoText(row.MutedSuffix); suffix != "" {
 			value += "  " + muted + c.truncateForDisplay(suffix, infoErrMaxLen) + reset
 		}
+
 		visible = append(visible, renderedRow{label: label, value: value})
 	}
+
 	if len(visible) == 0 {
 		return nil
 	}
@@ -153,6 +162,7 @@ func (c *infoOverlay) buildDetailRows(innerWidth int, resolver Resolver) []strin
 			labelW = w
 		}
 	}
+
 	labelW = min(labelW, max(innerWidth/3, 1))
 
 	out := []string{c.sectionHeader("details", innerWidth, resolver)}
@@ -164,6 +174,7 @@ func (c *infoOverlay) buildDetailRows(innerWidth int, resolver Resolver) []strin
 			reset:      reset,
 		})...)
 	}
+
 	return out
 }
 
@@ -180,7 +191,7 @@ type detailRowLayout struct {
 
 // renderDetailRow wraps a single label/value pair to innerWidth, returning
 // padded lines. The first line carries a muted, label-width-padded label
-// followed by two spaces of gutter. continuation lines align under the value
+// followed by two spaces of gutter. Continuation lines align under the value
 // with whitespace of the same total width. Caller is responsible for upstream
 // label-width computation across the rendered rows.
 func (c *infoOverlay) renderDetailRow(row renderedRow, layout detailRowLayout) []string {
@@ -194,8 +205,10 @@ func (c *infoOverlay) renderDetailRow(row renderedRow, layout detailRowLayout) [
 			out = append(out, style.PadRight(prefix+line, layout.innerWidth))
 			continue
 		}
+
 		out = append(out, style.PadRight(contPrefix+line, layout.innerWidth))
 	}
+
 	return out
 }
 
@@ -209,10 +222,12 @@ func (c *infoOverlay) buildCommitsSection(innerWidth int, resolver Resolver) []s
 	if !c.spec.CommitsApplicable {
 		return nil
 	}
+
 	out := []string{c.sectionHeader(c.commitsHeaderText(), innerWidth, resolver)}
 	switch {
 	case !c.spec.CommitsLoaded:
 		out = append(out, c.centeredMessage("loading commits…", innerWidth, true)...)
+
 		return out
 	case c.spec.CommitsErr != nil:
 		// git errors carry raw stderr, which may contain newlines/tabs and be
@@ -222,17 +237,22 @@ func (c *infoOverlay) buildCommitsSection(innerWidth int, resolver Resolver) []s
 		// so a hostile stderr cannot blow up popup rendering.
 		msg := c.truncateForDisplay(strings.Join(strings.Fields(c.spec.CommitsErr.Error()), " "), infoErrMaxLen)
 		out = append(out, c.centeredMessage(msg, innerWidth, true)...)
+
 		return out
 	case len(c.spec.Commits) == 0:
 		out = append(out, c.centeredMessage("no commits in range", innerWidth, false)...)
+
 		return out
 	}
+
 	for i, commit := range c.spec.Commits {
 		if i > 0 {
 			out = append(out, style.PadRight("", innerWidth))
 		}
+
 		out = append(out, c.renderCommit(commit, innerWidth, resolver)...)
 	}
+
 	return out
 }
 
@@ -245,10 +265,12 @@ func (c *infoOverlay) commitsHeaderText() string {
 	if !c.spec.CommitsLoaded {
 		return "commits"
 	}
+
 	n := len(c.spec.Commits)
 	if c.spec.Truncated {
 		return fmt.Sprintf("commits (%d, truncated)", n)
 	}
+
 	return fmt.Sprintf("commits (%d)", n)
 }
 
@@ -258,6 +280,7 @@ func (c *infoOverlay) commitsHeaderText() string {
 func (c *infoOverlay) sectionHeader(label string, innerWidth int, resolver Resolver) string {
 	accent := string(resolver.Color(style.ColorKeyAccentFg))
 	reset := string(style.ResetFg)
+
 	return style.PadRight(accent+ansiBoldOn+label+ansiBoldOff+reset, innerWidth)
 }
 
@@ -275,9 +298,11 @@ func (c *infoOverlay) renderCommit(commit git.CommitInfo, innerWidth int, resolv
 	if commit.Author != "" {
 		meta += " " + muted + commit.Author + reset
 	}
+
 	if !commit.Date.IsZero() {
 		meta += " " + muted + date + reset
 	}
+
 	for _, line := range c.wrapLine(meta, innerWidth) {
 		out = append(out, style.PadRight(line, innerWidth))
 	}
@@ -298,6 +323,7 @@ func (c *infoOverlay) renderCommit(commit git.CommitInfo, innerWidth int, resolv
 				out = append(out, style.PadRight("", innerWidth))
 				continue
 			}
+
 			for _, wrapped := range c.wrapLine(rawLine, bodyInner) {
 				out = append(out, style.PadRight(infoBodyIndent+wrapped, innerWidth))
 			}
@@ -312,9 +338,11 @@ func (c *infoOverlay) centeredMessage(text string, innerWidth int, italic bool) 
 	if italic {
 		text = ansiItalicOn + text + ansiItalicOff
 	}
+
 	visual := lipgloss.Width(text)
 	pad := max((innerWidth-visual)/2, 0)
 	line := strings.Repeat(" ", pad) + text
+
 	return []string{style.PadRight(line, innerWidth)}
 }
 
@@ -340,12 +368,13 @@ func (c *infoOverlay) handleKey(msg tea.KeyMsg, action keymap.Action) Outcome {
 }
 
 // splitBodyLines splits the commit body into individual lines, normalizing CR/LF
-// endings. trailing blank lines are dropped so we don't emit dangling padding.
+// endings. Trailing blank lines are dropped so we don't emit dangling padding.
 func (c *infoOverlay) splitBodyLines(body string) []string {
 	lines := strings.Split(textutil.NormalizeNewlines(body), "\n")
 	for len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) == "" {
 		lines = lines[:len(lines)-1]
 	}
+
 	return lines
 }
 
@@ -356,6 +385,7 @@ func (c *infoOverlay) shortHash(hash string) string {
 	if len(runes) <= infoShortHashLen {
 		return string(runes)
 	}
+
 	return string(runes[:infoShortHashLen])
 }
 
@@ -367,10 +397,12 @@ func (c *infoOverlay) truncateForDisplay(s string, limit int) string {
 	if limit <= 0 {
 		return ""
 	}
+
 	runes := []rune(s)
 	if len(runes) <= limit {
 		return s
 	}
+
 	return string(runes[:limit]) + "… (truncated)"
 }
 
@@ -390,7 +422,9 @@ func (c *infoOverlay) sanitizeInfoText(s string) string {
 		if r == '\n' || r == '\t' {
 			return ' '
 		}
+
 		return r
 	}, s)
+
 	return strings.TrimSpace(s)
 }

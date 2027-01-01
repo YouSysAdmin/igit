@@ -20,6 +20,7 @@ func (m Model) View() string {
 	if !m.ready {
 		return "loading..."
 	}
+
 	// ready but the first filesLoadedMsg hasn't landed yet - the file tree is still
 	// nil-populated and the diff pane has no file selected. Showing the empty two-pane
 	// layout here would flash a misleading "no changes" state for as long as ChangedFiles
@@ -31,7 +32,7 @@ func (m Model) View() string {
 	ph := m.paneHeight()
 
 	// determine diff pane inner width up front so the header can be truncated
-	// to a single visual row before lipgloss renders. without truncation, a
+	// to a single visual row before lipgloss renders. Without truncation, a
 	// long filename causes lipgloss to soft-wrap the header onto multiple
 	// rows, which would push viewport rows past applyScrollbar's hardcoded
 	// diffScrollbarFirstViewportRow offset.
@@ -45,6 +46,7 @@ func (m Model) View() string {
 			diffTitle = m.file.oldName + " → " + m.file.name
 		}
 	}
+
 	diffHeader := m.resolver.Style(style.StyleKeyDirEntry).Render(m.truncateHeaderTitle(diffTitle, diffPaneW))
 	parts := append([]string{diffHeader}, m.renderHeaderNote(diffPaneW)...)
 	parts = append(parts, m.layout.viewport.View())
@@ -59,6 +61,7 @@ func (m Model) View() string {
 		if m.host.unfocused {
 			paneStyle = style.StyleKeyDiffPane // the host's side pane owns the focus
 		}
+
 		diffPane := m.resolver.Style(paneStyle).
 			Width(diffPaneW).
 			Height(ph).
@@ -83,6 +86,7 @@ func (m Model) View() string {
 	}
 
 	status := m.resolver.Style(style.StyleKeyStatusBar).Width(m.layout.width).Render(fitStatusBar(m.statusBarText(), m.layout.width))
+
 	return lipgloss.JoinVertical(lipgloss.Left, mainView, status)
 }
 
@@ -97,7 +101,7 @@ func fitStatusBar(text string, width int) string {
 func (m Model) statusBarWidth() int { return m.layout.width - statusBarPadding }
 
 // renderTwoPaneLayout renders a two-pane layout with the tree on the left and the diff on the right.
-// applies focus-based pane styles, background padding, scrollbars, and joins horizontally.
+// Applies focus-based pane styles, background padding, scrollbars, and joins horizontally.
 // diffPaneW is the inner width caller passed to truncateHeaderTitle and must
 // match the lipgloss Width() applied here - single source of truth for the
 // scrollbar's single-line-header invariant.
@@ -134,7 +138,7 @@ func (m Model) renderTwoPaneLayout(leftContent, diffContent string, leftScroll s
 // (newline, ESC, etc.) are stripped first so crafted filenames cannot
 // re-wrap the header. left-truncation keeps the meaningful end of long
 // paths. extreme-narrow paneW values (<= 1) delegate to truncateLeftToWidth
-// without the leading space. these are not produced by any realistic
+// without the leading space. These are not produced by any realistic
 // terminal layout but the helper must not overflow.
 func (m Model) truncateHeaderTitle(title string, paneW int) string {
 	clean := style.SanitizeFilenameForDisplay(title)
@@ -142,9 +146,11 @@ func (m Model) truncateHeaderTitle(title string, paneW int) string {
 	if lipgloss.Width(full) <= paneW {
 		return full
 	}
+
 	if paneW <= 1 {
 		return style.TruncateLeftToWidth(clean, paneW)
 	}
+
 	// paneW >= 2: " " + truncateLeftToWidth(clean, paneW-1) fits in paneW
 	return " " + style.TruncateLeftToWidth(clean, paneW-1)
 }
@@ -170,11 +176,12 @@ func (m Model) transientHint() string {
 	case m.keys.hint != "":
 		return m.keys.hint
 	}
+
 	return ""
 }
 
 // statusBarText returns context-sensitive status line content.
-// shows search input (when typing), or filename, diff stats, hunk position,
+// Shows search input (when typing), or filename, diff stats, hunk position,
 // search match position, mode indicators, and right-aligned annotation count + help hint.
 func (m Model) statusBarText() string {
 	if m.search.active {
@@ -215,12 +222,15 @@ func (m Model) statusBarText() string {
 	if rc := m.tree.ReviewedCount(); rc > 0 {
 		rightParts = append(rightParts, fmt.Sprintf("✓ %d/%d", rc, m.tree.TotalFiles()))
 	}
+
 	if cnt := m.store.Count(); cnt > 0 {
 		rightParts = append(rightParts, fmt.Sprintf("%d %s", cnt, pluralAnnotations(cnt)))
 	}
+
 	if n := m.stage.plan.Count(); n > 0 {
 		rightParts = append(rightParts, fmt.Sprintf("stage: %d", n))
 	}
+
 	rightParts = append(rightParts, m.statusModeIcons())
 	if help := statusHelpHint(m.keymap); help != "" {
 		rightParts = append(rightParts, help)
@@ -247,8 +257,9 @@ func (m Model) statusBarText() string {
 		segments = m.statusSegmentsMinimal()
 		left = strings.Join(segments, sep)
 	}
+
 	if lipgloss.Width(left) > available && cleanName != "" {
-		// truncate filename from left, keeping end of path. uses display-width
+		// truncate filename from left, keeping end of path. Uses display-width
 		// measurement to handle wide characters (CJK, emoji)
 		statsStr := m.fileStatsText()
 		nameMax := max(available-lipgloss.Width(statsStr)-lipgloss.Width(sep), 4) // reserve separator between name and stats
@@ -256,7 +267,7 @@ func (m Model) statusBarText() string {
 	}
 
 	// the legend fills what the segments and the right block leave, so a narrow
-	// bar drops hints instead of wrapping. the separator and one cell of space
+	// bar drops hints instead of wrapping. The separator and one cell of space
 	// that joinStatusSections puts before the right block count as taken
 	const gap = "  "
 	budget := m.statusBarWidth() - lipgloss.Width(left+gap) - lipgloss.Width(sep+right) - 1
@@ -277,8 +288,10 @@ func (m Model) legendItems() []legendItem {
 		if m.stage.applicable {
 			items = append(items, legendItem{action: keymap.ActionStageMarkFile, label: "mark file"})
 		}
+
 		return append(items, legendItem{action: keymap.ActionMarkReviewed, label: "reviewed"}, legendItem{action: keymap.ActionFilter, label: "filter"}, mode)
 	}
+
 	items := []legendItem{{action: keymap.ActionConfirm, label: "annotate"}}
 	if m.stage.applicable {
 		items = append(items,
@@ -289,19 +302,22 @@ func (m Model) legendItems() []legendItem {
 			items = append(items, legendItem{action: keymap.ActionCommitWithPlan, label: "stage and commit"})
 		}
 	}
+
 	return append(items, legendItem{action: keymap.ActionSearch, label: "search"}, legendItem{action: keymap.ActionTogglePane, label: "back"}, mode)
 }
 
 // hunkSegment returns a formatted hunk position string for the status line.
-// returns "hunk X/Y" when cursor is on a changed line, "N hunks"/"1 hunk" otherwise, or empty if not in diff pane.
+// Returns "hunk X/Y" when cursor is on a changed line, "N hunks"/"1 hunk" otherwise, or empty if not in diff pane.
 func (m Model) hunkSegment() string {
 	if m.layout.focus != paneDiff {
 		return ""
 	}
+
 	cur, total := m.currentHunk()
 	if total == 0 {
 		return ""
 	}
+
 	if cur > 0 {
 		return fmt.Sprintf("hunk %d/%d", cur, total)
 	}
@@ -317,33 +333,41 @@ func (m Model) lineNumberSegment() string {
 	if m.layout.focus != paneDiff {
 		return ""
 	}
+
 	if m.nav.diffCursor < 0 || m.nav.diffCursor >= len(m.file.lines) {
 		return ""
 	}
+
 	dl := m.file.lines[m.nav.diffCursor]
 	if dl.ChangeType == git.ChangeDivider {
 		return ""
 	}
+
 	lineNum := m.diffLineNum(dl)
 	if lineNum == 0 {
 		return ""
 	}
+
 	var maxOld, maxNew int
 	for _, l := range m.file.lines {
 		if l.OldNum > maxOld {
 			maxOld = l.OldNum
 		}
+
 		if l.NewNum > maxNew {
 			maxNew = l.NewNum
 		}
 	}
+
 	total := maxNew
 	if dl.ChangeType == git.ChangeRemove {
 		total = maxOld
 	}
+
 	if total == 0 {
 		return ""
 	}
+
 	return fmt.Sprintf("L:%d/%d", lineNum, total)
 }
 
@@ -369,12 +393,13 @@ func (m Model) fitTypedText(text string, taken int) string {
 }
 
 // searchSegment returns a formatted search position string like "X/Y" for the status line.
-// returns empty string when no search matches exist. shows 0/N when all matches are hidden
+// Returns empty string when no search matches exist. Shows 0/N when all matches are hidden
 // in collapsed mode (e.g. matches only on removed lines).
 func (m Model) searchSegment() string {
 	if len(m.search.matches) == 0 {
 		return ""
 	}
+
 	pos := m.search.cursor + 1
 	if m.modes.collapsed.enabled && m.search.cursor < len(m.search.matches) {
 		hunks := m.findHunks()
@@ -382,14 +407,15 @@ func (m Model) searchSegment() string {
 			pos = 0
 		}
 	}
+
 	return fmt.Sprintf("%d/%d", pos, len(m.search.matches))
 }
 
 // padContentBg pads every line in content to targetWidth using the given ANSI background color.
-// strips trailing plain spaces first (left by viewport/lipgloss padding after \033[0m reset),
-// then re-pads with bg-colored spaces. this ensures the background fills the entire pane
+// Strips trailing plain spaces first (left by viewport/lipgloss padding after \033[0m reset),
+// then re-pads with bg-colored spaces. This ensures the background fills the entire pane
 // interior, working around lipgloss full-reset that kills outer pane backgrounds.
-// no-op when bg is empty.
+// No-op when bg is empty.
 func (m Model) padContentBg(content string, targetWidth int, bg style.Color) string {
 	if bg == "" || targetWidth <= 0 {
 		return content
@@ -407,6 +433,7 @@ func (m Model) padContentBg(content string, targetWidth int, bg style.Color) str
 			lines[i] = trimmed
 		}
 	}
+
 	return strings.Join(lines, "\n")
 }
 
@@ -422,6 +449,7 @@ func (m Model) statusIndicators() []statusIndicator {
 	if m.tree.UnreviewedFilterActive() {
 		reviewAction = keymap.ActionFilterUnreviewed
 	}
+
 	return []statusIndicator{
 		{keymap.ActionToggleCollapsed, m.paneToggleOn(toggleCollapsed)},
 		{keymap.ActionToggleCompact, m.paneToggleOn(toggleCompact)},
@@ -443,9 +471,11 @@ func (m Model) statusSegmentsNoSearch() []string {
 	if hs := m.hunkSegment(); hs != "" {
 		segments = append(segments, hs)
 	}
+
 	if ls := m.lineNumberSegment(); ls != "" {
 		segments = append(segments, ls)
 	}
+
 	return segments
 }
 
@@ -455,5 +485,6 @@ func (m Model) statusSegmentsMinimal() []string {
 	if name := style.SanitizeFilenameForDisplay(m.file.name); name != "" {
 		segments = append(segments, name, m.fileStatsText())
 	}
+
 	return segments
 }

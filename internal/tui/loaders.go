@@ -23,33 +23,39 @@ func (m Model) appendStagedEntries(entries []git.FileEntry, mergeResult bool) ([
 	if err != nil {
 		return entries, fmt.Sprintf("staged files: %v", err)
 	}
+
 	listed := make(map[string]bool, len(entries))
 	for _, e := range entries {
 		listed[e.Path] = true
 	}
+
 	for _, se := range staged {
 		if listed[se.Path] || (!mergeResult && se.Status != git.FileAdded) {
 			continue
 		}
+
 		entries = append(entries, se)
 	}
+
 	return entries, ""
 }
 
 // loadFiles returns a command that fetches the list of changed files from the renderer.
-// it also appends staged-only and untracked files when applicable.
+// It also appends staged-only and untracked files when applicable.
 // the caller must bump m.filesLoadSeq before invoking loadFiles when issuing a new
-// reload (e.g. toggleUntracked). the captured seq tags every emitted filesLoadedMsg
+// reload (e.g. toggleUntracked). The captured seq tags every emitted filesLoadedMsg
 // so handleFilesLoaded can drop stale results from earlier in-flight loads.
 func (m Model) loadFiles() tea.Cmd {
 	seq := m.filesLoadSeq
 	reviewed := m.tree.ReviewedFingerprints()
+
 	return func() tea.Msg {
 		var warnings []string
 		entries, err := m.diffSource.ChangedFiles(m.session.ref, m.session.staged)
 		if err != nil {
 			return filesLoadedMsg{seq: seq, entries: entries, err: err}
 		}
+
 		// include staged-only files (new files added to index but not yet committed)
 		// only when there are no unstaged entries, otherwise unstaged review should stay focused
 		// on actual unstaged changes. An unfinished merge is the exception: a
@@ -64,6 +70,7 @@ func (m Model) loadFiles() tea.Cmd {
 				warnings = append(warnings, stagedWarning)
 			}
 		}
+
 		// append untracked files when toggle is on (skip files already in entries to avoid dupes)
 		if m.modes.showUntracked && m.loadUntracked != nil {
 			ut, utErr := m.loadUntracked()
@@ -74,11 +81,14 @@ func (m Model) loadFiles() tea.Cmd {
 				if rWarn != "" {
 					warnings = append(warnings, rWarn)
 				}
+
 				entries = m.mergeUntrackedEntries(entries, ut, renames)
 			}
 		}
+
 		fingerprints, fingerprintWarnings := m.loadReviewedFingerprints(entries, reviewed)
 		warnings = append(warnings, fingerprintWarnings...)
+
 		return filesLoadedMsg{
 			seq:                  seq,
 			entries:              entries,
@@ -107,6 +117,7 @@ func (m Model) loadReviewedFingerprints(entries []git.FileEntry, reviewed map[st
 			jobs = append(jobs, entry)
 		}
 	}
+
 	if len(jobs) == 0 {
 		return current, nil
 	}
@@ -122,6 +133,7 @@ func (m Model) loadReviewedFingerprints(entries []git.FileEntry, reviewed map[st
 	for _, entry := range jobs {
 		jobCh <- entry
 	}
+
 	close(jobCh)
 
 	workers := min(maxReviewFingerprintWorkers, len(jobs))
@@ -134,6 +146,7 @@ func (m Model) loadReviewedFingerprints(entries []git.FileEntry, reviewed map[st
 					result.fingerprint = git.FileFingerprint(entry, lines)
 					result.stable = git.ReviewFingerprintStable(lines)
 				}
+
 				resultCh <- result
 			}
 		}()
@@ -146,12 +159,16 @@ func (m Model) loadReviewedFingerprints(entries []git.FileEntry, reviewed map[st
 			warnings = append(warnings, fmt.Sprintf("reviewed fingerprint %s: %v", result.path, result.err))
 			continue
 		}
+
 		if !result.stable {
 			continue
 		}
+
 		current[result.path] = result.fingerprint
 	}
+
 	slices.Sort(warnings)
+
 	return current, warnings
 }
 
@@ -163,16 +180,18 @@ func (m Model) detectUntrackedRenames(untracked []string) ([]git.FileEntry, stri
 	if m.loadUntrackedRenames == nil || m.session.ref != "" || m.session.staged {
 		return nil, ""
 	}
+
 	renames, err := m.loadUntrackedRenames(untracked)
 	if err != nil {
 		return nil, fmt.Sprintf("untracked renames: %v", err)
 	}
+
 	return renames, ""
 }
 
 // mergeUntrackedEntries folds untracked files and detected untracked renames into the
 // tracked-change entries. Each rename replaces the standalone deletion of its origin
-// with a single rename entry. the remaining untracked paths are appended as additions,
+// with a single rename entry. The remaining untracked paths are appended as additions,
 // skipping any already present (including rename new-sides) to avoid duplicates.
 func (m Model) mergeUntrackedEntries(entries []git.FileEntry, untracked []string, renames []git.FileEntry) []git.FileEntry {
 	renameOld := make(map[string]bool, len(renames))
@@ -187,10 +206,13 @@ func (m Model) mergeUntrackedEntries(entries []git.FileEntry, untracked []string
 			if e.Status == git.FileDeleted && renameOld[e.Path] {
 				continue
 			}
+
 			kept = append(kept, e)
 		}
+
 		entries = kept
 	}
+
 	entries = append(entries, renames...)
 
 	// rename new-sides are already in entries (appended above), so entrySet covers
@@ -199,29 +221,34 @@ func (m Model) mergeUntrackedEntries(entries []git.FileEntry, untracked []string
 	for _, e := range entries {
 		entrySet[e.Path] = true
 	}
+
 	for _, f := range untracked {
 		if !entrySet[f] {
 			entries = append(entries, git.FileEntry{Path: f, Status: git.FileUntracked})
 		}
 	}
+
 	return entries
 }
 
 // loadCommits returns a command that fetches the commit log for the current ref range.
-// returns nil when the feature is not applicable or no source is configured, so callers
+// Returns nil when the feature is not applicable or no source is configured, so callers
 // can unconditionally include it in tea.Batch alongside loadFiles.
-// the caller must bump m.commits.loadSeq before invoking loadCommits when issuing a new
-// reload (e.g. triggerReload). the captured seq tags every emitted commitsLoadedMsg
+// The caller must bump m.commits.loadSeq before invoking loadCommits when issuing a new
+// reload (e.g. triggerReload). The captured seq tags every emitted commitsLoadedMsg
 // so handleCommitsLoaded can drop stale results from earlier in-flight loads.
 func (m Model) loadCommits() tea.Cmd {
 	if !m.commits.applicable || m.commits.source == nil {
 		return nil
 	}
+
 	seq := m.commits.loadSeq
 	ref := m.session.ref
 	src := m.commits.source
+
 	return func() tea.Msg {
 		list, err := src.CommitLog(ref)
+
 		return commitsLoadedMsg{
 			seq:       seq,
 			list:      list,
@@ -236,8 +263,10 @@ func (m Model) loadFileDiff(file string) tea.Cmd {
 	seq := m.file.loadSeq
 	contextLines := m.currentContextLines()
 	entry := git.FileEntry{Path: file, OldPath: m.tree.OldPath(file), Status: m.tree.FileStatus(file)}
+
 	return func() tea.Msg {
 		lines, err := m.fetchEffectiveFileDiff(entry, contextLines, false)
+
 		return fileLoadedMsg{file: file, oldName: entry.OldPath, seq: seq, lines: lines, err: err}
 	}
 }
@@ -247,6 +276,7 @@ func (m Model) loadFileDiff(file string) tea.Cmd {
 func (m *Model) requestFileDiff(file string) tea.Cmd {
 	m.file.requestedPath = file
 	m.file.loadSeq++
+
 	return m.loadFileDiff(file)
 }
 
@@ -265,6 +295,7 @@ func (m Model) fetchEffectiveFileDiff(entry git.FileEntry, contextLines int, str
 	if err != nil {
 		return lines, fmt.Errorf("load effective diff %s: %w", entry.Path, err)
 	}
+
 	if len(lines) > 0 {
 		return lines, nil
 	}
@@ -275,21 +306,27 @@ func (m Model) fetchEffectiveFileDiff(entry git.FileEntry, contextLines int, str
 		if cachedErr != nil {
 			return cachedLines, fmt.Errorf("load staged effective diff %s: %w", entry.Path, cachedErr)
 		}
+
 		if len(cachedLines) > 0 {
 			return cachedLines, nil
 		}
 	}
+
 	if m.session.workDir != "" && entry.Status == git.FileUntracked {
 		added, readErr := git.ReadFileAsAdded(filepath.Join(m.session.workDir, entry.Path))
 		if readErr != nil && !strict {
 			log.Printf("[WARN] read untracked file %s: %v", entry.Path, readErr)
+
 			return nil, nil
 		}
+
 		if readErr != nil {
 			return added, fmt.Errorf("read untracked file %s: %w", entry.Path, readErr)
 		}
+
 		return added, nil
 	}
+
 	return lines, nil
 }
 
@@ -297,24 +334,27 @@ func (m Model) fetchEffectiveFileDiff(entry git.FileEntry, contextLines int, str
 // was marked before its normal visible diff load completed.
 func (m Model) loadReviewFingerprint(entry git.FileEntry, seq uint64) tea.Cmd {
 	filesSeq := m.filesLoadSeq
+
 	return func() tea.Msg {
 		lines, err := m.fetchEffectiveFileDiff(entry, 0, true)
 		msg := reviewFingerprintLoadedMsg{path: entry.Path, seq: seq, filesSeq: filesSeq, err: err}
 		if err == nil {
 			msg.fingerprint = git.FileFingerprint(entry, lines)
 		}
+
 		return msg
 	}
 }
 
 // currentContextLines returns the context-lines count to pass to FileDiff based
-// on the current compact mode state. returns compactContext when compact mode
+// on the current compact mode state. Returns compactContext when compact mode
 // is enabled and the feature is applicable to this source, otherwise 0, which
 // the renderers treat as "full-file context" (the igit default).
 func (m Model) currentContextLines() int {
 	if m.modes.compact && m.compact.applicable {
 		return m.modes.compactContext
 	}
+
 	return 0
 }
 
@@ -340,7 +380,9 @@ func (m Model) captureCompactAnchor() *compactAnchor {
 	if m.file.name == "" || m.nav.diffCursor < 0 || m.nav.diffCursor >= len(m.file.lines) {
 		return nil
 	}
+
 	dl := m.file.lines[m.nav.diffCursor]
+
 	return &compactAnchor{
 		srcLine:    m.diffLineNum(dl),
 		changeType: dl.ChangeType,
@@ -350,7 +392,7 @@ func (m Model) captureCompactAnchor() *compactAnchor {
 
 // applyCompactAnchor restores the cursor to the position captured before a
 // compact toggle and centers the viewport on it. It resolves the anchor by
-// source line number. when that line is absent from the re-fetched diff (a
+// source line number. When that line is absent from the re-fetched diff (a
 // context line dropped in the full->compact direction), it falls back to the
 // nearest hunk captured at toggle time, then to the first visible line. In
 // collapsed mode adjustCursorIfHidden nudges the cursor off a hidden removed
@@ -362,30 +404,37 @@ func (m *Model) applyCompactAnchor(a *compactAnchor) {
 			m.nav.diffCursor = idx
 			m.adjustCursorIfHidden()
 			m.centerViewportOnCursor()
+
 			return
 		}
 	}
+
 	if hunks := m.findHunks(); a.hunkIdx >= 0 && a.hunkIdx < len(hunks) {
 		m.nav.diffCursor = hunks[a.hunkIdx]
 		m.adjustCursorIfHidden()
 		m.centerViewportOnCursor()
+
 		return
 	}
+
 	m.skipInitialDividers()
 	m.centerViewportOnCursor()
 }
 
 // loadBlame returns a command that fetches blame data for the given file.
-// returns nil if no blamer is configured.
+// Returns nil if no blamer is configured.
 func (m Model) loadBlame(file string) tea.Cmd {
 	if m.blamer == nil {
 		return nil
 	}
+
 	seq := m.file.loadSeq
 	ref := m.session.ref
 	staged := m.session.staged
+
 	return func() tea.Msg {
 		data, err := m.blamer.FileBlame(ref, file, staged)
+
 		return blameLoadedMsg{file: file, seq: seq, data: data, err: err}
 	}
 }
@@ -396,14 +445,17 @@ func (m Model) loadSelectedIfChanged() (tea.Model, tea.Cmd) {
 	if f := m.tree.SelectedFile(); f != "" {
 		if f != m.file.name {
 			cmd := m.requestFileDiff(f)
+
 			return m, cmd
 		}
+
 		if m.file.requestedPath != "" && m.file.requestedPath != f {
 			m.file.canceledLoadSeq = m.file.loadSeq
 			m.file.canceledLoadPath = m.file.requestedPath
 			m.file.requestedPath = ""
 		}
 	}
+
 	return m, nil
 }
 
@@ -413,7 +465,7 @@ func (m Model) loadSelectedIfChanged() (tea.Model, tea.Cmd) {
 // overlay shows loading state (not stale data) while the re-fetch is in
 // flight, then re-runs the same parallel pipeline as startup via tea.Batch.
 // The selected file in the tree is restored by SelectByPath in
-// handleFilesLoaded. the diff cursor resets to the top of the file, or to its
+// handleFilesLoaded. The diff cursor resets to the top of the file, or to its
 // first change when start-at-change is enabled. Named
 // triggerReload (not reload) to avoid shadowing the Model.reload field.
 func (m *Model) triggerReload() tea.Cmd {
@@ -432,27 +484,31 @@ func (m *Model) triggerReload() tea.Cmd {
 	m.reviewed.loadSeq++
 	m.reviewed.cache = make(map[string]string)
 	m.reviewed.pending = make(map[string]uint64)
+
 	return tea.Batch(m.loadFiles(), m.loadCommits())
 }
 
 // handleFilesLoaded processes the result of loadFiles, populating the file tree
 // and triggering the initial file diff load.
 func (m Model) handleFilesLoaded(msg filesLoadedMsg) (tea.Model, tea.Cmd) {
-	// drop stale responses from an earlier load. only the latest load request
+	// drop stale responses from an earlier load. Only the latest load request
 	// (matching m.filesLoadSeq) is accepted. Prevents an older in-flight load from
 	// overwriting the tree after toggleUntracked (or a rapid double-toggle).
 	if msg.seq != m.filesLoadSeq {
 		return m, nil
 	}
+
 	m.filesLoaded = true
 	if msg.err != nil {
 		m.clearLoadedFile(fmt.Sprintf("error loading files: %v", msg.err))
 
 		return m, nil
 	}
+
 	for _, w := range msg.warnings {
 		log.Printf("[WARN] %s", w)
 	}
+
 	entries := m.filterOnly(msg.entries)
 	statsPending := m.review.statsRequested && !m.review.statsLoaded
 	m.setReviewEntries(entries)
@@ -460,6 +516,7 @@ func (m Model) handleFilesLoaded(msg filesLoadedMsg) (tea.Model, tea.Cmd) {
 	if statsPending {
 		statsCmd = m.triggerReviewStats()
 	}
+
 	m.refreshInfoOverlay()
 	// Pending marks were started against the previous tree. Keep requests for
 	// surviving paths, but cancel removed ones so a late fingerprint cannot
@@ -468,11 +525,13 @@ func (m Model) handleFilesLoaded(msg filesLoadedMsg) (tea.Model, tea.Cmd) {
 	for _, entry := range entries {
 		present[entry.Path] = struct{}{}
 	}
+
 	for path := range m.reviewed.pending {
 		if _, ok := present[path]; !ok {
 			delete(m.reviewed.pending, path)
 		}
 	}
+
 	m.tree.Rebuild(entries)
 	m.tree.ReconcileReviewed(msg.reviewedBefore, msg.reviewedFingerprints)
 	m.reviewed.cache = make(map[string]string, len(msg.reviewedFingerprints))
@@ -480,25 +539,31 @@ func (m Model) handleFilesLoaded(msg filesLoadedMsg) (tea.Model, tea.Cmd) {
 	if m.tree.FilterActive() {
 		m.tree.RefreshFilter(m.annotatedFiles())
 	}
+
 	if m.tree.UnreviewedFilterActive() {
 		m.tree.RefreshUnreviewedFilter()
 	}
+
 	if m.file.name != "" {
 		m.tree.SelectByPath(m.file.name)
 	}
+
 	m.file.singleFile = m.tree.TotalFiles() == 1
 	if len(entries) == 0 {
 		notice := ""
 		if len(m.session.only) > 0 {
 			notice = "no files match --only filter"
 		}
+
 		m.clearLoadedFile(notice)
 
 		return m, statsCmd
 	}
+
 	if m.file.singleFile {
 		m.layout.focus = paneDiff
 	}
+
 	if m.ready {
 		m.layout.viewport.Width = m.applyTreeWidth()
 	}
@@ -507,6 +572,7 @@ func (m Model) handleFilesLoaded(msg filesLoadedMsg) (tea.Model, tea.Cmd) {
 	if f := m.tree.SelectedFile(); f != "" {
 		return m, tea.Batch(m.requestFileDiff(f), statsCmd)
 	}
+
 	return m, statsCmd
 }
 
@@ -517,17 +583,19 @@ func (m Model) handleFilesLoaded(msg filesLoadedMsg) (tea.Model, tea.Cmd) {
 // overlay shows the error once instead of re-triggering the fetch.
 //
 // When the info popup is already open, refreshes its spec so the
-// "loading commits..." placeholder flips to the rendered list inline. the
+// "loading commits..." placeholder flips to the rendered list inline. The
 // popup's scroll offset is preserved across the refresh.
 func (m Model) handleCommitsLoaded(msg commitsLoadedMsg) (tea.Model, tea.Cmd) {
 	if msg.seq != m.commits.loadSeq {
 		return m, nil
 	}
+
 	m.commits.list = msg.list
 	m.commits.err = msg.err
 	m.commits.truncated = msg.truncated
 	m.commits.loaded = true
 	m.refreshInfoOverlay()
+
 	return m, nil
 }
 
@@ -552,16 +620,18 @@ func (m *Model) clearLoadedFile(notice string) {
 }
 
 func (m Model) handleFileLoaded(msg fileLoadedMsg) (tea.Model, tea.Cmd) {
-	// discard stale responses. only the latest load request (by sequence) is accepted
+	// discard stale responses. Only the latest load request (by sequence) is accepted
 	if msg.seq != m.file.loadSeq {
 		return m, nil
 	}
+
 	// sequence equality alone is not enough when navigation returns to the
 	// already displayed file without issuing another load. Reject the exact
 	// outstanding request canceled by that no-load selection.
 	if msg.seq == m.file.canceledLoadSeq && msg.file == m.file.canceledLoadPath {
 		return m, nil
 	}
+
 	m.file.requestedPath = ""
 	if msg.err != nil {
 		// the pane is about to show the error, so it has to stop being the
@@ -573,6 +643,7 @@ func (m Model) handleFileLoaded(msg fileLoadedMsg) (tea.Model, tea.Cmd) {
 
 		return m, nil
 	}
+
 	m.file.notice = ""
 	m.file.name = msg.file
 	m.file.oldName = msg.oldName
@@ -591,6 +662,7 @@ func (m Model) handleFileLoaded(msg fileLoadedMsg) (tea.Model, tea.Cmd) {
 	if m.modes.lineNumbers {
 		m.file.lineNumWidth = m.computeLineNumWidth()
 	}
+
 	m.nav.onAnnotationRow = false
 	m.stage.rangeAnchor = -1 // the anchor is a row of the previous rows
 	m.layout.scrollX = 0
@@ -618,6 +690,7 @@ func (m Model) handleFileLoaded(msg fileLoadedMsg) (tea.Model, tea.Cmd) {
 		m.pendingAnnotJump = nil
 		m.nav.pendingHunkJump = nil
 		m.positionOnAnnotation(a)
+
 		return m, blameCmd
 	}
 
@@ -625,6 +698,7 @@ func (m Model) handleFileLoaded(msg fileLoadedMsg) (tea.Model, tea.Cmd) {
 	if m.nav.pendingHunkJump != nil {
 		m.applyPendingHunkJump()
 		m.centerViewportOnCursor()
+
 		return m, blameCmd
 	}
 
@@ -636,6 +710,7 @@ func (m Model) handleFileLoaded(msg fileLoadedMsg) (tea.Model, tea.Cmd) {
 		m.compact.pendingAnchor = nil
 		if a.seq == msg.seq {
 			m.applyCompactAnchor(a)
+
 			return m, blameCmd
 		}
 	}
@@ -645,11 +720,13 @@ func (m Model) handleFileLoaded(msg fileLoadedMsg) (tea.Model, tea.Cmd) {
 	if m.session.startAtChange {
 		m.positionOnFirstChange()
 		m.centerViewportOnCursor()
+
 		return m, blameCmd
 	}
 
 	m.layout.viewport.SetContent(m.renderDiff())
 	m.layout.viewport.GotoTop()
+
 	return m, blameCmd
 }
 
@@ -658,16 +735,21 @@ func (m Model) handleReviewFingerprintLoaded(msg reviewFingerprintLoadedMsg) (te
 	if !pending || seq != msg.seq {
 		return m, nil
 	}
+
 	delete(m.reviewed.pending, msg.path)
 	if msg.filesSeq != m.filesLoadSeq {
 		return m, nil
 	}
+
 	if msg.err != nil {
 		log.Printf("[WARN] fingerprint reviewed file %s: %v", msg.path, msg.err)
+
 		return m, nil
 	}
+
 	m.reviewed.cache[msg.path] = msg.fingerprint
 	m.tree.SetReviewed(msg.path, msg.fingerprint)
+
 	return m.loadSelectedIfChanged()
 }
 
@@ -676,10 +758,12 @@ func (m Model) handleBlameLoaded(msg blameLoadedMsg) (tea.Model, tea.Cmd) {
 	if msg.seq != m.file.loadSeq || msg.file != m.file.name || !m.modes.showBlame {
 		return m, nil
 	}
+
 	if msg.err != nil {
-		// blame unavailable for this file (e.g. new untracked file). silently ignore
+		// blame unavailable for this file (e.g. new untracked file). Silently ignore
 		return m, nil
 	}
+
 	m.file.blameData = msg.data
 	m.file.blameAuthorLen = m.computeBlameAuthorLen()
 	// blameData is not part of globalRenderKey (a map is not comparable), so cached
@@ -687,9 +771,10 @@ func (m Model) handleBlameLoaded(msg blameLoadedMsg) (tea.Model, tea.Cmd) {
 	m.invalidateRenderCaches()
 	// flush deferred wheel pin before syncViewportToCursor so the post-blame
 	// scroll is anchored to the user's wheeled-to position rather than the
-	// pre-burst cursor. mirrors the handleResize flush rationale.
+	// pre-burst cursor. Mirrors the handleResize flush rationale.
 	m.flushWheelPending()
 	m.syncViewportToCursor()
+
 	return m, nil
 }
 
@@ -697,7 +782,7 @@ func (m Model) handleBlameLoaded(msg blameLoadedMsg) (tea.Model, tea.Cmd) {
 const maxBlameAuthor = 8
 
 // computeBlameAuthorLen returns the display width of the longest author name in blame data.
-// caps at maxBlameAuthor characters to keep the gutter compact.
+// Caps at maxBlameAuthor characters to keep the gutter compact.
 func (m Model) computeBlameAuthorLen() int {
 	maxLen := 0
 	for _, bl := range m.file.blameData {
@@ -705,17 +790,20 @@ func (m Model) computeBlameAuthorLen() int {
 			maxLen = l
 		}
 	}
+
 	if maxLen > maxBlameAuthor {
 		maxLen = maxBlameAuthor
 	}
+
 	if maxLen == 0 {
 		maxLen = 1
 	}
+
 	return maxLen
 }
 
 // filterOnly returns only files matching the --only patterns, or all files if no filter is set.
-// matches by exact path or path suffix (e.g. "model.go" matches "ui/model.go").
+// Matches by exact path or path suffix (e.g. "model.go" matches "ui/model.go").
 // when workDir is set, both entries and patterns are also normalized to workDir-relative
 // form for matching, so "./CLAUDE.md" matches "CLAUDE.md" and an absolute entry from
 // FileReader ("/repo/CLAUDE.md") matches a relative pattern ("CLAUDE.md").
@@ -723,6 +811,7 @@ func (m Model) filterOnly(entries []git.FileEntry) []git.FileEntry {
 	if len(m.session.only) == 0 {
 		return entries
 	}
+
 	var filtered []git.FileEntry
 	for _, e := range entries {
 		for _, pattern := range m.session.only {
@@ -732,6 +821,7 @@ func (m Model) filterOnly(entries []git.FileEntry) []git.FileEntry {
 			}
 		}
 	}
+
 	return filtered
 }
 
@@ -741,16 +831,17 @@ func (m *Model) computeFileStats() {
 }
 
 // fileStatsText returns the stats segment for the status bar.
-// shows total line count for context-only files, or +adds/-removes for diffs.
+// Shows total line count for context-only files, or +adds/-removes for diffs.
 func (m Model) fileStatsText() string {
 	if m.file.adds == 0 && m.file.removes == 0 && len(m.file.lines) > 0 {
 		return fmt.Sprintf("%d lines", len(m.file.lines))
 	}
+
 	return fmt.Sprintf("+%d/-%d", m.file.adds, m.file.removes)
 }
 
 // skipInitialDividers positions diffCursor on the first visible line.
-// skips divider lines, and in collapsed mode also skips removed lines
+// Skips divider lines, and in collapsed mode also skips removed lines
 // unless their hunk is expanded.
 func (m *Model) skipInitialDividers() {
 	m.nav.diffCursor = 0
@@ -759,7 +850,9 @@ func (m *Model) skipInitialDividers() {
 		if dl.ChangeType == git.ChangeDivider || m.isCollapsedHidden(i, hunks) {
 			continue
 		}
+
 		m.nav.diffCursor = i
+
 		return
 	}
 }
@@ -771,23 +864,28 @@ func (m Model) isFullContext(lines []git.DiffLine) bool {
 		if line.ChangeType == git.ChangeDivider {
 			continue
 		}
+
 		if line.ChangeType != git.ChangeContext {
 			return false
 		}
+
 		hasContext = true
 	}
+
 	return hasContext
 }
 
 // recomputeIntraRanges walks m.file.lines, finds contiguous change blocks,
 // pairs remove/add lines, runs word-diff, and stores results in m.file.intraRanges.
-// no-op when m.modes.wordDiff is off: clears m.file.intraRanges to nil so callers don't
+// No-op when m.modes.wordDiff is off: clears m.file.intraRanges to nil so callers don't
 // need to duplicate the guard at each call site.
 func (m *Model) recomputeIntraRanges() {
 	if !m.modes.wordDiff {
 		m.file.intraRanges = nil
+
 		return
 	}
+
 	n := len(m.file.lines)
 	m.file.intraRanges = make([][]worddiff.Range, n)
 
@@ -796,6 +894,7 @@ func (m *Model) recomputeIntraRanges() {
 		if !ok {
 			continue
 		}
+
 		i = blockEnd
 
 		// the ranges are byte offsets into the text the pane paints

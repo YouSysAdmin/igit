@@ -10,18 +10,21 @@ type PushOpts struct {
 }
 
 // PushCmd builds an interactive push so credential and ssh prompts reach the
-// terminal. the caller runs it through tea.ExecProcess.
+// terminal. The caller runs it through tea.ExecProcess.
 func (g *Git) PushCmd(o PushOpts) *exec.Cmd {
 	args := []string{"push"}
 	if o.ForceWithLease {
 		args = append(args, "--force-with-lease")
 	}
+
 	if o.SetUpstream {
 		args = append(args, "--set-upstream")
 	}
+
 	if o.Remote != "" {
 		args = append(args, o.Remote, "HEAD")
 	}
+
 	return g.Command(nil, args...)
 }
 
@@ -37,8 +40,10 @@ func (g *Git) FetchCmd(all, prune bool) *exec.Cmd {
 	if all {
 		args = append(args, "--all")
 	}
+
 	if prune {
 		args = append(args, "--prune")
 	}
+
 	return g.Command(nil, args...)
 }

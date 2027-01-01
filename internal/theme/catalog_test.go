@@ -533,6 +533,7 @@ func TestBundledThemes_parseCorrectly(t *testing.T) {
 				if optional[key] {
 					continue
 				}
+
 				assert.NotEmpty(t, th.Colors[key], "missing required color key %s in theme %s", key, name)
 			}
 		})
@@ -737,6 +738,7 @@ func TestCatalog_Entries_includesLocalThemes(t *testing.T) {
 			break
 		}
 	}
+
 	assert.True(t, found, "custom theme should appear in entries")
 }
 
@@ -801,10 +803,12 @@ func Test_listOrdered(t *testing.T) {
 			localIdx = i
 			assert.True(t, info.Local)
 		}
+
 		if info.Name == "basic" {
 			firstBundledIdx = i
 		}
 	}
+
 	assert.Positive(t, localIdx, "local theme should not be first (default is first)")
 	assert.Less(t, localIdx, firstBundledIdx, "local themes should appear before bundled")
 }
@@ -895,6 +899,7 @@ func TestGalleryThemes_validate(t *testing.T) {
 				if optional[key] {
 					continue
 				}
+
 				assert.NotEmpty(t, th.Colors[key], "missing required color key %s", key)
 			}
 		})

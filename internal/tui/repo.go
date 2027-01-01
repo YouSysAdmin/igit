@@ -82,7 +82,7 @@ type Syncer interface {
 }
 
 // Repo is everything commit mode needs from the git write layer. *gitops.Git
-// implements it. tests use the generated mock.
+// implements it. Tests use the generated mock.
 type Repo interface {
 	StatusReader
 	Stager

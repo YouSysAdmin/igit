@@ -63,6 +63,7 @@ func TestModel_ReviewStatsLazyOnFirstOpen(t *testing.T) {
 		ChangedFilesFunc: func(string, bool) ([]git.FileEntry, error) { return entries, nil },
 		FileDiffFunc: func(git.FileDiffRequest) ([]git.DiffLine, error) {
 			calls++
+
 			return []git.DiffLine{{ChangeType: git.ChangeAdd}}, nil
 		},
 	}
@@ -119,6 +120,7 @@ func TestModel_ReviewStatsEarlyInfoOpenFetchesAfterFilesLoad(t *testing.T) {
 			break
 		}
 	}
+
 	require.NotNil(t, gotStats, "batch must include a reviewStatsLoadedMsg")
 	assert.Equal(t, 1, gotStats.Adds)
 	assert.Equal(t, 0, gotStats.Removes)
@@ -171,6 +173,7 @@ func TestModel_ReviewStatsAddedFallback(t *testing.T) {
 			if req.Staged {
 				return []git.DiffLine{{ChangeType: git.ChangeAdd}, {ChangeType: git.ChangeAdd}}, nil
 			}
+
 			return nil, nil
 		},
 	}
@@ -194,6 +197,7 @@ func TestModel_ReviewStatsAddedFallbackErrorMarksPartial(t *testing.T) {
 			if req.Staged {
 				return nil, errors.New("staged unavailable")
 			}
+
 			return nil, nil
 		},
 	}
@@ -211,7 +215,7 @@ func TestModel_ReviewStatsAddedFallbackErrorMarksPartial(t *testing.T) {
 
 func TestModel_ReviewStatsUntrackedFallbackOutsideWorkDir(t *testing.T) {
 	// untracked file paths must not escape workDir even if they contain "..".
-	// the safeWorkDirPath guard rejects, partial flag is set, and the file
+	// The safeWorkDirPath guard rejects, partial flag is set, and the file
 	// contributes zero lines instead of being read off-tree.
 	entries := []git.FileEntry{{Path: "../../etc/passwd", Status: git.FileUntracked}}
 	r := &mocks.DiffSourceMock{
@@ -287,7 +291,7 @@ func TestReviewFooterText(t *testing.T) {
 
 	t.Run("disabled config with files loaded still returns empty", func(t *testing.T) {
 		// Enabled=false is the off-switch for the entire review-info subsystem.
-		// once files load the footer must STILL stay empty so it cannot get
+		// Once files load the footer must STILL stay empty so it cannot get
 		// stuck on "loading..." (triggerReviewStats short-circuits when disabled,
 		// so stats never resolve in this state).
 		m := testModel(nil, nil)
@@ -331,7 +335,7 @@ func TestModel_InfoOverlay_RefreshesOnStatsLoad(t *testing.T) {
 
 	// after the stats land, the open popup's spec must reflect the totals,
 	// not the original "loading..." snapshot. Build a fresh bg of plain spaces
-	// and call Compose. the rendered popup is overlaid in the middle.
+	// and call Compose. The rendered popup is overlaid in the middle.
 	ctx := overlay.RenderCtx{Width: 100, Height: 20, Resolver: style.PlainResolver()}
 	bgRow := strings.Repeat(" ", 100)
 	bg := strings.Repeat(bgRow+"\n", 20)

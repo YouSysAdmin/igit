@@ -44,6 +44,7 @@ func TestFilePickerFilterFullPathCaseInsensitive(t *testing.T) {
 		out := mgr.HandleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}}, "")
 		assert.Equal(t, OutcomeNone, out.Kind)
 	}
+
 	assert.Equal(t, []string{"internal/tui/view.go"}, mgr.filePick.entries)
 	assert.Equal(t, 0, mgr.filePick.cursor)
 
@@ -148,6 +149,7 @@ func TestFilePickerMouseShiftWheelMovesHalfPage(t *testing.T) {
 	for i := range paths {
 		paths[i] = fmt.Sprintf("file-%02d.go", i)
 	}
+
 	mgr := NewManager()
 	mgr.OpenFilePicker(FilePickerSpec{Paths: paths})
 	_ = mgr.filePick.render(filePickerRenderCtx(16), mgr)
@@ -169,6 +171,7 @@ func TestFilePickerMouseWheelClampsAtBoundaries(t *testing.T) {
 	for i := range paths {
 		paths[i] = fmt.Sprintf("file-%02d.go", i)
 	}
+
 	mgr := NewManager()
 	mgr.OpenFilePicker(FilePickerSpec{Paths: paths})
 	_ = mgr.filePick.render(filePickerRenderCtx(16), mgr)
@@ -184,6 +187,7 @@ func TestFilePickerMouseWheelClampsAtBoundaries(t *testing.T) {
 			Button: tea.MouseButtonWheelDown, Action: tea.MouseActionPress, Shift: true,
 		})
 	}
+
 	assert.Equal(t, len(paths)-1, mgr.filePick.cursor)
 	assert.Equal(t, len(paths)-mgr.filePick.maxVisible(), mgr.filePick.offset)
 
@@ -235,12 +239,14 @@ func TestFilePickerScrollingAndResizeClamp(t *testing.T) {
 	for i := range paths {
 		paths[i] = fmt.Sprintf("dir/file-%02d.go", i)
 	}
+
 	mgr := NewManager()
 	mgr.OpenFilePicker(FilePickerSpec{Paths: paths})
 	_ = mgr.filePick.render(filePickerRenderCtx(15), mgr)
 	for range 8 {
 		mgr.HandleKey(tea.KeyMsg{Type: tea.KeyDown}, keymap.ActionDown)
 	}
+
 	assert.Equal(t, 8, mgr.filePick.cursor)
 	assert.Positive(t, mgr.filePick.offset)
 

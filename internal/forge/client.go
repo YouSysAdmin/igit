@@ -35,15 +35,19 @@ type Client interface {
 	Submit(ctx context.Context, pr PullRequest, event Event, annots []annot.Annotation) (Submission, error)
 	Comments(ctx context.Context, pr PullRequest) ([]LineComment, error)
 	ListOpen(ctx context.Context) ([]Summary, error)
+
 	// Since resolves what an incremental review starts from and makes the
 	// commit readable in the clone. rev is a revision, or empty to ask the
 	// service for the commit the current user last reviewed. A zero Baseline
 	// with a nil error means there is no such review.
 	Since(ctx context.Context, pr PullRequest, rev string) (Baseline, error)
+
 	// Kind names the service.
 	Kind() Kind
+
 	// Verdicts lists the events the service accepts, the quit menu offers them.
 	Verdicts() []Event
+
 	// IsNoRequest reports whether err says the checked-out branch has no
 	// request, the cue to offer the open ones instead.
 	IsNoRequest(err error) bool
@@ -67,6 +71,7 @@ type PullRequest struct {
 	StartSHA  string // GitLab diff_refs.start_sha, the base branch commit
 	Remote    string // local remote the request was fetched from, set by Prepare
 	MergeBase string // merge base of HeadSHA and the base branch, set by Prepare
+
 	// ReviewBase is the commit an incremental review starts from, empty when the
 	// session shows the whole request. Annotations on removed lines carry its
 	// line numbers, which are not the ones the service anchors to.
@@ -81,6 +86,7 @@ func (pr PullRequest) Name() string {
 	if pr.Forge == KindGitLab {
 		return fmt.Sprintf("MR !%d", pr.Number)
 	}
+
 	return fmt.Sprintf("PR #%d", pr.Number)
 }
 
@@ -89,6 +95,7 @@ func (pr PullRequest) Label() string {
 	if pr.Title == "" {
 		return pr.Name()
 	}
+
 	return pr.Name() + ": " + pr.Title
 }
 
@@ -100,6 +107,7 @@ func KindNoun(k Kind) string {
 	if k == KindGitLab {
 		return "merge request"
 	}
+
 	return "pull request"
 }
 
@@ -119,6 +127,7 @@ func (pr PullRequest) ScopeKind() string {
 	if pr.Forge == KindGitLab {
 		return "mr"
 	}
+
 	return "pr"
 }
 
@@ -137,15 +146,18 @@ func baselineFor(ctx context.Context, run Runner, dir string, pr PullRequest, re
 	if err != nil {
 		return Baseline{}, err
 	}
+
 	b := Baseline{Commit: sha}
 	if _, aerr := run(ctx, dir, "git", "", "merge-base", "--is-ancestor", sha, pr.HeadSHA); aerr != nil {
 		b.Rewritten = true
 	}
+
 	if pr.Remote != "" && pr.BaseRef != "" && pr.MergeBase != "" {
 		if out, berr := run(ctx, dir, "git", "", "merge-base", pr.Remote+"/"+pr.BaseRef, sha); berr == nil {
 			b.Merged = strings.TrimSpace(out) != pr.MergeBase
 		}
 	}
+
 	return b, nil
 }
 
@@ -207,6 +219,7 @@ func bodyFor(outside []annot.Annotation) string {
 	if len(outside) == 0 {
 		return ""
 	}
+
 	sorted := slices.Clone(outside)
 	slices.SortStableFunc(sorted, func(a, b annot.Annotation) int {
 		return cmp.Or(cmp.Compare(a.File, b.File), cmp.Compare(a.Line, b.Line))
@@ -221,8 +234,10 @@ func bodyFor(outside []annot.Annotation) string {
 		case a.EndLine > a.Line:
 			loc = fmt.Sprintf("%s:%d-%d", a.File, a.Line, a.EndLine)
 		}
+
 		fmt.Fprintf(&b, "\n- `%s`: %s", loc, strings.TrimSpace(a.Comment))
 	}
+
 	return b.String()
 }
 

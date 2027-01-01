@@ -695,7 +695,7 @@ func TestModel_FileLoadedStaleErrorDiscarded(t *testing.T) {
 
 func TestModel_SameFileDuplicateLoadDiscarded(t *testing.T) {
 	// pressing enter twice on the same file issues two loads for a.go.
-	// the older response (seq=1) must be discarded even though it's for the same file.
+	// The older response (seq=1) must be discarded even though it's for the same file.
 	files := []string{"a.go", "b.go"}
 	m := testModel(files, nil)
 	m.tree = testNewFileTree(files)
@@ -958,7 +958,7 @@ func TestModel_UpdateForwardsNonKeyMsgWhileAnnotating(t *testing.T) {
 	model = result.(Model)
 	require.True(t, model.annot.annotating)
 
-	// send a non-key message (e.g. a custom struct). should not panic and model stays annotating
+	// send a non-key message (e.g. a custom struct). Should not panic and model stays annotating
 	type customMsg struct{}
 	result, _ = model.Update(customMsg{})
 	model = result.(Model)
@@ -1801,6 +1801,7 @@ func TestModel_WrappedAnnotationLineCount_MultiLine(t *testing.T) {
 		m.layout.width = 120
 		m.layout.treeWidth = 20
 		m.file.lines = []git.DiffLine{{NewNum: 1, Content: "line1", ChangeType: git.ChangeContext}}
+
 		return m
 	}
 
@@ -1887,7 +1888,7 @@ func TestModel_AnnotateCtrlEOpensEditor(t *testing.T) {
 	assert.True(t, model.annot.annotating, "annotation mode should remain active so editorFinishedMsg routes back correctly")
 
 	// tea.ExecProcess wraps the cmd so that when invoked outside the runtime the
-	// returned msg is nil. the assertions above exercise the synchronous
+	// returned msg is nil. The assertions above exercise the synchronous
 	// spawn-time contract. editorFinishedMsg delivery is covered by
 	// TestModel_EditorFinishedSavesMultiLineContent which feeds the msg directly.
 }
@@ -2649,6 +2650,7 @@ func TestModel_VisualRowToDiffLine_WrappedFileAnnotation(t *testing.T) {
 		assert.Equal(t, -1, idx, "row %d inside wrapped file annotation", r)
 		assert.False(t, onAnn, "file annotation does not distinguish sub-rows")
 	}
+
 	// row right after the wrapped annotation is the first diff line
 	idx, onAnn := m.visualRowToDiffLine(wrapCount)
 	assert.Equal(t, 0, idx)
@@ -2804,7 +2806,7 @@ func TestModel_VisualRowToDiffLine_LargeRow(t *testing.T) {
 
 func TestModel_VisualRowToDiffLine_RoundTrip(t *testing.T) {
 	// for every reachable cursor position, cursorVisualRange top must round-trip
-	// back through visualRowToDiffLine to the same index. this is the core
+	// back through visualRowToDiffLine to the same index. This is the core
 	// invariant - inverse mapping bugs would surface here.
 	t.Run("plain diff", func(t *testing.T) {
 		m := testModel(nil, nil)
@@ -2953,6 +2955,7 @@ func TestModel_AnnotationPrefixBody(t *testing.T) {
 		m.layout.width = 120
 		m.layout.treeWidth = 20
 		m.file.lines = []git.DiffLine{{NewNum: 1, Content: "line1", ChangeType: git.ChangeContext}}
+
 		return m
 	}
 
@@ -3002,13 +3005,14 @@ func TestModel_AnnotationVisualRows(t *testing.T) {
 		m.layout.width = 120
 		m.layout.treeWidth = 20
 		m.file.lines = []git.DiffLine{{NewNum: 1, Content: "line1", ChangeType: git.ChangeContext}}
+
 		return m
 	}
 
 	t.Run("empty body emits prefix-only row", func(t *testing.T) {
-		// preload via --annotations may produce empty-body records. the chokepoint
+		// preload via --annotations may produce empty-body records. The chokepoint
 		// must emit one styled row containing the prefix alone so paint and
-		// height (wrappedAnnotationLineCount) stay in sync. matches master's
+		// height (wrappedAnnotationLineCount) stay in sync. Matches master's
 		// behavior where comment = prefix+body is non-empty for any real prefix.
 		m := newModel()
 		rows := m.annotationVisualRows("\U0001f4ac ", "")
@@ -3095,7 +3099,7 @@ func TestModel_AnnotationVisualRows(t *testing.T) {
 
 // TestModel_WrappedAnnotationLineCount_MatchesChokepoint pins the height-vs-paint
 // invariant after the chokepoint refactor: wrappedAnnotationLineCount(key) must
-// equal len(annotationVisualRows(prefix, body)) for every annotation shape. this
+// equal len(annotationVisualRows(prefix, body)) for every annotation shape. This
 // is the type-system replacement for the docs-and-test-suite invariant guard
 // the old forked implementation relied on.
 func TestModel_WrappedAnnotationLineCount_MatchesChokepoint(t *testing.T) {
@@ -3105,6 +3109,7 @@ func TestModel_WrappedAnnotationLineCount_MatchesChokepoint(t *testing.T) {
 		m.layout.width = width
 		m.layout.treeWidth = 8
 		m.file.lines = []git.DiffLine{{NewNum: 1, Content: "line1", ChangeType: git.ChangeContext}}
+
 		return m
 	}
 
@@ -3139,6 +3144,7 @@ func TestModel_WrappedAnnotationLineCount_MatchesChokepoint(t *testing.T) {
 			} else {
 				key = m.annotationKey(tc.line, tc.typ)
 			}
+
 			prefix, body := m.annotationPrefixBody(key)
 			rows := m.annotationVisualRows(prefix, body)
 			count := m.wrappedAnnotationLineCount(key)
@@ -3192,8 +3198,8 @@ func TestModel_FileAnnotation_EmptyBody_Renders(t *testing.T) {
 // Golden bytes for the annotation row painter. The expectations were captured
 // from the wrap+style loop of renderWrappedAnnotation before cursor
 // prepend and BEFORE extendLineBg padding - i.e. exactly what the chokepoint
-// annotationVisualRows must return. if this test ever fails after a code change,
-// DO NOT regenerate the expected bytes from the current code. investigate why
+// annotationVisualRows must return. If this test ever fails after a code change,
+// DO NOT regenerate the expected bytes from the current code. Investigate why
 // the refactored chokepoint diverges from master.
 //
 // model setup matches the capture program: testModel defaults + explicit
@@ -3271,7 +3277,7 @@ func TestModel_AnnotationVisualRows_ByteEquivalentToMaster(t *testing.T) {
 		{
 			// empty-body annotations are produced by --annotations preload when
 			// the source file has a header followed by no body lines. master
-			// rendered a visible prefix-only row in this case. the chokepoint
+			// rendered a visible prefix-only row in this case. The chokepoint
 			// must too, so paint and wrappedAnnotationLineCount stay in sync.
 			name:      "empty-body line-level",
 			width:     120,

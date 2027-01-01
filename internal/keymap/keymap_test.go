@@ -35,6 +35,7 @@ func TestActionJumpFile_RegistrationHelpAndDump(t *testing.T) {
 			}
 		}
 	}
+
 	assert.True(t, found, "jump_file should appear in File/Hunk help")
 
 	var dumped strings.Builder
@@ -137,6 +138,7 @@ func TestHelpSections(t *testing.T) {
 	for _, s := range sections {
 		names = append(names, s.Name)
 	}
+
 	assert.Contains(t, names, "Navigation")
 	assert.Contains(t, names, "File/Hunk")
 	assert.Contains(t, names, "Pane")
@@ -179,10 +181,12 @@ func TestHelpSections_customBindingReflected(t *testing.T) {
 			if e.Action == ActionQuit {
 				assert.Contains(t, e.Keys, "x")
 				assert.Contains(t, e.Keys, "q")
+
 				return
 			}
 		}
 	}
+
 	t.Error("quit action not found in help sections")
 }
 
@@ -202,6 +206,7 @@ func TestActionToggleCompact_HelpEntry(t *testing.T) {
 			break
 		}
 	}
+
 	assert.True(t, found, "ActionToggleCompact should have a help entry")
 }
 
@@ -221,6 +226,7 @@ func TestActionOpenEditor_HelpEntry(t *testing.T) {
 			break
 		}
 	}
+
 	assert.True(t, found, "ActionOpenEditor should have a help entry")
 }
 
@@ -240,6 +246,7 @@ func TestActionOpenFileInEditor_HelpEntry(t *testing.T) {
 			break
 		}
 	}
+
 	assert.True(t, found, "ActionOpenFileInEditor should have a help entry")
 }
 
@@ -259,6 +266,7 @@ func TestActionFlushOutput_HelpEntry(t *testing.T) {
 			break
 		}
 	}
+
 	assert.True(t, found, "ActionFlushOutput should have a help entry")
 }
 
@@ -284,6 +292,7 @@ func TestActionScrollConstants_InHelpEntries(t *testing.T) {
 			found[e.Action] = true
 		}
 	}
+
 	for a := range wants {
 		assert.True(t, found[a], "action %q should have a help entry", a)
 	}
@@ -291,7 +300,7 @@ func TestActionScrollConstants_InHelpEntries(t *testing.T) {
 
 func TestActionScrollConstants_NoDefaultBindings(t *testing.T) {
 	// vim-motion interceptor is the only way to reach these actions by default.
-	// there must be NO single-key bindings in defaultBindings.
+	// There must be NO single-key bindings in defaultBindings.
 	km := Default()
 	for _, a := range []Action{ActionScrollCenter, ActionScrollTop, ActionScrollBottom} {
 		assert.Empty(t, km.KeysFor(a), "action %q must have no default bindings", a)
@@ -323,6 +332,7 @@ func TestInfo_roundTrip(t *testing.T) {
 			}
 		}
 	}
+
 	assert.True(t, found, "info action should appear in help sections")
 
 	// dump -> parse round-trips the binding
@@ -338,6 +348,7 @@ func TestInfo_roundTrip(t *testing.T) {
 			matched = true
 		}
 	}
+
 	assert.True(t, matched, "parsed dump should contain i → info")
 }
 
@@ -523,7 +534,7 @@ func TestParse_ChordBinding_RejectsEmptyHalves(t *testing.T) {
 
 func TestParse_GreaterThanStandalone(t *testing.T) {
 	// the bare ">" key is a valid standalone binding and must not be confused
-	// with chord syntax. only rawKey values containing ">" AND longer than a
+	// with chord syntax. Only rawKey values containing ">" AND longer than a
 	// single character trigger chord parsing
 	input := strings.NewReader("map > quit\nunmap >\n")
 	maps, unmaps, err := parseReview(input)
@@ -533,7 +544,7 @@ func TestParse_GreaterThanStandalone(t *testing.T) {
 }
 
 func TestParse_ChordBinding_RejectsEscSecondStage(t *testing.T) {
-	// esc is reserved for chord cancel in handleChordSecond. a chord with esc
+	// esc is reserved for chord cancel in handleChordSecond. A chord with esc
 	// as the second stage would parse but never fire, so reject at parse time
 	// to make the silent failure loud. cover both the canonical "esc" and the
 	// "escape" alias (normalizeKey folds both to "esc")
@@ -562,7 +573,7 @@ func TestParse_ChordBinding_UnmapInvalidChordSkipped(t *testing.T) {
 	input := strings.NewReader("unmap g>g\nunmap ctrl+w>x\n")
 	_, unmaps, err := parseReview(input)
 	require.NoError(t, err)
-	// invalid chord leader rejected. only the valid chord unmap remains
+	// invalid chord leader rejected. Only the valid chord unmap remains
 	assert.Equal(t, []string{"ctrl+w>x"}, unmaps)
 }
 
@@ -663,6 +674,7 @@ func TestDump_roundTrip(t *testing.T) {
 	for key, action := range km.bindings {
 		assert.Equal(t, action, rebuilt.Resolve(key), "round-trip: key %q should map to %q", key, action)
 	}
+
 	// verify no extra bindings
 	assert.Len(t, rebuilt.bindings, len(km.bindings))
 }
@@ -703,6 +715,7 @@ func TestDump_chordWithSpaceSecondStageRoundTrip(t *testing.T) {
 	for _, m := range maps {
 		rebuilt.Bind(m.key, m.action)
 	}
+
 	assert.Equal(t, ActionMarkReviewed, rebuilt.ResolveChord("ctrl+w", " "), "chord with space must survive dump -> parse round-trip")
 }
 
@@ -726,6 +739,7 @@ func TestDump_spaceKeyRoundTrip(t *testing.T) {
 	for _, m := range maps {
 		rebuilt.Bind(m.key, m.action)
 	}
+
 	assert.Equal(t, ActionPageDown, rebuilt.Resolve(" "), "space binding should survive round-trip")
 }
 
@@ -767,7 +781,9 @@ func (w *failWriter) Write(p []byte) (int, error) {
 	if w.count >= w.errAfter {
 		return 0, errors.New("write error")
 	}
+
 	w.count++
+
 	return len(p), nil
 }
 
@@ -847,6 +863,7 @@ func TestAcceptance_helpReflectsCustomBindings(t *testing.T) {
 			}
 		}
 	}
+
 	assert.True(t, found, "quit action should appear in help sections")
 }
 
@@ -968,7 +985,7 @@ func TestResolveChord_Direct(t *testing.T) {
 
 func TestResolveChord_LayoutFallback(t *testing.T) {
 	// Cyrillic che sits on the same physical key as x on QWERTY.
-	// a chord bound under the latin "x" must still resolve when the user presses che.
+	// A chord bound under the latin "x" must still resolve when the user presses che.
 	km := Default()
 	km.Bind("ctrl+w>x", ActionHelp)
 	assert.Equal(t, ActionHelp, km.ResolveChord("ctrl+w", "ч"))
@@ -1057,6 +1074,7 @@ func TestKeysFor_IncludesChordKeys(t *testing.T) {
 			}
 		}
 	}
+
 	assert.Equal(t, "ctrl+w>x / q", joined)
 }
 
@@ -1068,6 +1086,7 @@ func TestScrollDiffPageActions_NoDefaultBindings(t *testing.T) {
 	} {
 		assert.Empty(t, km.KeysFor(a), "action %q must have no default bindings", a)
 	}
+
 	assert.Equal(t, ActionPageDown, km.Resolve("pgdown"), "pgdown must keep its pane-relative paging")
 	assert.Equal(t, ActionPageUp, km.Resolve("pgup"))
 	assert.Equal(t, ActionHalfPageDown, km.Resolve("ctrl+d"))
@@ -1089,6 +1108,7 @@ func TestScrollDiffPageActions_HelpEntries(t *testing.T) {
 			found[e.Action] = true
 		}
 	}
+
 	assert.Len(t, found, len(want), "every scroll_diff page action needs a help entry")
 }
 
@@ -1102,6 +1122,7 @@ func TestScrollDiffPageActions_OmittedFromHelpUntilBound(t *testing.T) {
 				}
 			}
 		}
+
 		return false
 	}
 	assert.False(t, listed(), "unbound action must not appear in help")
@@ -1127,6 +1148,7 @@ func TestHelpSections_namesTheSpaceBar(t *testing.T) {
 				}
 			}
 		}
+
 		assert.True(t, found, "%s: the space bar is named in the help", name)
 	}
 }

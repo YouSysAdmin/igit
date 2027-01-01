@@ -56,9 +56,9 @@ func (m *Model) newAnnotationInput(placeholder, preFill string, prefixWidth int)
 	ta.Placeholder = placeholder
 	ta.ShowLineNumbers = false
 	ta.EndOfBufferCharacter = ' '
-	// static cursor, set before Focus so no blink command is scheduled. the input is painted
+	// static cursor, set before Focus so no blink command is scheduled. The input is painted
 	// inside renderDiff, so a blink could only become visible by re-rendering every diff line
-	// (~7us per line) twice a second for a session that is otherwise idle. a static cursor is
+	// (~7us per line) twice a second for a session that is otherwise idle. A static cursor is
 	// what the user already sees between blinks on a large diff.
 	ta.Cursor.SetMode(cursor.CursorStatic)
 	cmd := ta.Focus()
@@ -66,6 +66,7 @@ func (m *Model) newAnnotationInput(placeholder, preFill string, prefixWidth int)
 	if utf8.RuneCountInString(preFill) >= annotCharLimit {
 		ta.CharLimit = 0 // the limit would cut the text on the way in
 	}
+
 	ta.MaxHeight = annotInputMaxRows
 	// the prompt marks the editor row, continuation rows keep its width as
 	// indent so wrapped text lines up under the first row. set before SetWidth,
@@ -74,6 +75,7 @@ func (m *Model) newAnnotationInput(placeholder, preFill string, prefixWidth int)
 		if row == 0 {
 			return annotInputPrompt
 		}
+
 		return strings.Repeat(" ", len(annotInputPrompt))
 	})
 	// prefixWidth already reserves the prompt columns, so SetWidth gets the
@@ -82,7 +84,7 @@ func (m *Model) newAnnotationInput(placeholder, preFill string, prefixWidth int)
 	ta.SetHeight(1)
 
 	// set DiffBg on all textarea sub-styles so View() output inherits the pane background.
-	// wrapping View() externally doesn't work because lipgloss Render emits \033[0m resets.
+	// Wrapping View() externally doesn't work because lipgloss Render emits \033[0m resets.
 	inputStyle := m.resolver.Style(style.StyleKeyAnnotInputText)
 	ta.FocusedStyle.Base = inputStyle
 	ta.FocusedStyle.Text = inputStyle
@@ -160,16 +162,18 @@ func (m *Model) startAnnotation() tea.Cmd {
 	if !ok || dl.ChangeType == git.ChangeDivider {
 		return nil
 	}
+
 	// prevent annotating hidden or placeholder removed lines in collapsed mode
 	hunks := m.findHunks()
 	if m.isCollapsedHidden(m.nav.diffCursor, hunks) {
 		return nil
 	}
+
 	if m.isDeleteOnlyPlaceholder(m.nav.diffCursor, hunks) {
 		return nil
 	}
 
-	// pre-fill with the existing annotation if one exists. multi-line comments
+	// pre-fill with the existing annotation if one exists. Multi-line comments
 	// survive SetValue because the editor is a text area.
 	lineNum := m.diffLineNum(dl)
 	preFill := m.storedComment(lineNum, string(dl.ChangeType))
@@ -181,17 +185,19 @@ func (m *Model) startAnnotation() tea.Cmd {
 	m.annot.target = annotTarget{fileName: m.file.name, line: lineNum, changeType: string(dl.ChangeType)}
 	m.syncAnnotationInputHeight()
 	m.ensureLineAnnotationInputVisible()
+
 	return cmd
 }
 
 // ensureLineAnnotationInputVisible scrolls the viewport so the line-annotation
-// input row is visible. the input is rendered below the diff line, so keeping
+// input row is visible. The input is rendered below the diff line, so keeping
 // the cursor line visible is not always sufficient when cursor is on the last
 // visible row.
 func (m *Model) ensureLineAnnotationInputVisible() {
 	if !m.annot.annotating || m.annot.fileAnnotating || m.layout.viewport.Height <= 0 {
 		return
 	}
+
 	if m.nav.diffCursor < 0 || m.nav.diffCursor >= len(m.file.lines) {
 		return
 	}
@@ -228,6 +234,7 @@ func (m *Model) startFileAnnotation() tea.Cmd {
 	m.syncAnnotationInputHeight()
 	m.nav.diffCursor = -1 // position cursor on the file annotation line
 	m.layout.viewport.GotoTop()
+
 	return cmd
 }
 
@@ -346,6 +353,7 @@ func (m *Model) deleteFileAnnotation() tea.Cmd {
 	if !m.store.Delete(m.file.name, 0, "") {
 		return nil
 	}
+
 	m.pendingAnnotJump = nil    // clear before refreshFilter which may trigger file load
 	m.nav.pendingHunkJump = nil // clear before refreshFilter which may trigger file load
 	m.skipInitialDividers()
@@ -357,6 +365,7 @@ func (m *Model) deleteFileAnnotation() tea.Cmd {
 	}
 
 	m.syncViewportToCursor()
+
 	return nil
 }
 
@@ -373,20 +382,25 @@ func (m *Model) deleteAnnotation() tea.Cmd {
 	dl, ok := m.cursorDiffLine()
 	if !ok || dl.ChangeType == git.ChangeDivider {
 		m.reload.hint = noAnnotationHint
+
 		return nil
 	}
+
 	// a collapsed delete-only hunk hides its annotations, deleting what the
 	// user cannot see would be a surprise
 	if m.isDeleteOnlyPlaceholder(m.nav.diffCursor, m.findHunks()) {
 		m.reload.hint = hiddenAnnotationHint
+
 		return nil
 	}
 
 	lineNum := m.diffLineNum(dl)
 	if !m.store.Delete(m.file.name, lineNum, string(dl.ChangeType)) {
 		m.reload.hint = noAnnotationHint
+
 		return nil
 	}
+
 	m.pendingAnnotJump = nil    // clear before refreshFilter which may trigger file load
 	m.nav.pendingHunkJump = nil // clear before refreshFilter which may trigger file load
 	m.nav.onAnnotationRow = false
@@ -398,6 +412,7 @@ func (m *Model) deleteAnnotation() tea.Cmd {
 	}
 
 	m.syncViewportToCursor()
+
 	return nil
 }
 
@@ -423,6 +438,7 @@ func (m Model) actionKeyDisplay(action keymap.Action) string {
 			single = append(single, m.displayKeyName(k))
 		}
 	}
+
 	return strings.Join(single, " / ")
 }
 
@@ -433,12 +449,15 @@ func (m Model) annotationPlaceholder(base string) string {
 	if key := m.actionKeyDisplay(keymap.ActionAnnotationNewline); key != "" {
 		hints = append(hints, key+" for a line break")
 	}
+
 	if key := m.editorKeyDisplay(); key != "" {
 		hints = append(hints, key+" for editor")
 	}
+
 	if len(hints) == 0 {
 		return base
 	}
+
 	return fmt.Sprintf("%s (%s)", base, strings.Join(hints, ", "))
 }
 
@@ -450,14 +469,17 @@ func (m Model) handleAnnotateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch m.keymap.Resolve(msg.String()) { //nolint:exhaustive // only the two editor assists reach here, the rest is text
 	case keymap.ActionOpenEditor:
 		cmd := m.openEditor()
+
 		return m, cmd
 	case keymap.ActionAnnotationNewline:
 		m.annot.input.InsertString("\n")
 		m.syncAnnotationInputHeight()
 		m.layout.viewport.SetContent(m.renderDiff())
 		m.ensureLineAnnotationInputVisible()
+
 		return m, nil
 	}
+
 	switch msg.Type {
 	case tea.KeyEnter:
 		m.saveAnnotation()
@@ -473,6 +495,7 @@ func (m Model) handleAnnotateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.syncAnnotationInputHeight()
 		m.layout.viewport.SetContent(m.renderDiff()) // re-render so typed characters are visible immediately
 		m.ensureLineAnnotationInputVisible()
+
 		return m, cmd
 	}
 }
@@ -493,11 +516,13 @@ func (m Model) hasFileAnnotation() bool {
 	if m.host.annotationsHidden {
 		return false
 	}
+
 	for _, a := range m.store.Get(m.file.name) {
 		if a.Line == 0 {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -508,6 +533,7 @@ func (m Model) hasFileRow() bool {
 	if m.hasFileAnnotation() {
 		return true
 	}
+
 	return !m.host.annotationsHidden && len(m.remoteByKey[annotKeyFile]) > 0
 }
 
@@ -521,17 +547,19 @@ func (m Model) diffLineNum(dl git.DiffLine) int {
 	if dl.ChangeType == git.ChangeRemove {
 		return dl.OldNum
 	}
+
 	return dl.NewNum
 }
 
 // hunkEndLine returns the display line number of the last line in the change hunk
 // containing diffLines[idx]. only walks forward through lines of the same change type
 // as the starting line, so both start and end use the same number space (old or new).
-// returns 0 if idx is not inside a change hunk.
+// Returns 0 if idx is not inside a change hunk.
 func (m Model) hunkEndLine(idx int) int {
 	if idx < 0 || idx >= len(m.file.lines) {
 		return 0
 	}
+
 	dl := m.file.lines[idx]
 	if !isChangeRow(dl) {
 		return 0
@@ -544,8 +572,10 @@ func (m Model) hunkEndLine(idx int) int {
 		if m.file.lines[i].ChangeType != startType {
 			break
 		}
+
 		last = i
 	}
+
 	return m.diffLineNum(m.file.lines[last])
 }
 
@@ -561,18 +591,20 @@ type annotCacheKey struct {
 }
 
 // annotationPrefixBody resolves the (prefix, body) pair for the annotation
-// identified by key. file-level annotations (key == annotKeyFile) get the
-// file-level prefix. line-level annotations get the line prefix. returns ("", "")
+// identified by key. File-level annotations (key == annotKeyFile) get the
+// file-level prefix. line-level annotations get the line prefix. Returns ("", "")
 // when no annotation matches the key.
 func (m Model) annotationPrefixBody(key string) (prefix, body string) {
 	for _, a := range m.store.Get(m.file.name) {
 		if key == annotKeyFile && a.Line == 0 {
 			return m.annotFilePrefix(), a.Comment
 		}
+
 		if key != annotKeyFile && m.annotationKey(a.Line, a.Type) == key {
 			return m.annotPrefix(), a.Comment
 		}
 	}
+
 	return "", ""
 }
 
@@ -592,16 +624,18 @@ func (m Model) annotationSegments(hasLocal bool, prefix, body string, remotes []
 	if hasLocal {
 		segments = append(segments, annotSegment{prefix: prefix, body: body})
 	}
+
 	for _, n := range remotes {
 		segments = append(segments, annotSegment{prefix: m.remoteNotePrefix(), body: n.text()})
 	}
+
 	return segments
 }
 
 // annotationVisualRows is the single source of truth for how an annotation is
 // painted: it returns the fully-styled visual rows for (prefix, body) at the
-// current pane width. wrappedAnnotationLineCount uses len() of this. the
-// painter iterates these rows directly. results are memoized on rowCache.
+// current pane width. wrappedAnnotationLineCount uses len() of this. The
+// painter iterates these rows directly. Results are memoized on rowCache.
 // invalidation is the caller's responsibility (handleFileLoaded, applyTheme,
 // cancelThemeSelect). pointer receiver is mandatory: the method writes to
 // m.annot.rowCache and the consistency with invalidateRenderCaches protects
@@ -615,19 +649,21 @@ func (m *Model) annotationVisualRows(prefix, body string) []string {
 	if rows, ok := m.annot.rowCache[key]; ok {
 		return rows
 	}
+
 	rows := m.composeAnnotationRows(prefix, body, wrapW)
 	m.annot.rowCache[key] = rows
+
 	return rows
 }
 
 // composeAnnotationRows builds the styled visual rows for an annotation.
-// splits body on "\n" into logical lines, applies prefix on row 0 and a matching-width
+// Splits body on "\n" into logical lines, applies prefix on row 0 and a matching-width
 // plain-space indent on continuation rows so body columns line up, wraps each segment
 // at wrapW, and wraps each visual row in AnnotationInline.
 //
 // IMPORTANT: the returned rows bake in the resolver's AnnotationInline styling
 // envelope. applyTheme rebuilds the resolver - invalidation of rowCache on
-// applyTheme is load-bearing. anyone adding a runtime color toggle that affects
+// applyTheme is load-bearing. Anyone adding a runtime color toggle that affects
 // AnnotationInline MUST also invalidate the cache.
 func (m Model) composeAnnotationRows(prefix, body string, wrapW int) []string {
 	// the body may come from a request comment or an --annotations file, so it is
@@ -637,6 +673,7 @@ func (m Model) composeAnnotationRows(prefix, body string, wrapW int) []string {
 	for line := range strings.SplitSeq(textutil.NormalizeNewlines(prefix+body), "\n") {
 		logical = append(logical, displayText(line, m.cfg.tabSpaces))
 	}
+
 	indent := strings.Repeat(" ", lipgloss.Width(prefix))
 
 	var rows []string
@@ -644,24 +681,27 @@ func (m Model) composeAnnotationRows(prefix, body string, wrapW int) []string {
 		if i > 0 {
 			segment = indent + segment
 		}
+
 		var lines []string
 		if wrapW > wrapMinContent && lipgloss.Width(segment) > wrapW {
 			lines = m.wrapContent(segment, wrapW)
 		} else {
 			lines = []string{segment}
 		}
+
 		for _, line := range lines {
 			rows = append(rows, m.renderer.AnnotationInline(line))
 		}
 	}
+
 	return rows
 }
 
 // wrappedAnnotationLineCount returns the number of visual rows an annotation occupies.
-// annotations always wrap at the pane width regardless of wrapMode.
+// Annotations always wrap at the pane width regardless of wrapMode.
 // resolves (prefix, body) via annotationPrefixBody and defers to the chokepoint
 // annotationVisualRows so the height query and the painter cannot drift apart.
-// returns 1 when no annotation matches the key (preserves prior behavior). when an
+// Returns 1 when no annotation matches the key (preserves prior behavior). When an
 // annotation exists with an empty body, the chokepoint produces a single prefix-only
 // row, matching master's behavior for blank annotations preloaded via --annotations.
 func (m *Model) wrappedAnnotationLineCount(key string) int {
@@ -670,10 +710,12 @@ func (m *Model) wrappedAnnotationLineCount(key string) int {
 	if len(segments) == 0 {
 		return 1
 	}
+
 	rows := 0
 	for _, s := range segments {
 		rows += len(m.annotationVisualRows(s.prefix, s.body))
 	}
+
 	return rows
 }
 
@@ -683,9 +725,11 @@ func (m Model) hunkLineHeight(idx int, hunks []int, annotationSet map[string]boo
 	if m.isCollapsedHidden(idx, hunks) {
 		return 0
 	}
+
 	if m.isDeleteOnlyPlaceholder(idx, hunks) {
 		return m.deletePlaceholderVisualHeight(idx)
 	}
+
 	h := m.wrappedLineCount(idx)
 	dl := m.file.lines[idx]
 	if dl.ChangeType != git.ChangeDivider {
@@ -694,17 +738,19 @@ func (m Model) hunkLineHeight(idx int, hunks []int, annotationSet map[string]boo
 			h += m.wrappedAnnotationLineCount(key)
 		}
 	}
+
 	return h
 }
 
 // cursorViewportY computes the actual viewport Y position of the cursor,
 // accounting for injected annotation lines and the file-level annotation line.
-// in collapsed mode, hidden removed lines (those in non-expanded hunks) are not counted.
+// In collapsed mode, hidden removed lines (those in non-expanded hunks) are not counted.
 func (m Model) cursorViewportY() int {
 	var hunks []int
 	if m.modes.collapsed.enabled {
 		hunks = m.findHunks()
 	}
+
 	return m.cursorViewportYUsing(hunks, m.buildAnnotationSet())
 }
 
@@ -729,9 +775,11 @@ func (m Model) cursorViewportYUsing(hunks []int, annotationSet map[string]bool) 
 	for i := 0; i < m.nav.diffCursor && i < len(m.file.lines); i++ {
 		y += m.hunkLineHeight(i, hunks, annotationSet)
 	}
+
 	if m.nav.onAnnotationRow {
 		y += m.wrappedLineCount(m.nav.diffCursor)
 	}
+
 	return y
 }
 
@@ -744,10 +792,12 @@ func (m Model) cursorVisualOffsets(hunks []int, annotationSet map[string]bool) [
 	if m.hasFileRow() {
 		y = m.wrappedAnnotationLineCount(annotKeyFile)
 	}
+
 	for i := range m.file.lines {
 		offsets[i] = y
 		y += m.hunkLineHeight(i, hunks, annotationSet)
 	}
+
 	return offsets
 }
 
@@ -758,21 +808,24 @@ func (m Model) cursorViewportYFromOffsets(offsets []int) int {
 	if m.file.name == "" || len(offsets) == 0 {
 		return max(0, m.nav.diffCursor)
 	}
+
 	if m.nav.diffCursor == -1 {
 		return 0
 	}
+
 	y := offsets[m.nav.diffCursor]
 	if m.nav.onAnnotationRow {
 		y += m.wrappedLineCount(m.nav.diffCursor)
 	}
+
 	return y
 }
 
 // cursorVisualRange returns the top and bottom viewport Y coordinates the
-// cursor currently occupies. when the cursor is on a diff row, bottom spans
+// cursor currently occupies. When the cursor is on a diff row, bottom spans
 // any wrap-continuation rows plus any injected annotation rows below it.
-// when the cursor is on an annotation sub-line, bottom spans only the
-// annotation rows (the diff row sits above top). callers keeping the cursor
+// When the cursor is on an annotation sub-line, bottom spans only the
+// annotation rows (the diff row sits above top). Callers keeping the cursor
 // "visible" use this range to preserve the full logical extent, not just the
 // top row.
 func (m Model) cursorVisualRange() (top, bottom int) {
@@ -780,9 +833,11 @@ func (m Model) cursorVisualRange() (top, bottom int) {
 	if m.modes.collapsed.enabled {
 		hunks = m.findHunks()
 	}
+
 	annotationSet := m.buildAnnotationSet()
 	top = m.cursorViewportYUsing(hunks, annotationSet)
 	h := max(m.cursorVisualHeight(hunks, annotationSet), 1)
+
 	return top, top + h - 1
 }
 
@@ -796,15 +851,19 @@ func (m Model) rowOnAnnotationSubLine(idx, relRow, h int, hunks []int, annSet ma
 	if m.isDeleteOnlyPlaceholder(idx, hunks) {
 		return false
 	}
+
 	dl := m.file.lines[idx]
 	if dl.ChangeType == git.ChangeDivider {
 		return false
 	}
+
 	key := m.annotationKey(m.diffLineNum(dl), string(dl.ChangeType))
 	if !annSet[key] {
 		return false
 	}
+
 	annRows := m.wrappedAnnotationLineCount(key)
+
 	return annRows > 0 && relRow >= h-annRows
 }
 
@@ -818,6 +877,7 @@ func (m Model) visualRowToDiffLine(row int) (idx int, onAnnotation bool) {
 		if m.hasFileRow() && row >= 0 && row < m.wrappedAnnotationLineCount(annotKeyFile) {
 			return -1, false
 		}
+
 		return m.nav.diffCursor, false
 	}
 
@@ -825,6 +885,7 @@ func (m Model) visualRowToDiffLine(row int) (idx int, onAnnotation bool) {
 	if m.modes.collapsed.enabled {
 		hunks = m.findHunks()
 	}
+
 	annSet := m.buildAnnotationSet()
 
 	running := 0
@@ -833,6 +894,7 @@ func (m Model) visualRowToDiffLine(row int) (idx int, onAnnotation bool) {
 		if row < fileRows {
 			return -1, false
 		}
+
 		running = fileRows
 	} else if row < 0 {
 		// no file annotation, row above the top: pick the first visible line
@@ -841,6 +903,7 @@ func (m Model) visualRowToDiffLine(row int) (idx int, onAnnotation bool) {
 				return i, false
 			}
 		}
+
 		return 0, false
 	}
 
@@ -849,17 +912,21 @@ func (m Model) visualRowToDiffLine(row int) (idx int, onAnnotation bool) {
 		if h == 0 {
 			continue
 		}
+
 		if row < running+h {
 			return i, m.rowOnAnnotationSubLine(i, row-running, h, hunks, annSet)
 		}
+
 		running += h
 	}
+
 	// row past the last visible line: return the last visible line index
 	for i := range slices.Backward(m.file.lines) {
 		if m.hunkLineHeight(i, hunks, annSet) > 0 {
 			return i, false
 		}
 	}
+
 	return len(m.file.lines) - 1, false
 }
 
@@ -871,21 +938,25 @@ func (m Model) cursorVisualHeight(hunks []int, annotationSet map[string]bool) in
 	if m.cursorOnFileAnnotationLine() {
 		return m.wrappedAnnotationLineCount(annotKeyFile)
 	}
+
 	if m.nav.diffCursor < 0 || m.nav.diffCursor >= len(m.file.lines) {
 		return 1
 	}
+
 	dl := m.file.lines[m.nav.diffCursor]
 	if m.nav.onAnnotationRow {
 		if dl.ChangeType == git.ChangeDivider {
 			return 1
 		}
+
 		return m.wrappedAnnotationLineCount(m.annotationKey(m.diffLineNum(dl), string(dl.ChangeType)))
 	}
+
 	return m.hunkLineHeight(m.nav.diffCursor, hunks, annotationSet)
 }
 
 // buildAnnotationSet returns a set of annotation keys for the current file.
-// excludes file-level annotations (Line=0) since they are rendered separately.
+// Excludes file-level annotations (Line=0) since they are rendered separately.
 // Empty when the host hides annotations: no row is painted for them, so none may
 // be counted either.
 func (m Model) buildAnnotationSet() map[string]bool {
@@ -899,12 +970,15 @@ func (m Model) buildAnnotationSet() map[string]bool {
 		if a.Line == 0 {
 			continue
 		}
+
 		set[m.annotationKey(a.Line, a.Type)] = true
 	}
+
 	// a line carrying only remote comments still grows by their rows
 	for key := range m.remoteByKey {
 		set[key] = true
 	}
+
 	return set
 }
 

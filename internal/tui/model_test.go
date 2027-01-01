@@ -51,6 +51,7 @@ func testNewFileTree(files []string) *sidepane.FileTree {
 	for i, f := range files {
 		entries[i] = git.FileEntry{Path: f}
 	}
+
 	return sidepane.NewFileTree(entries)
 }
 
@@ -79,20 +80,26 @@ func testNewModel(t *testing.T, renderer DiffSource, store *annot.Store, highlig
 		cfg.StyleRenderer = style.NewRenderer(res)
 		cfg.SGR = style.SGR{}
 	}
+
 	if cfg.WordDiffer == nil {
 		cfg.WordDiffer = worddiff.New()
 	}
+
 	if cfg.NewFileTree == nil {
 		cfg.NewFileTree = testFileTreeFactory()
 	}
+
 	if cfg.Overlay == nil {
 		cfg.Overlay = overlay.NewManager()
 	}
+
 	if cfg.Themes == nil {
 		cfg.Themes = fakeThemeCatalog{}
 	}
+
 	m, err := NewModel(cfg)
 	require.NoError(t, err)
+
 	return m
 }
 
@@ -101,6 +108,7 @@ func testModel(files []string, fileDiffs map[string][]git.DiffLine) Model {
 	for i, f := range files {
 		entries[i] = git.FileEntry{Path: f}
 	}
+
 	renderer := &mocks.DiffSourceMock{
 		ChangedFilesFunc: func(ref string, staged bool) ([]git.FileEntry, error) {
 			return entries, nil
@@ -128,12 +136,14 @@ func testModel(files []string, fileDiffs map[string][]git.DiffLine) Model {
 		// testModel supplies all required deps - an error here is a bug in the helper, not the test.
 		panic("testModel: " + err.Error())
 	}
+
 	// simulate window size
 	m.layout.width = 120
 	m.layout.height = 40
 	m.layout.treeWidth = m.layout.width * m.session.treeWidthRatio / 10
 	m.ready = true
 	m.filesLoaded = true
+
 	return m
 }
 
@@ -254,7 +264,7 @@ func TestModel_InitialLoadingState_NoEmptyFlash(t *testing.T) {
 	m = result.(Model)
 	assert.Equal(t, "loading files...", m.View())
 
-	// filesLoadedMsg arrives. loading state must end
+	// filesLoadedMsg arrives. Loading state must end
 	result, _ = m.Update(filesLoadedMsg{entries: []git.FileEntry{{Path: "a.go"}, {Path: "b.go"}}})
 	m = result.(Model)
 	assert.True(t, m.filesLoaded)
@@ -631,7 +641,7 @@ func TestModel_AcceptanceDefaultBehaviorNoKeybindingsFile(t *testing.T) {
 }
 
 // fakeCommitLog is a tiny test fake satisfying both git.CommitLogger and the
-// unexported commitLogSource. mirrors the fakeThemeCatalog pattern used for
+// unexported commitLogSource. Mirrors the fakeThemeCatalog pattern used for
 // interfaces whose moq-generated mocks land in another package and would be
 // unreachable from package-internal tests.
 type fakeCommitLog struct {
@@ -648,6 +658,7 @@ func (f *fakeCommitLog) CommitLog(ref string) ([]git.CommitInfo, error) {
 	if f.fn == nil {
 		return nil, nil
 	}
+
 	return f.fn(ref)
 }
 
@@ -1019,7 +1030,7 @@ func TestHandleKey_ChordSecondCoexistenceGuard(t *testing.T) {
 	m.keymap = km
 
 	// simulate buggy coexistence: chord pending AND search active at the same time.
-	// the chord-second guard runs BEFORE handleModalKey, so the second key must
+	// The chord-second guard runs BEFORE handleModalKey, so the second key must
 	// resolve as chord-second and must NOT leak into the search textinput.
 	m.keys.chordPending = "ctrl+w"
 	m.search.active = true
@@ -1372,7 +1383,7 @@ func TestHandleKey_NonKeyMessagesPreserveChordState(t *testing.T) {
 
 func TestModel_AnnotatingNoOpMessageDoesNotRerenderDiff(t *testing.T) {
 	// every message forwarded to the annotation input must not
-	// force SetContent(renderDiff()), which is O(diff lines). the cursor blink alone fired
+	// force SetContent(renderDiff()), which is O(diff lines). The cursor blink alone fired
 	// it twice a second on an idle session.
 	lines := []git.DiffLine{
 		{NewNum: 1, Content: "original one", ChangeType: git.ChangeContext},

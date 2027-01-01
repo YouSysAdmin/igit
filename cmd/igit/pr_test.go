@@ -38,8 +38,10 @@ func TestParseArgs_PRSubcommand(t *testing.T) {
 			opts, err := parseArgs(tt.args)
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)
+
 				return
 			}
+
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantPR, opts.prSubcommand)
 			assert.Equal(t, tt.wantRef, opts.prRef)
@@ -69,8 +71,10 @@ func TestPRReviewer_adapter(t *testing.T) {
 			return "diff --git a/a.go b/a.go\n--- a/a.go\n+++ b/a.go\n@@ -1,2 +1,2 @@\n one\n-two\n+TWO\n", nil
 		case name == "gh":
 			apiStdin = stdin
+
 			return `{"html_url":"https://github.com/o/r/pull/5#pullrequestreview-9"}`, nil
 		}
+
 		return "", nil
 	}
 	pr := forge.PullRequest{Owner: "o", Repo: "r", Number: 5, Title: "Title", URL: "https://github.com/o/r/pull/5", MergeBase: "mb", HeadSHA: "head"}
@@ -169,16 +173,19 @@ func fakeHub(answers, fail map[string]string, calls *[]string) *forge.GitHub {
 		if calls != nil {
 			*calls = append(*calls, key)
 		}
+
 		for prefix, stderr := range fail {
 			if strings.HasPrefix(key, prefix) {
 				return "", &forge.CommandError{Name: name, Args: args, Stderr: stderr, Err: errors.New("exit status 1")}
 			}
 		}
+
 		for prefix, out := range answers {
 			if strings.HasPrefix(key, prefix) {
 				return out, nil
 			}
 		}
+
 		return "", nil
 	})
 }
@@ -214,6 +221,7 @@ func TestPrepareWithHub_picksWhenBranchHasNoPR(t *testing.T) {
 		switch {
 		case strings.HasPrefix(key, "gh pr view --json"): // no ref: the branch has no request
 			views++
+
 			return "", &forge.CommandError{Name: name, Args: args, Stderr: "no pull requests found for branch \"main\"", Err: errors.New("exit status 1")}
 		case strings.HasPrefix(key, "gh pr view 7"):
 			return strings.ReplaceAll(prViewJSON, `"number":12`, `"number":7`), nil
@@ -222,6 +230,7 @@ func TestPrepareWithHub_picksWhenBranchHasNoPR(t *testing.T) {
 		case strings.HasPrefix(key, "git merge-base"):
 			return "mb\n", nil
 		}
+
 		return "", nil
 	})
 	var offered []tui.PickItem

@@ -26,6 +26,7 @@ func TestShutdownGuard_Trigger(t *testing.T) {
 			for range tt.count {
 				g.trigger(quit)
 			}
+
 			assert.Equal(t, 1, quitCalls)
 			assert.True(t, g.wasSignaled())
 		})
@@ -54,6 +55,7 @@ func TestShutdownGuard_Handle(t *testing.T) {
 			for _, s := range tt.signals {
 				ch <- s
 			}
+
 			close(ch)
 			g.handle(ch, quit)
 			assert.Equal(t, tt.wantQuit, quitCalls)
@@ -86,7 +88,7 @@ func TestShutdownGuard_HandleWithQuitter(t *testing.T) {
 // watch is a lifecycle smoke test: it installs signal.Notify for SIGHUP/SIGTERM/
 // SIGINT (SIGINT registered so a Ctrl-C meant for an external $EDITOR does not
 // default-terminate igit. handle drains it without quitting) and returns an
-// idempotent stop func whose signal.Stop restores default disposition. no signal
+// idempotent stop func whose signal.Stop restores default disposition. No signal
 // is delivered (raising a real OS signal at the test process is avoided), so the
 // delivery -> quit path is covered by the handle tests instead, not here.
 func TestShutdownGuard_Watch(t *testing.T) {

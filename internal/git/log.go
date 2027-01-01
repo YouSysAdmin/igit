@@ -39,6 +39,7 @@ func (r *Runner) ReadLog(ctx context.Context, rev string, limit int) ([]LogRecor
 	if rev != "" {
 		args = append(args, rev)
 	}
+
 	out, err := r.Run(ctx, RunOpts{Background: true}, append(args, "--")...)
 	if err != nil {
 		return nil, err
@@ -64,6 +65,7 @@ func parseLog(out string) ([]LogRecord, error) {
 		if t, err := time.Parse(time.RFC3339, f[4]); err == nil {
 			rec.Date = t
 		}
+
 		records = append(records, rec)
 	}
 

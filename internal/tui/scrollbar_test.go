@@ -23,7 +23,9 @@ func buildPaneRender(vh, innerWidth int) string {
 	for range vh {
 		lines = append(lines, "│"+body+"│")
 	}
+
 	lines = append(lines, "└"+pad+"┘")
+
 	return strings.Join(lines, "\n")
 }
 
@@ -37,7 +39,9 @@ func buildNavigationPaneRender(vh, innerWidth int) string {
 	for range vh {
 		lines = append(lines, "│"+body+"│")
 	}
+
 	lines = append(lines, "└"+pad+"┘")
+
 	return strings.Join(lines, "\n")
 }
 
@@ -55,6 +59,7 @@ func thumbRows(s string) []int {
 			rows = append(rows, i)
 		}
 	}
+
 	return rows
 }
 
@@ -210,7 +215,7 @@ func TestApplyScrollbar_NeverModifiesCorners(t *testing.T) {
 	lines := strings.Split(out, "\n")
 
 	// positive assertion first: thumb must actually have been placed.
-	// without this the corner-safety check below could be satisfied by a
+	// Without this the corner-safety check below could be satisfied by a
 	// no-op applyScrollbar that simply did nothing.
 	require.Equal(t, []int{6}, thumbRows(out), "thumb must land on last viewport row (rendered index 6) at fully-scrolled")
 
@@ -255,7 +260,7 @@ func TestApplyScrollbar_SafeWhenLinesShorterThanExpected(t *testing.T) {
 }
 
 // lock in the bold SGR contract so a future edit that drops the
-// \x1b[1m...\x1b[22m wrap in scrollbarThumbRune is caught explicitly. the
+// \x1b[1m...\x1b[22m wrap in scrollbarThumbRune is caught explicitly. The
 // project's CLAUDE.md gotcha entry treats the bold envelope as load-bearing
 // (it brightens the accent color to make the thumb pop without resetting
 // the border background) - this assertion makes that promise testable.
@@ -267,7 +272,7 @@ func TestApplyScrollbar_ThumbWrappedInBoldSGR(t *testing.T) {
 }
 
 // cover the idx<0 branch - a viewport row that does not contain the
-// track rune is silently skipped instead of mutating the wrong byte. happens
+// track rune is silently skipped instead of mutating the wrong byte. Happens
 // in practice when a future caller passes content shorter or differently
 // shaped than the lipgloss-rendered pane assumed by applyScrollbar.
 func TestApplyScrollbar_RowWithoutTrackRune(t *testing.T) {
@@ -356,8 +361,8 @@ func TestApplyScrollbar_AgainstRealLipglossOutput(t *testing.T) {
 	}
 }
 
-// smallest non-trivial viewport. with vh=1 the thumb has nowhere to
-// move. this test pins down "no movement, single-row thumb" so a future
+// smallest non-trivial viewport. With vh=1 the thumb has nowhere to
+// move. This test pins down "no movement, single-row thumb" so a future
 // off-by-one in the maxStart math can't sneak in.
 func TestApplyScrollbar_ViewportHeightOne(t *testing.T) {
 	m := testModel(nil, nil)
@@ -374,7 +379,7 @@ func TestApplyScrollbar_ViewportHeightOne(t *testing.T) {
 }
 
 // defensive bail when the rendered pane has more rows
-// than paneHeight()+2 (the lipgloss outer-height ceiling). this catches
+// than paneHeight()+2 (the lipgloss outer-height ceiling). This catches
 // body-wrap cases where applyHorizontalScroll cannot truncate because
 // gutters consume the full content width - without this check, the thumb
 // would land on the wrong rows.
@@ -388,7 +393,7 @@ func TestApplyScrollbar_BailsOnUnexpectedLineCount(t *testing.T) {
 	m.layout.viewport.SetContent(strings.Repeat("x\n", 99)) // forces thumb
 	m.layout.viewport.SetYOffset(0)
 
-	// expected outer rows = paneHeight() + 2 = 7. produce 10 - applyScrollbar must bail.
+	// expected outer rows = paneHeight() + 2 = 7. Produce 10 - applyScrollbar must bail.
 	tooManyLines := strings.Join([]string{
 		"┌──────────┐",
 		"│header    │",
@@ -480,7 +485,7 @@ func TestApplyNavigationScrollbar_ProportionalThumbSize(t *testing.T) {
 
 func TestApplyNavigationScrollbar_ViewportHeightOne(t *testing.T) {
 	// smallest non-trivial viewport: with paneHeight=1, thumbSize=1 and maxStart=0
-	// regardless of offset. catches off-by-one in firstViewportRow=1 math.
+	// regardless of offset. Catches off-by-one in firstViewportRow=1 math.
 	m := testModel(nil, nil)
 	m.layout.height = 4 // paneHeight = 4 - 2 borders - 1 status = 1
 	ph := m.paneHeight()
@@ -503,7 +508,7 @@ func TestApplyNavigationScrollbar_BailsOnUnexpectedLineCount(t *testing.T) {
 	ph := m.paneHeight()
 	require.Equal(t, 5, ph, "paneHeight precondition")
 
-	// expected outer rows = paneHeight()+2 = 7. produce 10 - must no-op.
+	// expected outer rows = paneHeight()+2 = 7. Produce 10 - must no-op.
 	tooManyLines := strings.Join([]string{
 		"┌──────────┐",
 		"│body wrap1│",

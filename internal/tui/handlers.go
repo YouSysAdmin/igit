@@ -32,13 +32,16 @@ func (m Model) displayKeyName(key string) string {
 	if d, ok := helpKeyDisplay[key]; ok {
 		return d
 	}
+
 	if strings.HasPrefix(key, "ctrl+") {
 		suffix := key[5:]
 		if suffix != "" {
 			return "Ctrl+" + strings.ToUpper(suffix[:1]) + suffix[1:]
 		}
+
 		return "Ctrl+"
 	}
+
 	return key
 }
 
@@ -49,6 +52,7 @@ func (m Model) formatKeysForHelp(action keymap.Action) string {
 	for i, k := range keys {
 		display[i] = m.displayKeyName(k)
 	}
+
 	return strings.Join(display, " / ")
 }
 
@@ -77,13 +81,14 @@ func (m Model) buildHelpSpec() overlay.HelpSpec {
 }
 
 // helpIconPad returns the indent that keeps a section's description column straight
-// once some of its rows carry a glyph. a section with no glyph rows gets none.
+// once some of its rows carry a glyph. A section with no glyph rows gets none.
 func (m Model) helpIconPad(sec keymap.HelpSection) string {
 	for _, e := range sec.Entries {
 		if _, ok := statusIconForAction[e.Action]; ok {
 			return "  "
 		}
 	}
+
 	return ""
 }
 
@@ -91,6 +96,7 @@ func (m Model) helpDescriptionWithIcon(e keymap.HelpEntryWithKeys, pad string) s
 	if icon, ok := statusIconForAction[e.Action]; ok {
 		return icon + " " + e.Description
 	}
+
 	return pad + e.Description
 }
 
@@ -98,9 +104,12 @@ func (m Model) helpDescriptionWithIcon(e keymap.HelpEntryWithKeys, pad string) s
 func (m Model) handleDiscardQuit() (tea.Model, tea.Cmd) {
 	if m.store.Count() == 0 || m.session.noConfirmDiscard || m.cfg.noStatusBar {
 		m.discarded = true
+
 		return m, tea.Quit
 	}
+
 	m.inConfirmDiscard = true
+
 	return m, nil
 }
 
@@ -109,8 +118,10 @@ func (m Model) handleFileAnnotateKey() (tea.Model, tea.Cmd) {
 	if m.layout.focus != paneDiff || m.file.name == "" {
 		return m, nil
 	}
+
 	cmd := m.startFileAnnotation()
 	m.layout.viewport.SetContent(m.renderDiff())
+
 	return m, cmd
 }
 
@@ -120,6 +131,7 @@ func (m Model) handleEscKey() (tea.Model, tea.Cmd) {
 		m.clearSearch()
 		m.layout.viewport.SetContent(m.renderDiff())
 	}
+
 	return m, nil
 }
 
@@ -130,6 +142,7 @@ func (m Model) handleEnterKey() (tea.Model, tea.Cmd) {
 		if m.file.name != "" {
 			m.setFocus(paneDiff)
 		}
+
 		return m, nil
 	case paneDiff:
 		var cmd tea.Cmd
@@ -138,9 +151,12 @@ func (m Model) handleEnterKey() (tea.Model, tea.Cmd) {
 		} else {
 			cmd = m.startAnnotation()
 		}
+
 		m.layout.viewport.SetContent(m.renderDiff())
+
 		return m, cmd
 	}
+
 	return m, nil
 }
 
@@ -149,28 +165,34 @@ func (m Model) handleConfirmDiscardKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "y", "Q":
 		m.discarded = true
+
 		return m, tea.Quit
 	case "n", "esc":
 		m.inConfirmDiscard = false
+
 		return m, nil
 	}
+
 	return m, nil
 }
 
 // handleFilterToggle toggles the annotated files filter.
-// no-op in single-file mode (tree pane is hidden).
+// No-op in single-file mode (tree pane is hidden).
 func (m Model) handleFilterToggle() (tea.Model, tea.Cmd) {
 	if m.file.singleFile {
 		return m, nil
 	}
+
 	annotated := m.annotatedFiles()
 	if len(annotated) > 0 || m.tree.FilterActive() {
 		m.pendingAnnotJump = nil    // clear pending annotation jump on manual navigation
 		m.nav.pendingHunkJump = nil // clear pending hunk jump on manual navigation
 		m.tree.ToggleFilter(annotated)
 		m.tree.EnsureVisible(m.treePageSize())
+
 		return m.loadSelectedIfChanged()
 	}
+
 	return m, nil
 }
 
@@ -180,10 +202,12 @@ func (m Model) handleUnreviewedFilterToggle() (tea.Model, tea.Cmd) {
 	if m.file.singleFile {
 		return m, nil
 	}
+
 	m.pendingAnnotJump = nil
 	m.nav.pendingHunkJump = nil
 	m.tree.ToggleUnreviewedFilter()
 	m.tree.EnsureVisible(m.treePageSize())
+
 	return m.loadSelectedIfChanged()
 }
 
@@ -194,30 +218,39 @@ func (m Model) handleMarkReviewed() (tea.Model, tea.Cmd) {
 	if m.layout.focus == paneTree {
 		file = m.tree.SelectedFile()
 	}
+
 	if file == "" {
 		file = m.tree.SelectedFile()
 	}
 	if file == "" {
 		return m, nil
 	}
+
 	if m.tree.IsReviewed(file) {
 		m.tree.Unreview(file)
 		delete(m.reviewed.pending, file)
+
 		return m.loadSelectedIfChanged()
 	}
+
 	if _, pending := m.reviewed.pending[file]; pending {
 		delete(m.reviewed.pending, file)
+
 		return m, nil
 	}
+
 	if file == m.file.name && m.file.notice == "" {
 		entry := git.FileEntry{Path: file, OldPath: m.tree.OldPath(file), Status: m.tree.FileStatus(file)}
 		fingerprint := git.FileFingerprint(entry, m.file.lines)
 		m.reviewed.cache[file] = fingerprint
 		m.tree.SetReviewed(file, fingerprint)
+
 		return m.loadSelectedIfChanged()
 	}
+
 	if fingerprint := m.reviewed.cache[file]; fingerprint != "" {
 		m.tree.SetReviewed(file, fingerprint)
+
 		return m.loadSelectedIfChanged()
 	}
 
@@ -225,6 +258,7 @@ func (m Model) handleMarkReviewed() (tea.Model, tea.Cmd) {
 	seq := m.reviewed.loadSeq
 	m.reviewed.pending[file] = seq
 	entry := git.FileEntry{Path: file, OldPath: m.tree.OldPath(file), Status: m.tree.FileStatus(file)}
+
 	return m, m.loadReviewFingerprint(entry, seq)
 }
 
@@ -237,9 +271,12 @@ func (m Model) handleFileOrSearchNav(forward bool) (tea.Model, tea.Cmd) {
 		} else {
 			m.prevSearchMatch()
 		}
+
 		m.layout.viewport.SetContent(m.renderDiff())
+
 		return m, nil
 	}
+
 	if !m.file.singleFile {
 		m.pendingAnnotJump = nil    // clear pending annotation jump on manual navigation
 		m.nav.pendingHunkJump = nil // clear pending hunk jump on manual navigation
@@ -248,8 +285,10 @@ func (m Model) handleFileOrSearchNav(forward bool) (tea.Model, tea.Cmd) {
 		} else {
 			m.tree.StepFile(sidepane.DirectionPrev)
 		}
+
 		return m.loadSelectedIfChanged()
 	}
+
 	return m, nil
 }
 
@@ -259,8 +298,10 @@ func (m Model) annotatedFiles() map[string]bool {
 	for _, f := range m.store.Files() {
 		result[f] = true
 	}
+
 	for f := range m.remoteNotes {
 		result[f] = true
 	}
+
 	return result
 }

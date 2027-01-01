@@ -27,6 +27,7 @@ type Editor struct {
 // start returns cmd with the editor's working directory applied.
 func (e Editor) start(cmd *exec.Cmd) *exec.Cmd {
 	cmd.Dir = e.Dir
+
 	return cmd
 }
 
@@ -58,6 +59,7 @@ func (e Editor) Command(content string) (*exec.Cmd, func(error) (string, error),
 	complete := func(runErr error) (string, error) {
 		return e.readResult(tempPath, runErr)
 	}
+
 	return cmd, complete, nil
 }
 
@@ -68,16 +70,20 @@ func (e Editor) SourceCommand(path string, line int) (*exec.Cmd, error) {
 	if path == "" {
 		return nil, ErrSourceMissing
 	}
+
 	stat, err := os.Stat(path)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil, ErrSourceMissing
 		}
+
 		return nil, fmt.Errorf("stat source file: %w", err)
 	}
+
 	if !stat.Mode().IsRegular() {
 		return nil, ErrSourceNotRegular
 	}
+
 	argv := e.resolve()
 	mode := editorLineSyntax(argv[0])
 	switch mode {
@@ -85,6 +91,7 @@ func (e Editor) SourceCommand(path string, line int) (*exec.Cmd, error) {
 		if line > 0 {
 			argv = append(argv, "+"+strconv.Itoa(line))
 		}
+
 		argv = append(argv, path)
 	case editorGotoLine:
 		if line > 0 {
@@ -97,9 +104,10 @@ func (e Editor) SourceCommand(path string, line int) (*exec.Cmd, error) {
 	default:
 		// editorLineMode values come from private code in this file. An
 		// unrecognized mode means SourceCommand and editorLineSyntax disagree.
-		// callers cannot fix it by changing their input.
+		// Callers cannot fix it by changing their input.
 		panic(fmt.Sprintf("unrecognized editor line mode %d", mode))
 	}
+
 	//nolint:gosec // user-controlled editor binary by design (resolved from $EDITOR/$VISUAL)
 	return e.start(exec.CommandContext(context.Background(), argv[0], argv[1:]...)), nil
 }
@@ -140,10 +148,12 @@ func (e Editor) resolve() []string {
 		if v == "" {
 			continue
 		}
+
 		if tokens := e.tokenize(v); len(tokens) > 0 {
 			return tokens
 		}
 	}
+
 	return []string{"vi"}
 }
 
@@ -161,7 +171,7 @@ var shellMetaChars = map[rune]bool{
 // `C:\Program Files` survive. Unterminated quotes are treated as literal from
 // the opening quote to end-of-string so a misquoted $EDITOR never drops user
 // input. Not a full shell parser - variable expansion, subshells, and
-// redirection are not interpreted. those are caller-supplied values handled
+// redirection are not interpreted. Those are caller-supplied values handled
 // by exec directly.
 func (e Editor) tokenize(s string) []string {
 	var tokens []string
@@ -184,7 +194,9 @@ func (e Editor) tokenize(s string) []string {
 			flush()
 		}
 	}
+
 	flush()
+
 	return tokens
 }
 
@@ -200,23 +212,29 @@ func (Editor) tokenizeStep(runes []rune, i int, r rune, cur *strings.Builder, ha
 	case inSingle:
 		if r == '\'' {
 			state.single = false
+
 			return 0, state
 		}
+
 		cur.WriteRune(r)
 		*hasToken = true
 	case inDouble:
 		if r == '"' {
 			state.double = false
+
 			return 0, state
 		}
+
 		if r == '\\' && i+1 < len(runes) {
 			next := runes[i+1]
 			if next == '"' || next == '\\' || next == '$' || next == '`' {
 				cur.WriteRune(next)
 				*hasToken = true
+
 				return 1, state
 			}
 		}
+
 		cur.WriteRune(r)
 		*hasToken = true
 	case r == '\'':
@@ -228,6 +246,7 @@ func (Editor) tokenizeStep(runes []rune, i int, r rune, cur *strings.Builder, ha
 	case r == '\\' && i+1 < len(runes) && shellMetaChars[runes[i+1]]:
 		cur.WriteRune(runes[i+1])
 		*hasToken = true
+
 		return 1, state
 	case r == ' ' || r == '\t' || r == '\n':
 		state.flush = true
@@ -235,6 +254,7 @@ func (Editor) tokenizeStep(runes []rune, i int, r rune, cur *strings.Builder, ha
 		cur.WriteRune(r)
 		*hasToken = true
 	}
+
 	return 0, state
 }
 
@@ -247,8 +267,10 @@ func (Editor) readResult(tempPath string, runErr error) (string, error) {
 	if runErr != nil {
 		return strings.TrimRight(string(data), "\n"), runErr
 	}
+
 	if readErr != nil {
 		return "", fmt.Errorf("read editor output: %w", readErr)
 	}
+
 	return strings.TrimRight(string(data), "\n"), nil
 }

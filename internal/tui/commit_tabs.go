@@ -38,6 +38,7 @@ func (t commitTab) String() string {
 		return "Stash"
 	case tabCount:
 	}
+
 	return "?"
 }
 
@@ -49,6 +50,7 @@ func (c *CommitModel) handleTabAction(action keymap.Action) tea.Cmd {
 	case keymap.ActionPrevTab:
 		return c.switchTab((c.tab + tabCount - 1) % tabCount)
 	}
+
 	return c.switchTab(tabForAction(action))
 }
 
@@ -62,6 +64,7 @@ func tabForAction(a keymap.Action) commitTab {
 	case keymap.ActionTabStash:
 		return tabStash
 	}
+
 	return tabFiles
 }
 
@@ -166,6 +169,7 @@ func (c *CommitModel) activeList() *sidepane.List {
 	if c.hist.detail != nil {
 		return c.hist.files
 	}
+
 	switch c.tab {
 	case tabBranches:
 		return c.hist.branches
@@ -175,6 +179,7 @@ func (c *CommitModel) activeList() *sidepane.List {
 		return c.hist.stashes
 	case tabFiles, tabCount:
 	}
+
 	return c.list
 }
 
@@ -184,6 +189,7 @@ func (c *CommitModel) switchTab(t commitTab) tea.Cmd {
 	if t < 0 || t >= tabCount {
 		return nil
 	}
+
 	c.tab = t
 	c.hist.detail = nil
 	c.showSidePane()
@@ -192,9 +198,11 @@ func (c *CommitModel) switchTab(t commitTab) tea.Cmd {
 	if t == tabFiles {
 		return c.loadDiffForCursor()
 	}
+
 	if c.hist.loaded[t] {
 		return c.loadDiffForHistoryCursor()
 	}
+
 	return c.loadTab(t)
 }
 
@@ -207,20 +215,24 @@ func (c *CommitModel) loadTab(t commitTab) tea.Cmd {
 	case tabBranches:
 		return func() tea.Msg {
 			bs, err := repo.Branches(context.Background())
+
 			return commitBranchesMsg{seq: seq, branches: bs, err: err}
 		}
 	case tabLog:
 		return func() tea.Msg {
 			cs, err := repo.Log(context.Background(), "", 300)
+
 			return commitLogMsg{seq: seq, commits: cs, err: err}
 		}
 	case tabStash:
 		return func() tea.Msg {
 			ss, err := repo.Stashes(context.Background())
+
 			return commitStashesMsg{seq: seq, stashes: ss, err: err}
 		}
 	case tabFiles, tabCount:
 	}
+
 	return nil
 }
 
@@ -229,6 +241,7 @@ func (c *CommitModel) refreshTab() tea.Cmd {
 	if c.tab == tabFiles {
 		return nil
 	}
+
 	return c.loadTab(c.tab)
 }
 
@@ -236,10 +249,13 @@ func (c *CommitModel) handleBranchesLoaded(msg commitBranchesMsg) tea.Cmd {
 	if msg.seq != c.hist.seq[tabBranches] {
 		return nil
 	}
+
 	if msg.err != nil {
 		c.showError("branches failed", msg.err)
+
 		return nil
 	}
+
 	c.hist.loaded[tabBranches] = true
 	rows := make([]sidepane.ListRow, 0, len(msg.branches)+2)
 	var local, remote []gitops.Branch
@@ -250,23 +266,28 @@ func (c *CommitModel) handleBranchesLoaded(msg commitBranchesMsg) tea.Cmd {
 			local = append(local, b)
 		}
 	}
+
 	add := func(title, prefix string, bs []gitops.Branch) {
 		if len(bs) == 0 {
 			return
 		}
+
 		rows = append(rows, sidepane.ListRow{Text: fmt.Sprintf("%s (%d)", title, len(bs)), Section: true})
 		for _, b := range bs {
 			mark := "  "
 			if b.Head {
 				mark = "* "
 			}
+
 			text := b.Name
 			if b.Ahead > 0 || b.Behind > 0 {
 				text += fmt.Sprintf(" ↑%d ↓%d", b.Ahead, b.Behind)
 			}
+
 			if b.UpstreamGone {
 				text += " (gone)"
 			}
+
 			rows = append(rows, sidepane.ListRow{Key: prefix + b.Name, Text: text, Prefix: mark, PlainPrefix: mark, TailCut: true, Accent: b.Head, Meta: b})
 		}
 	}
@@ -276,6 +297,7 @@ func (c *CommitModel) handleBranchesLoaded(msg commitBranchesMsg) tea.Cmd {
 	if c.tab == tabBranches && c.hist.detail == nil {
 		c.clearDiff()
 	}
+
 	return nil
 }
 
@@ -283,10 +305,13 @@ func (c *CommitModel) handleLogLoaded(msg commitLogMsg) tea.Cmd {
 	if msg.seq != c.hist.seq[tabLog] {
 		return nil
 	}
+
 	if msg.err != nil {
 		c.showError("log failed", msg.err)
+
 		return nil
 	}
+
 	c.hist.loaded[tabLog] = true
 	rows := make([]sidepane.ListRow, 0, len(msg.commits))
 	for _, cm := range msg.commits {
@@ -298,10 +323,12 @@ func (c *CommitModel) handleLogLoaded(msg commitLogMsg) tea.Cmd {
 		short := textutil.ShortSHA(cm.ShortHash)
 		rows = append(rows, sidepane.ListRow{Key: cm.Hash, Text: text, Prefix: short + " ", PlainPrefix: short + " ", TailCut: true, Meta: cm})
 	}
+
 	c.hist.commits.SetRows(rows)
 	if c.tab == tabLog && c.hist.detail == nil {
 		return c.loadDiffForHistoryCursor()
 	}
+
 	return nil
 }
 
@@ -309,20 +336,25 @@ func (c *CommitModel) handleStashesLoaded(msg commitStashesMsg) tea.Cmd {
 	if msg.seq != c.hist.seq[tabStash] {
 		return nil
 	}
+
 	if msg.err != nil {
 		c.showError("stash list failed", msg.err)
+
 		return nil
 	}
+
 	c.hist.loaded[tabStash] = true
 	rows := make([]sidepane.ListRow, 0, len(msg.stashes))
 	for _, s := range msg.stashes {
 		prefix := fmt.Sprintf("{%d} ", s.Index)
 		rows = append(rows, sidepane.ListRow{Key: s.Hash, Text: s.Message, Prefix: prefix, PlainPrefix: prefix, TailCut: true, Meta: s})
 	}
+
 	c.hist.stashes.SetRows(rows)
 	if c.tab == tabStash && c.hist.detail == nil {
 		return c.loadDiffForHistoryCursor()
 	}
+
 	return nil
 }
 
@@ -421,17 +453,19 @@ func (c *CommitModel) entryDiffLines(files []patchFile) (lines []git.DiffLine, h
 	for i, f := range files {
 		// the file cap is checked before the parsing and highlighting below,
 		// which is what a refactoring commit touching hundreds of files makes
-		// expensive. the line cap behind it catches a few huge files
+		// expensive. The line cap behind it catches a few huge files
 		if (c.logDiffFiles > 0 && i >= c.logDiffFiles) || len(lines) >= maxEntryDiffLines {
 			lines = append(lines, git.DiffLine{ChangeType: git.ChangeDivider, IsFileHeader: true, Content: fmt.Sprintf("%d more files, press enter to browse them", len(files)-i)})
 			highlighted = append(highlighted, lines[len(lines)-1].Content)
 			break
 		}
+
 		if i > 0 {
 			// blank row so the files read as separate blocks
 			lines = append(lines, git.DiffLine{ChangeType: git.ChangeDivider})
 			highlighted = append(highlighted, "")
 		}
+
 		lines = append(lines, git.DiffLine{ChangeType: git.ChangeDivider, IsFileHeader: true, Content: f.display})
 		highlighted = append(highlighted, f.display)
 		seg, _, _, _ := rawToDiffLines(f.raw)
@@ -442,9 +476,11 @@ func (c *CommitModel) entryDiffLines(files []patchFile) (lines []git.DiffLine, h
 				highlighted = append(highlighted, hl[j])
 				continue
 			}
+
 			highlighted = append(highlighted, displayContent(dl.Content))
 		}
 	}
+
 	return lines, highlighted
 }
 
@@ -519,6 +555,7 @@ func (c *CommitModel) loadRefDiff(ref string, fe git.FileEntry) tea.Cmd {
 
 	return func() tea.Msg {
 		lines, err := src.FileDiff(git.FileDiffRequest{Ref: diffRef, Path: fe.Path, OldPath: fe.OldPath, ContextLines: 3})
+
 		return commitRefDiffMsg{seq: seq, ref: ref, path: fe.Path, orig: fe.OldPath, lines: lines, err: err}
 	}
 }
@@ -559,6 +596,7 @@ func (c *CommitModel) enterDetail() tea.Cmd {
 // leaveDetail returns from the file list to the entry list.
 func (c *CommitModel) leaveDetail() tea.Cmd {
 	c.hist.detail = nil
+
 	return c.loadDiffForHistoryCursor()
 }
 
@@ -601,6 +639,7 @@ func (c *CommitModel) handleHistoryKey(action keymap.Action) tea.Cmd {
 	default:
 		c.hint = "not available on the " + c.tab.String() + " tab"
 	}
+
 	return nil
 }
 
@@ -610,23 +649,28 @@ func (c *CommitModel) historyConfirm() tea.Cmd {
 	if c.hist.detail != nil {
 		return c.focusDiffPane()
 	}
+
 	switch c.tab {
 	case tabBranches:
 		b, ok := c.cursorBranch()
 		if !ok || b.Head {
 			return nil
 		}
+
 		id, body := "checkout", "Check out "+b.Name+"?"
 		if b.Remote {
 			id, body = "checkout-remote", "Check out "+b.Name+" as a local branch that tracks it?"
 		}
+
 		c.pending = pendingAction{id: id, name: b.Name}
 		c.overlay.OpenConfirm(overlay.ConfirmSpec{ID: id, Title: "checkout", Body: body})
+
 		return nil
 	case tabLog, tabStash:
 		return c.enterDetail()
 	case tabFiles, tabCount:
 	}
+
 	return nil
 }
 
@@ -635,7 +679,9 @@ func (c *CommitModel) cursorBranch() (gitops.Branch, bool) {
 	if !ok {
 		return gitops.Branch{}, false
 	}
+
 	b, ok := row.Meta.(gitops.Branch)
+
 	return b, ok
 }
 
@@ -644,7 +690,9 @@ func (c *CommitModel) cursorStash() (gitops.StashEntry, bool) {
 	if !ok {
 		return gitops.StashEntry{}, false
 	}
+
 	s, ok := row.Meta.(gitops.StashEntry)
+
 	return s, ok
 }
 
@@ -656,14 +704,19 @@ func (c *CommitModel) historyDelete() {
 		if !ok {
 			return
 		}
+
 		if b.Head {
 			c.hint = "cannot delete the checked-out branch"
+
 			return
 		}
+
 		if b.Remote {
 			c.hint = "remote branches are not deleted from here"
+
 			return
 		}
+
 		c.pending = pendingAction{id: "branch-delete", name: b.Name}
 		c.overlay.OpenMenu(overlay.MenuSpec{Title: "delete " + b.Name, Items: []overlay.MenuItem{
 			{Key: 'd', Label: "delete (only if merged)", ID: "branch-delete"},
@@ -674,6 +727,7 @@ func (c *CommitModel) historyDelete() {
 		if !ok {
 			return
 		}
+
 		c.pending = pendingAction{id: "stash-drop", index: s.Index, hash: s.Hash, name: s.Ref()}
 		c.overlay.OpenConfirm(overlay.ConfirmSpec{ID: "stash-drop", Title: "drop stash", Body: "Drop " + s.Ref() + " (" + s.Message + ")?", Danger: true})
 	case tabFiles, tabLog, tabCount:
@@ -688,12 +742,14 @@ func (c *CommitModel) historyCreate() tea.Cmd {
 		if b, ok := c.cursorBranch(); ok {
 			base = b.Name
 		}
+
 		c.pending = pendingAction{id: "branch-create", name: base}
 		c.overlay.OpenPrompt(overlay.PromptSpec{ID: "branch-create", Title: "new branch from " + orHead(base), Placeholder: "branch name"})
 	case tabStash:
 		c.openStashMenu()
 	case tabFiles, tabLog, tabCount:
 	}
+
 	return nil
 }
 
@@ -701,6 +757,7 @@ func orHead(s string) string {
 	if s == "" {
 		return "HEAD"
 	}
+
 	return s
 }
 
@@ -709,6 +766,7 @@ func (c *CommitModel) branchRenamePrompt() {
 	if !ok || b.Remote {
 		return
 	}
+
 	c.pending = pendingAction{id: "branch-rename", name: b.Name}
 	c.overlay.OpenPrompt(overlay.PromptSpec{ID: "branch-rename", Title: "rename " + b.Name, Initial: b.Name})
 }
@@ -735,6 +793,7 @@ func (c *CommitModel) branchRebaseMenu() {
 	if !ok {
 		return
 	}
+
 	c.pending = pendingAction{id: "rebase", name: b.Name}
 	c.overlay.OpenMenu(overlay.MenuSpec{Title: "rebase " + c.status.Head.Name + " onto " + b.Name, Items: []overlay.MenuItem{
 		{Key: 'r', Label: "rebase", ID: "rebase"},
@@ -749,6 +808,7 @@ func (c *CommitModel) branchResetMenu() {
 	if !ok {
 		return
 	}
+
 	c.pending = pendingAction{id: "reset", name: b.Name}
 	c.overlay.OpenMenu(overlay.MenuSpec{Title: "reset " + c.status.Head.Name + " to " + b.Name, Items: []overlay.MenuItem{
 		{Key: 'm', Label: "mixed: keep the changes, unstage them", ID: "reset-mixed"},
@@ -764,14 +824,19 @@ func (c *CommitModel) branchTarget() (gitops.Branch, bool) {
 	if !ok {
 		return gitops.Branch{}, false
 	}
+
 	if b.Head {
 		c.hint = "that is the current branch"
+
 		return gitops.Branch{}, false
 	}
+
 	if c.status.InProgress.Active() {
 		c.hint = "finish or abort the " + string(c.status.InProgress.State) + " first"
+
 		return gitops.Branch{}, false
 	}
+
 	return b, true
 }
 
@@ -780,10 +845,12 @@ func (c *CommitModel) branchUpstreamPrompt() {
 	if !ok || b.Remote {
 		return
 	}
+
 	initial := b.Upstream
 	if initial == "" {
 		initial = "origin/" + b.Name
 	}
+
 	c.pending = pendingAction{id: "upstream", name: b.Name}
 	c.overlay.OpenPrompt(overlay.PromptSpec{ID: "upstream", Title: "upstream for " + b.Name, Placeholder: "remote/branch", Initial: initial})
 }
@@ -798,6 +865,7 @@ func (c *CommitModel) openStashMenu() {
 	if c.repo.StashStagedSupported(context.Background()) {
 		items = append(items, overlay.MenuItem{Key: 's', Label: "stash only the staged changes", ID: "stash-staged"})
 	}
+
 	if c.tab == tabStash {
 		if s, ok := c.cursorStash(); ok {
 			items = append(items,
@@ -807,6 +875,7 @@ func (c *CommitModel) openStashMenu() {
 			c.pending = pendingAction{index: s.Index, hash: s.Hash, name: s.Ref()}
 		}
 	}
+
 	c.overlay.OpenMenu(overlay.MenuSpec{Title: "stash", Items: items})
 }
 
@@ -818,14 +887,17 @@ func (c *CommitModel) handleHistoryMenu(choice string) (tea.Cmd, bool) {
 	case "branch-delete", "branch-delete-force":
 		c.pending = pendingAction{}
 		force := choice == "branch-delete-force"
+
 		return c.runOp("delete "+p.name, func(ctx context.Context) error { return c.repo.DeleteBranch(ctx, p.name, force) }), true
 	case "merge", "merge-ff", "merge-noff":
 		c.pending = pendingAction{}
 		opts := gitops.MergeOpts{FFOnly: choice == "merge-ff", NoFF: choice == "merge-noff"}
+
 		return c.runOp("merge "+p.name, func(ctx context.Context) error { return c.repo.Merge(ctx, p.name, opts) }), true
 	case "rebase", "rebase-autostash":
 		c.pending = pendingAction{}
 		opts := gitops.RebaseOpts{Autostash: choice == "rebase-autostash"}
+
 		return c.runOp("rebase onto "+p.name, func(ctx context.Context) error { return c.repo.Rebase(ctx, p.name, opts) }), true
 	case "reset-mixed", "reset-soft":
 		c.pending = pendingAction{}
@@ -833,6 +905,7 @@ func (c *CommitModel) handleHistoryMenu(choice string) (tea.Cmd, bool) {
 		if choice == "reset-soft" {
 			mode = gitops.ResetSoft
 		}
+
 		return c.runOp("reset to "+p.name, func(ctx context.Context) error { return c.repo.Reset(ctx, p.name, mode) }), true
 	case "reset-hard":
 		// the only one that destroys uncommitted work, so it asks again
@@ -840,18 +913,23 @@ func (c *CommitModel) handleHistoryMenu(choice string) (tea.Cmd, bool) {
 			ID: "reset-hard", Title: "reset --hard", Danger: true,
 			Body: "reset " + c.status.Head.Name + " to " + p.name + " and discard every uncommitted change?",
 		})
+
 		return nil, true
 	case "stash-all", "stash-untracked", "stash-keep", "stash-staged":
 		c.pending = pendingAction{id: choice}
 		c.overlay.OpenPrompt(overlay.PromptSpec{ID: "stash-message", Title: "stash message (optional)", Placeholder: "leave empty for the default", AllowEmpty: true})
+
 		return nil, true
 	case "stash-pop":
 		c.pending = pendingAction{}
+
 		return c.runOp("pop "+p.name, func(ctx context.Context) error { return c.repo.StashPop(ctx, p.index, p.hash) }), true
 	case "stash-apply":
 		c.pending = pendingAction{}
+
 		return c.runOp("apply "+p.name, func(ctx context.Context) error { return c.repo.StashApply(ctx, p.index, p.hash) }), true
 	}
+
 	return nil, false
 }
 
@@ -867,6 +945,7 @@ func (c *CommitModel) handleHistoryConfirmed(id string, p pendingAction) (tea.Cm
 	case "stash-drop":
 		return c.runOp("drop "+p.name, func(ctx context.Context) error { return c.repo.StashDrop(ctx, p.index, p.hash) }), true
 	}
+
 	return nil, false
 }
 
@@ -882,8 +961,10 @@ func (c *CommitModel) handleHistoryPrompt(id, value string, p pendingAction) (te
 		remote, branch, ok := strings.Cut(value, "/")
 		if !ok || remote == "" || branch == "" {
 			c.hint = "upstream must be remote/branch"
+
 			return nil, true
 		}
+
 		return c.runOp("set upstream", func(ctx context.Context) error { return c.repo.SetUpstream(ctx, p.name, remote, branch) }), true
 	case "stash-message":
 		opts := gitops.StashPushOpts{Message: value}
@@ -895,7 +976,9 @@ func (c *CommitModel) handleHistoryPrompt(id, value string, p pendingAction) (te
 		case "stash-staged":
 			opts.Staged = true
 		}
+
 		return c.runOp("stash", func(ctx context.Context) error { return c.repo.StashPush(ctx, opts) }), true
 	}
+
 	return nil, false
 }

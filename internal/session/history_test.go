@@ -149,7 +149,7 @@ func TestHistoryDir(t *testing.T) {
 
 func TestSave_NonGitSingleFile(t *testing.T) {
 	// non-git --only mode: Path is the full file path, SubDir overrides the directory name.
-	// the path: header should show the full file path, not just the parent directory.
+	// The path: header should show the full file path, not just the parent directory.
 	histDir := t.TempDir()
 	p := Params{
 		Annotations: "## note.md:10 (+)\nfix typo\n",
@@ -292,7 +292,7 @@ func TestHeadCommit(t *testing.T) {
 
 func TestSave_ExternalFilesFilteredFromDiff(t *testing.T) {
 	// set up a git repo, annotate both an in-repo file and an external file.
-	// the external file should be filtered out, and the in-repo diff should still be captured.
+	// The external file should be filtered out, and the in-repo diff should still be captured.
 	gitRoot := t.TempDir()
 	setupGitRepo(t, gitRoot)
 
@@ -410,6 +410,7 @@ func runGit(t *testing.T, dir string, args ...string) {
 func newGitCmd(dir string, args ...string) *exec.Cmd {
 	cmd := exec.Command("git", args...) //nolint:gosec // test helper with controlled inputs
 	cmd.Dir = dir
+
 	return cmd
 }
 
@@ -421,14 +422,17 @@ func readHistoryFiles(t *testing.T, histDir string) []string {
 		if walkErr != nil {
 			return walkErr
 		}
+
 		if !info.IsDir() && strings.HasSuffix(path, ".md") {
 			data, readErr := os.ReadFile(path) //nolint:gosec // test helper reading from temp dir
 			require.NoError(t, readErr)
 			contents = append(contents, string(data))
 		}
+
 		return nil
 	})
 	require.NoError(t, err)
+
 	return contents
 }
 
@@ -436,6 +440,7 @@ func TestSave_DiffUsesLiteralPathspec(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("filenames containing ':' are not valid on windows")
 	}
+
 	gitRoot := t.TempDir()
 	setupGitRepo(t, gitRoot)
 

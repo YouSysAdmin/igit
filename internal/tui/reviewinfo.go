@@ -23,6 +23,7 @@ func (m *Model) setReviewEntries(entries []git.FileEntry) {
 			m.review.statusCounts[e.Status]++
 		}
 	}
+
 	// reset aggregate-line state - a reload invalidates any prior fetch.
 	// Always snapshot the entries slice: the stats fetch iterates it, and the
 	// footer/header read len() from the same field. Sharing the caller's
@@ -42,7 +43,7 @@ func (m *Model) setReviewEntries(entries []git.FileEntry) {
 
 // triggerReviewStats schedules a lazy aggregate-stats fetch the first time the
 // review-info overlay is opened in this load generation. Subsequent opens read
-// from cache. a reload (which calls setReviewEntries again) flips
+// from cache. A reload (which calls setReviewEntries again) flips
 // statsRequested back to false so the next open re-fetches. Returns nil when
 // stats are not applicable (AllFiles or focused-test mode where the config is
 // nil), already in flight, or opened before the file list has loaded. In the
@@ -52,24 +53,30 @@ func (m *Model) triggerReviewStats() tea.Cmd {
 	if m.review.statsRequested {
 		return nil
 	}
+
 	if m.review.cfg == nil {
 		m.review.statsLoaded = true
 		m.review.statsRequested = true
+
 		return nil
 	}
+
 	if len(m.review.entries) == 0 {
 		m.review.statsRequested = true
 		if m.filesLoaded {
 			m.review.statsLoaded = true
 		}
+
 		return nil
 	}
+
 	m.review.statsRequested = true
+
 	return m.loadReviewStats(m.review.entries)
 }
 
 // loadReviewStats produces the tea.Cmd that runs the aggregate-stats fetch.
-// The actual computation lives in git.ComputeStats. this method only
+// The actual computation lives in git.ComputeStats. This method only
 // owns the bubbletea plumbing (seq capture, message wrapping) so the UI
 // package stays out of the diff-fetching / filesystem business.
 //
@@ -80,6 +87,7 @@ func (m Model) loadReviewStats(entries []git.FileEntry) tea.Cmd {
 	if m.review.cfg == nil || len(entries) == 0 {
 		return nil
 	}
+
 	seq := m.review.statsLoadSeq
 	req := git.StatsRequest{
 		Differ:  m.diffSource,
@@ -88,6 +96,7 @@ func (m Model) loadReviewStats(entries []git.FileEntry) tea.Cmd {
 		WorkDir: m.session.workDir,
 		Entries: entries,
 	}
+
 	return func() tea.Msg {
 		return reviewStatsLoadedMsg{
 			seq:   seq,
@@ -100,6 +109,7 @@ func (m Model) handleReviewStatsLoaded(msg reviewStatsLoadedMsg) (tea.Model, tea
 	if msg.seq != m.review.statsLoadSeq {
 		return m, nil
 	}
+
 	m.review.adds = msg.Adds
 	m.review.removes = msg.Removes
 	m.review.partial = msg.Partial
@@ -108,6 +118,7 @@ func (m Model) handleReviewStatsLoaded(msg reviewStatsLoadedMsg) (tea.Model, tea
 	// the info popup may be open with a stale "loading..." footer. push a fresh
 	// spec so the user sees totals appear inline without dismiss/reopen.
 	m.refreshInfoOverlay()
+
 	return m, nil
 }
 
@@ -121,6 +132,7 @@ func (m *Model) refreshInfoOverlay() {
 	if !m.overlay.Active() {
 		return
 	}
+
 	m.overlay.UpdateInfo(m.buildInfoSpec())
 }
 
@@ -151,6 +163,7 @@ func (m Model) reviewHeaderText() string {
 	if cfg == nil {
 		return ""
 	}
+
 	switch {
 	case cfg.Label != "":
 		return cfg.Label
@@ -182,10 +195,12 @@ func (m Model) reviewFooterText() string {
 	if m.review.cfg == nil {
 		return ""
 	}
+
 	parts := []string{m.reviewFilesText(), m.reviewLinesText()}
 	if s := m.reviewStatusText(); s != "" {
 		parts = append(parts, s)
 	}
+
 	return strings.Join(parts, " · ")
 }
 
@@ -201,25 +216,32 @@ func (m Model) reviewRows() []overlay.InfoRow {
 	if cfg == nil {
 		return nil
 	}
+
 	var rows []overlay.InfoRow
 	if cfg.Baseline != "" {
 		rows = append(rows, overlay.InfoRow{Label: "since", Value: cfg.Baseline, MutedSuffix: cfg.Ref})
 	}
+
 	if f := m.reviewListFlag(cfg.Only); f != "" {
 		rows = append(rows, overlay.InfoRow{Label: "only", Value: f})
 	}
+
 	if f := m.reviewListFlag(cfg.Include); f != "" {
 		rows = append(rows, overlay.InfoRow{Label: "include", Value: f})
 	}
+
 	if f := m.reviewListFlag(cfg.Exclude); f != "" {
 		rows = append(rows, overlay.InfoRow{Label: "exclude", Value: f})
 	}
+
 	if cfg.Compact {
 		rows = append(rows, overlay.InfoRow{Label: "options", Value: fmt.Sprintf("--compact --compact-context=%d", cfg.CompactContext)})
 	}
+
 	if m.review.err != nil {
 		rows = append(rows, overlay.InfoRow{Label: "stats", Value: "unavailable: " + m.review.err.Error()})
 	}
+
 	if cfg.WorkDir != "" {
 		rows = append(rows, overlay.InfoRow{
 			Label:       "project",
@@ -227,6 +249,7 @@ func (m Model) reviewRows() []overlay.InfoRow {
 			MutedSuffix: cfg.WorkDir,
 		})
 	}
+
 	return rows
 }
 
@@ -235,6 +258,7 @@ func (m Model) reviewFilesText() string {
 	if n == 1 {
 		return "1 file"
 	}
+
 	return fmt.Sprintf("%d files", n)
 }
 
@@ -248,6 +272,7 @@ func (m Model) reviewLinesText() string {
 		if m.review.partial {
 			return "no changed lines (partial)"
 		}
+
 		return "no changed lines"
 	case m.review.partial:
 		return fmt.Sprintf("+%d/-%d (partial)", m.review.adds, m.review.removes)
@@ -260,6 +285,7 @@ func (m Model) reviewStatusText() string {
 	if len(m.review.statusCounts) == 0 {
 		return ""
 	}
+
 	order := []git.ChangeStatus{git.FileAdded, git.FileModified, git.FileDeleted, git.FileRenamed, git.FileUntracked}
 	seen := make(map[git.ChangeStatus]bool, len(order))
 	var parts []string
@@ -269,14 +295,17 @@ func (m Model) reviewStatusText() string {
 			parts = append(parts, fmt.Sprintf("%s%d", st, n))
 		}
 	}
+
 	var rest []string
 	for st, n := range m.review.statusCounts {
 		if !seen[st] && n > 0 {
 			rest = append(rest, fmt.Sprintf("%s%d", st, n))
 		}
 	}
+
 	slices.Sort(rest)
 	parts = append(parts, rest...)
+
 	return strings.Join(parts, " ")
 }
 
@@ -284,5 +313,6 @@ func (m Model) reviewListFlag(values []string) string {
 	if len(values) == 0 {
 		return ""
 	}
+
 	return strings.Join(values, ", ")
 }

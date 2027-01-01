@@ -36,7 +36,7 @@ func TestReviewInfoFromOptions(t *testing.T) {
 	})
 
 	t.Run("constructor returns non-nil config", func(t *testing.T) {
-		// reviewInfoFromOptions is the production constructor. it must always
+		// reviewInfoFromOptions is the production constructor. It must always
 		// return a non-nil pointer so the review-info subsystem activates.
 		// Focused tests pass nil directly to ModelConfig.ReviewInfo and bypass
 		// this constructor entirely. nil is the off-switch.

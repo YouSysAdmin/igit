@@ -26,12 +26,15 @@ func joinStatusSections(width int, left, right, sep string) string {
 	if left != "" && padding > sepWidth {
 		return left + sep + strings.Repeat(" ", padding-sepWidth) + right
 	}
+
 	if padding > 0 {
 		return left + strings.Repeat(" ", padding) + right
 	}
+
 	if left != "" {
 		return left + sep + right
 	}
+
 	return right
 }
 
@@ -74,8 +77,10 @@ func renderStatusIcons(res styleResolver, indicators []statusIndicator) string {
 		if ind.active {
 			seq = activeSeq
 		}
+
 		icons = append(icons, seq+statusIconForAction[ind.action])
 	}
+
 	return strings.Join(icons, " ") + activeSeq
 }
 
@@ -91,7 +96,7 @@ func statusHelpHint(km *keymap.Keymap) string {
 }
 
 // legendItem pairs an action with the short label the status bar shows for it.
-// prefer names the binding to show when the action has several and the shortest
+// Prefer names the binding to show when the action has several and the shortest
 // one would mislead: confirm is bound to both "a" and "enter", and "a" reads as
 // "annotate" next to the annotation hints. An unbound preference falls back to
 // the shortest, so a rebind is still reflected.
@@ -112,15 +117,19 @@ func renderLegend(km *keymap.Keymap, width int, items ...legendItem) string {
 		if k == "" {
 			continue
 		}
+
 		part := "[" + k + "] " + it.label
 		if b.Len() > 0 {
 			part = "  " + part
 		}
+
 		if lipgloss.Width(b.String())+lipgloss.Width(part) > width {
 			break
 		}
+
 		b.WriteString(part)
 	}
+
 	return b.String()
 }
 

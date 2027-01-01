@@ -31,7 +31,7 @@ type Colors struct {
 
 // normalize ensures all color values have # prefix where needed and
 // auto-derives WordAddBg/WordRemoveBg from AddBg/RemoveBg via shiftLightness
-// when those fields are empty. Returns a copy. the receiver is not mutated.
+// when those fields are empty. Returns a copy. The receiver is not mutated.
 func (c Colors) normalize() Colors {
 	c.Accent = normalizeColor(c.Accent)
 	c.Border = normalizeColor(c.Border)
@@ -47,7 +47,7 @@ func (c Colors) normalize() Colors {
 	c.RemoveFg = normalizeColor(c.RemoveFg)
 	c.RemoveBg = normalizeColor(c.RemoveBg)
 	// auto-derive word-diff backgrounds from add/remove bg when not explicitly set.
-	// the shift amount is intentionally small (0.08 in HSL lightness, not 0.15): the
+	// The shift amount is intentionally small (0.08 in HSL lightness, not 0.15): the
 	// default palette uses very dark add/remove bgs (L~0.11-0.15), so a larger shift
 	// would roughly double the lightness and crush contrast against syntax-highlighted
 	// text on top. 0.08 keeps the changed-range span visibly distinct without making
@@ -55,9 +55,11 @@ func (c Colors) normalize() Colors {
 	if c.WordAddBg == "" && c.AddBg != "" {
 		c.WordAddBg = shiftLightness(c.AddBg, 0.08)
 	}
+
 	if c.WordRemoveBg == "" && c.RemoveBg != "" {
 		c.WordRemoveBg = shiftLightness(c.RemoveBg, 0.08)
 	}
+
 	c.WordAddBg = normalizeColor(c.WordAddBg)
 	c.WordRemoveBg = normalizeColor(c.WordRemoveBg)
 	c.ModifyFg = normalizeColor(c.ModifyFg)
@@ -68,14 +70,16 @@ func (c Colors) normalize() Colors {
 	c.StatusBg = normalizeColor(c.StatusBg)
 	c.SearchFg = normalizeColor(c.SearchFg)
 	c.SearchBg = normalizeColor(c.SearchBg)
+
 	return c
 }
 
 // normalizeColor ensures a hex color value has a # prefix.
-// returns empty string unchanged (used for optional colors).
+// Returns empty string unchanged (used for optional colors).
 func normalizeColor(s string) string {
 	if s == "" || s[0] == '#' {
 		return s
 	}
+
 	return "#" + s
 }

@@ -35,6 +35,7 @@ func setupClone(t *testing.T) *Git {
 	gitRun(t, t.TempDir(), "clone", "-q", origin.WorkDir(), dir)
 	gitRun(t, dir, "config", "user.email", "test@example.com")
 	gitRun(t, dir, "config", "user.name", "Test")
+
 	return New(dir)
 }
 
@@ -42,6 +43,7 @@ func headRef(t *testing.T, g *Git) string {
 	t.Helper()
 	out, err := g.Run(t.Context(), git.RunOpts{Background: true, OkExitCodes: []int{1}}, "symbolic-ref", "-q", "--short", "HEAD")
 	require.NoError(t, err)
+
 	return strings.TrimSpace(out)
 }
 
@@ -61,6 +63,7 @@ func TestGit_CheckoutRemote(t *testing.T) {
 			tracked = b.Upstream
 		}
 	}
+
 	assert.Equal(t, "origin/feature", tracked, "the new branch tracks the one it came from")
 }
 
@@ -97,6 +100,7 @@ func setupConflict(t *testing.T) *Git {
 	merge := exec.Command("git", "merge", "feature")
 	merge.Dir = g.WorkDir()
 	require.Error(t, merge.Run(), "the merge is expected to conflict")
+
 	return g
 }
 
@@ -260,6 +264,7 @@ func readFile(t *testing.T, g *Git, name string) string {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join(g.WorkDir(), name)) //nolint:gosec // test helper reading a file it just wrote
 	require.NoError(t, err)
+
 	return string(b)
 }
 

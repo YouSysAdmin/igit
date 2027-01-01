@@ -47,10 +47,12 @@ func New(styleName string, enabled bool) *Highlighter {
 	if styleName == "" {
 		styleName = "monokai"
 	}
+
 	if !IsValidStyle(styleName) {
 		log.Printf("[WARN] unknown chroma style %q, using monokai", styleName)
 		styleName = "monokai"
 	}
+
 	return &Highlighter{styleName: styleName, enabled: enabled}
 }
 
@@ -60,7 +62,9 @@ func (h *Highlighter) SetStyle(styleName string) bool {
 	if !IsValidStyle(styleName) {
 		return false
 	}
+
 	h.styleName = styleName
+
 	return true
 }
 
@@ -77,7 +81,7 @@ func IsValidStyle(styleName string) bool {
 // HighlightLines takes a filename (for lexer detection) and a slice of git.DiffLine,
 // reconstructs the file content, tokenizes it with Chroma, and returns a parallel []string
 // where each entry contains the ANSI-formatted (foreground-only) version of that line's content.
-// returns nil if highlighting is disabled or no lexer matches the filename.
+// Returns nil if highlighting is disabled or no lexer matches the filename.
 func (h *Highlighter) HighlightLines(filename string, lines []git.DiffLine) []string {
 	if !h.enabled || len(lines) == 0 {
 		return nil
@@ -87,6 +91,7 @@ func (h *Highlighter) HighlightLines(filename string, lines []git.DiffLine) []st
 	if lexer == nil {
 		return nil
 	}
+
 	lexer = chroma.Coalesce(lexer)
 
 	style := styles.Get(h.styleName)
@@ -100,7 +105,7 @@ func (h *Highlighter) HighlightLines(filename string, lines []git.DiffLine) []st
 }
 
 // reconstructFiles builds old and new file content from diff lines.
-// new file = context + added lines, old file = context + removed lines.
+// New file = context + added lines, old file = context + removed lines.
 func (h *Highlighter) reconstructFiles(lines []git.DiffLine) (newFile, oldFile string) {
 	var newB, oldB strings.Builder
 	for _, dl := range lines {
@@ -120,6 +125,7 @@ func (h *Highlighter) reconstructFiles(lines []git.DiffLine) (newFile, oldFile s
 			oldB.WriteByte('\n')
 		}
 	}
+
 	return newB.String(), oldB.String()
 }
 
@@ -139,6 +145,7 @@ func (h *Highlighter) highlightFile(lexer chroma.Lexer, style *chroma.Style, sou
 	iter, err := lexer.Tokenise(nil, source)
 	if err != nil {
 		log.Printf("[WARN] syntax highlighting tokenization failed: %v", err)
+
 		return nil
 	}
 
@@ -154,12 +161,15 @@ func (h *Highlighter) highlightFile(lexer chroma.Lexer, style *chroma.Style, sou
 				lines = append(lines, cur.String())
 				cur.Reset()
 			}
+
 			if part == "" {
 				continue
 			}
+
 			writeTokenANSI(&cur, tok.Type, part, style)
 		}
 	}
+
 	// flush last line
 	if cur.Len() > 0 {
 		lines = append(lines, cur.String())
@@ -169,7 +179,7 @@ func (h *Highlighter) highlightFile(lexer chroma.Lexer, style *chroma.Style, sou
 }
 
 // writeTokenANSI writes a token value with foreground-only ANSI escape codes.
-// uses specific attribute resets instead of full reset (\033[0m) to preserve
+// Uses specific attribute resets instead of full reset (\033[0m) to preserve
 // any outer background color set by lipgloss.
 func writeTokenANSI(b *strings.Builder, tokenType chroma.TokenType, value string, style *chroma.Style) {
 	entry := style.Get(tokenType)
@@ -180,10 +190,12 @@ func writeTokenANSI(b *strings.Builder, tokenType chroma.TokenType, value string
 		fmt.Fprintf(b, "\033[38;2;%d;%d;%dm", r, g, bb)
 		hasFg = true
 	}
+
 	if entry.Bold == chroma.Yes {
 		b.WriteString("\033[1m")
 		hasBold = true
 	}
+
 	if entry.Italic == chroma.Yes {
 		b.WriteString("\033[3m")
 		hasItalic = true
@@ -195,9 +207,11 @@ func writeTokenANSI(b *strings.Builder, tokenType chroma.TokenType, value string
 	if hasFg {
 		b.WriteString("\033[39m") // reset foreground to default
 	}
+
 	if hasBold {
 		b.WriteString("\033[22m") // reset bold
 	}
+
 	if hasItalic {
 		b.WriteString("\033[23m") // reset italic
 	}
@@ -214,11 +228,13 @@ func (h *Highlighter) mapHighlightedLines(lines []git.DiffLine, newHL, oldHL []s
 			if newIdx < len(newHL) {
 				result[i] = newHL[newIdx]
 			}
+
 			newIdx++
 		case git.ChangeRemove:
 			if oldIdx < len(oldHL) {
 				result[i] = oldHL[oldIdx]
 			}
+
 			oldIdx++
 		case git.ChangeDivider:
 			// no highlighted content for dividers
@@ -226,9 +242,11 @@ func (h *Highlighter) mapHighlightedLines(lines []git.DiffLine, newHL, oldHL []s
 			if newIdx < len(newHL) {
 				result[i] = newHL[newIdx]
 			}
+
 			newIdx++
 			oldIdx++
 		}
 	}
+
 	return result
 }

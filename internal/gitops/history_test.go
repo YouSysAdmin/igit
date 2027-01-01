@@ -53,6 +53,7 @@ func TestStash_e2e(t *testing.T) {
 			added = append(added, l.Content)
 		}
 	}
+
 	assert.Equal(t, []string{"STASHED"}, added)
 
 	require.NoError(t, g.StashApply(ctx, 0, stashHash(t, g, 0)))
@@ -135,10 +136,12 @@ func TestBranches_e2e(t *testing.T) {
 		if b.Head {
 			head = b.Name
 		}
+
 		assert.False(t, b.Remote)
 		assert.NotEmpty(t, b.Hash)
 		assert.False(t, b.Date.IsZero())
 	}
+
 	assert.ElementsMatch(t, []string{"main", "feature", "side"}, names)
 	assert.Equal(t, "feature", head)
 	assert.Equal(t, "feature", names[0], "most recent commit first")
@@ -199,6 +202,7 @@ func TestBranches_remoteTracking_e2e(t *testing.T) {
 			local = append(local, b)
 		}
 	}
+
 	require.Len(t, local, 1)
 	assert.Equal(t, "origin/main", local[0].Upstream)
 	assert.Equal(t, 1, local[0].Ahead)
@@ -229,6 +233,7 @@ func TestBranches_remoteTracking_e2e(t *testing.T) {
 	for _, b := range originBranches {
 		names = append(names, b.Name)
 	}
+
 	assert.Contains(t, names, "topic")
 
 	fetch := g.FetchCmd(true, true)
@@ -299,6 +304,7 @@ func TestLog_e2e(t *testing.T) {
 			added = append(added, l.Content)
 		}
 	}
+
 	assert.Equal(t, []string{"TWO"}, added)
 
 	limited, err := g.Log(ctx, "HEAD", 1)
@@ -356,6 +362,7 @@ func TestMerge_conflictErrorSaysSo(t *testing.T) {
 			err = g.Merge(t.Context(), b.Name, MergeOpts{})
 		}
 	}
+
 	require.ErrorContains(t, err, "Automatic merge failed")
 	gitErr, ok := errors.AsType[*git.Error](err)
 	require.True(t, ok)
@@ -397,6 +404,7 @@ func TestBranches_sharingTheirNameWithATag(t *testing.T) {
 	for _, b := range branches {
 		names = append(names, b.Name)
 	}
+
 	assert.ElementsMatch(t, []string{"main", "v1"}, names)
 
 	require.NoError(t, g.Merge(t.Context(), "v1", MergeOpts{}))
@@ -434,6 +442,7 @@ func TestCheckoutRemote_branchOfTwoRemotes(t *testing.T) {
 	for _, remote := range []string{"origin", "up"} {
 		gitRun(t, dir, "remote", "add", remote, "/nowhere")
 	}
+
 	writeRepoFile(t, dir, "docs/a", "precious\n")
 
 	require.NoError(t, g.CheckoutRemote(t.Context(), "up/docs"))

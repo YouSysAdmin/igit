@@ -16,7 +16,7 @@ import (
 
 // processRunner launches an interactive command (editor, git commit, push)
 // and delivers done(err) as a message when it exits. tea.ExecProcess in
-// production. tests inject a stub.
+// production. Tests inject a stub.
 type processRunner func(cmd *exec.Cmd, done func(error) tea.Msg) tea.Cmd
 
 // CommitConfig configures the commit-mode model.
@@ -47,6 +47,7 @@ type CommitConfig struct {
 	NoSidePane     bool // start with the side pane hidden (--no-tree), toggle_tree shows it
 	MouseTracking  bool
 	NoStatusBar    bool
+
 	// LogDiffFiles caps how many files the Log and Stash tabs render in the
 	// combined diff of the highlighted entry, so a commit touching hundreds of
 	// files does not stall the pane on parsing and highlighting them all.
@@ -140,10 +141,12 @@ func NewCommitModel(cfg CommitConfig) (*CommitModel, error) {
 	if depMissing(cfg.Repo) {
 		return nil, errors.New("tui.NewCommitModel: Repo is required")
 	}
+
 	ov := cfg.Overlay
 	if depMissing(ov) {
 		ov = overlay.NewManager()
 	}
+
 	diffCfg := cfg.DiffPane
 	diffCfg.NoTree = true
 	diffCfg.NoStatusBar = true
@@ -158,10 +161,12 @@ func NewCommitModel(cfg CommitConfig) (*CommitModel, error) {
 	if depMissing(diffCfg.DiffSource) {
 		diffCfg.DiffSource = noopDiffSource{}
 	}
+
 	diff, err := NewModel(diffCfg)
 	if err != nil {
 		return nil, err
 	}
+
 	diff.filesLoaded = true // the commit model feeds lines directly, there is no file list to wait for
 	diff.layout.focus = paneDiff
 	diff.embedAsPane()
@@ -170,18 +175,22 @@ func NewCommitModel(cfg CommitConfig) (*CommitModel, error) {
 	if km == nil {
 		km = keymap.DefaultCommit()
 	}
+
 	run := cfg.Run
 	if run == nil {
 		run = func(cmd *exec.Cmd, done func(error) tea.Msg) tea.Cmd { return tea.ExecProcess(cmd, done) }
 	}
+
 	ratio := cfg.SideWidthRatio
 	if ratio <= 0 {
 		ratio = defaultCommitSideRatio
 	}
+
 	ed := cfg.Editor
 	if depMissing(ed) {
 		ed = nil
 	}
+
 	c := &CommitModel{
 		repo:           cfg.Repo,
 		keymap:         km,
@@ -208,10 +217,11 @@ func NewCommitModel(cfg CommitConfig) (*CommitModel, error) {
 	if c.sideHidden {
 		c.focus = focusDiff
 	}
+
 	return c, nil
 }
 
-// noopDiffSource satisfies the embedded diff model's required DiffSource. the
+// noopDiffSource satisfies the embedded diff model's required DiffSource. The
 // commit model never asks it for anything.
 type noopDiffSource struct{}
 
@@ -223,7 +233,7 @@ func (noopDiffSource) FileDiff(git.FileDiffRequest) ([]git.DiffLine, error) {
 // Init starts the first status load when the mode becomes active.
 func (c *CommitModel) Init() tea.Cmd { return c.Refresh() }
 
-// Refresh re-reads the working tree status and the active history tab. the
+// Refresh re-reads the working tree status and the active history tab. The
 // current diff reloads once the data arrives.
 //
 // A refresh follows every write and every manual reload, so whatever the
@@ -240,6 +250,7 @@ func (c *CommitModel) Update(msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		c.resize(msg.Width, msg.Height)
+
 		return nil
 	case tea.KeyMsg:
 		return c.handleKey(msg)
@@ -273,6 +284,7 @@ func (c *CommitModel) Update(msg tea.Msg) tea.Cmd {
 	case commitEntryDiffMsg:
 		return c.handleEntryDiff(msg)
 	}
+
 	return nil
 }
 
@@ -282,17 +294,19 @@ func (c *CommitModel) inputBusy() bool { return c.overlay.Active() || c.diff.pan
 
 // setStyle adopts the review model's current styling so a theme switched in
 // review mode applies here as well. gen is the review model's style generation.
-// nothing happens while it matches the last one applied.
+// Nothing happens while it matches the last one applied.
 func (c *CommitModel) setStyle(gen uint64, res styleResolver, ren styleRenderer, sgr sgrProcessor, hl SyntaxHighlighter) {
 	if gen == c.styleGen {
 		return
 	}
+
 	c.styleGen = gen
 	c.diffStyleGen = c.diff.styleGen
 	c.diff.resolver, c.diff.renderer, c.diff.sgr = res, ren, sgr
 	if hl != nil {
 		c.diff.highlighter = hl
 	}
+
 	c.diff.refreshDiff()
 	c.restyle()
 }
@@ -332,7 +346,9 @@ func (c *CommitModel) styleChanged() bool {
 	if c.diff.styleGen == c.diffStyleGen {
 		return false
 	}
+
 	c.diffStyleGen = c.diff.styleGen
+
 	return true
 }
 
@@ -348,7 +364,7 @@ func (c *CommitModel) buildHelpSpec() overlay.HelpSpec {
 	})
 }
 
-// helpSpec builds the help popup of a keymap. entries renders the rows of one
+// helpSpec builds the help popup of a keymap. Entries renders the rows of one
 // section, which is where the modes differ.
 func helpSpec(km *keymap.Keymap, entries func(keymap.HelpSection) []overlay.HelpEntry) overlay.HelpSpec {
 	sections := km.HelpSections()

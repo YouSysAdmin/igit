@@ -19,11 +19,13 @@ func filePickerModel(files []string) Model {
 	for _, file := range files {
 		diffs[file] = []git.DiffLine{{NewNum: 1, Content: file, ChangeType: git.ChangeContext}}
 	}
+
 	m := testModel(files, diffs)
 	m.tree = testNewFileTree(files)
 	if len(files) > 0 {
 		m.file.name = files[0]
 	}
+
 	return m
 }
 
@@ -64,6 +66,7 @@ func TestModel_JumpFilePrintableNavigationRunesFilter(t *testing.T) {
 		result, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
 		m = result.(Model)
 	}
+
 	result, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	m = result.(Model)
 
@@ -156,6 +159,7 @@ func TestModel_JumpFileRevealsDistantPathInTree(t *testing.T) {
 	for i := range files {
 		files[i] = fmt.Sprintf("dir/file-%02d.go", i)
 	}
+
 	m := filePickerModel(files)
 	m.openFilePicker()
 
@@ -163,6 +167,7 @@ func TestModel_JumpFileRevealsDistantPathInTree(t *testing.T) {
 		result, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
 		m = result.(Model)
 	}
+
 	result, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	m = result.(Model)
 

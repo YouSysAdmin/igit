@@ -36,6 +36,7 @@ func (h *Hunk) lineCount() int { return len(h.bodyLines) + 1 }
 func (h *Hunk) allLines() []*Line {
 	lines := make([]*Line, 1, 1+len(h.bodyLines))
 	lines[0] = &Line{Content: h.formatHeaderLine(), Kind: KindHunkHeader}
+
 	return append(lines, h.bodyLines...)
 }
 
@@ -49,5 +50,6 @@ func (h *Hunk) formatHeaderStart() string {
 	if newLength := h.newLength(); newLength != 1 {
 		newLengthDisplay = fmt.Sprintf(",%d", newLength)
 	}
+
 	return fmt.Sprintf("@@ -%d,%d +%d%s @@", h.oldStart, h.oldLength(), h.newStart, newLengthDisplay)
 }

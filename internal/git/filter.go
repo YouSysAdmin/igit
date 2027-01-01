@@ -7,7 +7,7 @@ import "fmt"
 // DiffSource is the local interface mirroring tui.DiffSource, exported for moq generation.
 // contextLines controls how many lines of context surround each hunk in the diff output.
 // 0 or values >= fullContextSentinel request full-file context (the igit default).
-// positive values below the sentinel request that many lines on each side. Context-only
+// Positive values below the sentinel request that many lines on each side. Context-only
 // sources (e.g. FileReader, DirectoryReader, StdinReader) ignore this parameter since
 // they have no hunks.
 type DiffSource interface {

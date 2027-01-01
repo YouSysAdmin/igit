@@ -37,6 +37,7 @@ func (c *confirmOverlay) handleKey(msg tea.KeyMsg, action keymap.Action) Outcome
 	if action == keymap.ActionDismiss || msg.Type == tea.KeyEsc {
 		return Outcome{Kind: OutcomeClosed}
 	}
+
 	switch msg.Type { //nolint:exhaustive // only enter and runes matter, other keys are ignored
 	case tea.KeyEnter:
 		return Outcome{Kind: OutcomeConfirmed, ConfirmID: c.spec.ID}
@@ -44,6 +45,7 @@ func (c *confirmOverlay) handleKey(msg tea.KeyMsg, action keymap.Action) Outcome
 		if len(msg.Runes) != 1 {
 			return Outcome{Kind: OutcomeNone}
 		}
+
 		switch msg.Runes[0] {
 		case 'y', 'Y':
 			return Outcome{Kind: OutcomeConfirmed, ConfirmID: c.spec.ID}
@@ -51,6 +53,7 @@ func (c *confirmOverlay) handleKey(msg tea.KeyMsg, action keymap.Action) Outcome
 			return Outcome{Kind: OutcomeClosed}
 		}
 	}
+
 	return Outcome{Kind: OutcomeNone}
 }
 
@@ -66,6 +69,7 @@ func (c *confirmOverlay) render(ctx RenderCtx, mgr *Manager) string {
 	if c.spec.Danger {
 		bodyColor = string(ctx.Resolver.Color(style.ColorKeyRemoveLineFg))
 	}
+
 	body := style.WrapWords(c.spec.Body, contentWidth)
 	parts := make([]string, 0, len(body)+2)
 	for _, line := range body {

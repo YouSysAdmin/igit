@@ -21,6 +21,7 @@ func withRemotes(m Model, lines ...int) Model {
 	for _, n := range lines {
 		notes = append(notes, RemoteNote{File: "a.go", Line: n, Side: "RIGHT", Body: fmt.Sprint("remote", n)})
 	}
+
 	m.remoteNotes = map[string][]RemoteNote{"a.go": notes}
 	m.remoteByKey = m.indexRemoteNotes()
 

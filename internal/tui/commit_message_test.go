@@ -19,6 +19,7 @@ import (
 func captureRunner(launched **exec.Cmd) processRunner {
 	return func(cmd *exec.Cmd, done func(error) tea.Msg) tea.Cmd {
 		*launched = cmd
+
 		return func() tea.Msg { return done(nil) }
 	}
 }
@@ -232,6 +233,7 @@ func TestCommitModel_CommitProcessMirrorsStderr(t *testing.T) {
 	c.run = func(cmd *exec.Cmd, done func(error) tea.Msg) tea.Cmd {
 		return func() tea.Msg {
 			_, _ = cmd.Stderr.Write([]byte("gofmt: a.go needs formatting\n"))
+
 			return done(errors.New("exit status 1"))
 		}
 	}
@@ -245,6 +247,7 @@ func TestCommitModel_CommitProcessMirrorsStderr(t *testing.T) {
 	c.run = func(cmd *exec.Cmd, done func(error) tea.Msg) tea.Cmd {
 		return func() tea.Msg {
 			_, _ = cmd.Stderr.Write([]byte("Aborting commit due to empty commit message.\n"))
+
 			return done(errors.New("exit status 1"))
 		}
 	}

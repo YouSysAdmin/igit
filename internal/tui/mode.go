@@ -18,6 +18,7 @@ func (m Mode) String() string {
 	case ModeCommit:
 		return "commit"
 	}
+
 	return "unknown"
 }
 
@@ -29,5 +30,6 @@ func ParseMode(s string) (mode Mode, ok bool) {
 	case "commit":
 		return ModeCommit, true
 	}
+
 	return ModeReview, false
 }

@@ -39,6 +39,7 @@ func countKinds(lines []*Line, kinds ...LineKind) int {
 			n++
 		}
 	}
+
 	return n
 }
 

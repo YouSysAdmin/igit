@@ -21,7 +21,7 @@ var headerRe = regexp.MustCompile(`^## (.+?)(?::(\d+)(?:-(\d+))?)? \((file-level
 
 // Parse reads the markdown produced by Store.FormatOutput and returns the
 // recovered annotations in source order. Duplicates (same file/line/type) are
-// returned as separate records. callers feed them through Store.Add to apply
+// returned as separate records. Callers feed them through Store.Add to apply
 // last-write-wins semantics.
 //
 // A line beginning with "## " that does NOT match the header grammar is folded
@@ -31,6 +31,7 @@ var headerRe = regexp.MustCompile(`^## (.+?)(?::(\d+)(?:-(\d+))?)? \((file-level
 func Parse(r io.Reader) ([]Annotation, error) {
 	p := parser{scanner: bufio.NewScanner(r)}
 	p.scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
+
 	return p.parse()
 }
 
@@ -57,9 +58,11 @@ func (p *parser) parse() ([]Annotation, error) {
 				if !p.seenHeader {
 					return nil, err
 				}
+
 				p.appendBody(line)
 				continue
 			}
+
 			p.flush()
 			p.seenHeader = true
 			p.current = &ann
@@ -70,12 +73,14 @@ func (p *parser) parse() ([]Annotation, error) {
 			if strings.TrimSpace(line) == "" {
 				continue
 			}
+
 			p.nonBlankSeen = true
 			break
 		}
 
 		p.appendBody(line)
 	}
+
 	if err := p.scanner.Err(); err != nil {
 		return nil, fmt.Errorf("scan annotations: %w", err)
 	}
@@ -85,6 +90,7 @@ func (p *parser) parse() ([]Annotation, error) {
 	}
 
 	p.flush()
+
 	return p.out, nil
 }
 
@@ -95,6 +101,7 @@ func (p *parser) appendBody(line string) {
 	if strings.HasPrefix(line, " ") && strings.HasPrefix(strings.TrimLeft(line, " "), "## ") {
 		line = line[1:]
 	}
+
 	p.body = append(p.body, line)
 }
 
@@ -102,11 +109,13 @@ func (p *parser) flush() {
 	if p.current == nil {
 		return
 	}
+
 	// FormatOutput always emits a trailing newline after the body. Strip
 	// exactly one trailing empty line that came from the format separator.
 	if n := len(p.body); n > 0 && p.body[n-1] == "" {
 		p.body = p.body[:n-1]
 	}
+
 	p.current.Comment = strings.Join(p.body, "\n")
 	p.out = append(p.out, *p.current)
 	p.current = nil
@@ -114,16 +123,17 @@ func (p *parser) flush() {
 }
 
 // parseHeader parses a single "## ..." header line into an Annotation.
-// returns an error if the line does not match the expected grammar.
+// Returns an error if the line does not match the expected grammar.
 func (p *parser) parseHeader(line string) (Annotation, error) {
 	m := headerRe.FindStringSubmatch(line)
 	if m == nil {
 		return Annotation{}, fmt.Errorf("malformed annotation header: %q", line)
 	}
+
 	ann := Annotation{File: m[1]}
 	if m[4] == "file-level" {
 		// file-level headers are emitted as "## path (file-level)" with no
-		// numeric suffix on the path. if the regex consumed a `:N`/`:N-M`
+		// numeric suffix on the path. If the regex consumed a `:N`/`:N-M`
 		// tail into the optional line group, the path itself ended in
 		// `:N`/`:N-M` - restore it so paths that look numeric round-trip.
 		if m[2] != "" {
@@ -132,20 +142,25 @@ func (p *parser) parseHeader(line string) (Annotation, error) {
 				ann.File += "-" + m[3]
 			}
 		}
+
 		return ann, nil
 	}
+
 	ann.Type = m[4]
 	n, err := strconv.Atoi(m[2])
 	if err != nil {
 		return Annotation{}, fmt.Errorf("malformed annotation header line number: %q", line)
 	}
+
 	ann.Line = n
 	if m[3] != "" {
 		end, err := strconv.Atoi(m[3])
 		if err != nil {
 			return Annotation{}, fmt.Errorf("malformed annotation header end line: %q", line)
 		}
+
 		ann.EndLine = end
 	}
+
 	return ann, nil
 }

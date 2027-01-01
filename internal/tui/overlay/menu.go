@@ -49,6 +49,7 @@ func (o *menuOverlay) handleKey(msg tea.KeyMsg, action keymap.Action) Outcome {
 	if action == keymap.ActionDismiss || msg.Type == tea.KeyEsc {
 		return Outcome{Kind: OutcomeClosed}
 	}
+
 	if msg.Type == tea.KeyRunes && len(msg.Runes) == 1 && !msg.Alt {
 		for _, it := range o.spec.Items {
 			if it.Key != 0 && it.Key == msg.Runes[0] {
@@ -56,6 +57,7 @@ func (o *menuOverlay) handleKey(msg tea.KeyMsg, action keymap.Action) Outcome {
 			}
 		}
 	}
+
 	switch {
 	case msg.Type == tea.KeyEnter:
 		return o.chooseCurrent()
@@ -64,6 +66,7 @@ func (o *menuOverlay) handleKey(msg tea.KeyMsg, action keymap.Action) Outcome {
 	case action == keymap.ActionUp || msg.Type == tea.KeyUp:
 		o.moveCursorBy(-1)
 	}
+
 	return Outcome{Kind: OutcomeNone}
 }
 
@@ -71,10 +74,11 @@ func (o *menuOverlay) chooseCurrent() Outcome {
 	if len(o.spec.Items) == 0 {
 		return Outcome{Kind: OutcomeNone}
 	}
+
 	return Outcome{Kind: OutcomeMenuChosen, MenuChoice: o.spec.Items[o.cursor].ID}
 }
 
-// handleMouse moves the cursor with the wheel. clicks are swallowed.
+// handleMouse moves the cursor with the wheel. Clicks are swallowed.
 func (o *menuOverlay) handleMouse(msg tea.MouseMsg) Outcome {
 	o.handleWheel(msg)
 
@@ -94,12 +98,14 @@ func (o *menuOverlay) render(ctx RenderCtx, mgr *Manager) string {
 		if it.Key != 0 {
 			key = "[" + string(it.Key) + "]"
 		}
+
 		line := ansi.Truncate(key+" "+it.Label, width, "…")
 		if i == o.cursor {
 			rows = append(rows, ctx.Resolver.Style(style.StyleKeyFileSelected).Render(style.PadRight(line, width)))
 
 			continue
 		}
+
 		rows = append(rows, string(ctx.Resolver.Color(style.ColorKeyNormalFg))+line+string(style.ResetFg))
 	}
 

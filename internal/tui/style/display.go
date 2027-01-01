@@ -29,6 +29,7 @@ func SanitizeFilenameForDisplay(s string) string {
 		case r == 0xFEFF: // BOM / ZWNBSP
 			return -1
 		}
+
 		return r
 	}, s)
 }
@@ -68,6 +69,7 @@ func TruncateLeftToWidth(s string, budget int) string {
 	if lipgloss.Width(s) <= budget {
 		return s
 	}
+
 	if budget <= 0 {
 		return ""
 	}
@@ -110,6 +112,7 @@ func WrapWords(text string, width int) []string {
 				line = word
 			}
 		}
+
 		out = append(out, line)
 	}
 

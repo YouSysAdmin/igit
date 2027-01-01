@@ -38,7 +38,7 @@ import (
 
 // DiffSource provides methods to extract changed files and build diff views.
 // contextLines controls surrounding context on FileDiff: 0 or >= 1000000 requests
-// full-file context (the igit default). positive values < 1000000 request that
+// full-file context (the igit default). Positive values < 1000000 request that
 // many lines on each side of a hunk. Context-only sources ignore this parameter.
 type DiffSource interface {
 	ChangedFiles(ref string, staged bool) ([]git.FileEntry, error)
@@ -194,58 +194,84 @@ var (
 type FileTreeComponent interface {
 	// SelectedFile returns the full path of the currently selected file.
 	SelectedFile() string
+
 	// VisibleFiles returns visible file paths in rendered order, respecting filters.
 	VisibleFiles() []string
+
 	// TotalFiles returns the count of original file paths (before filtering).
 	TotalFiles() int
+
 	// FileStatus returns the git change status for the given file path.
 	FileStatus(path string) git.ChangeStatus
+
 	// OldPath returns the rename origin for the given file path, empty for non-renames.
 	OldPath(path string) string
+
 	// FilterActive returns true when the file tree is showing only annotated files.
 	FilterActive() bool
+
 	// UnreviewedFilterActive returns true when only unreviewed files are visible.
 	UnreviewedFilterActive() bool
+
 	// ReviewedCount returns the number of files marked as reviewed.
 	ReviewedCount() int
+
 	// ReviewedFingerprints returns a copy of reviewed paths and their semantic diff identities.
 	ReviewedFingerprints() map[string]string
+
 	// IsReviewed reports whether the given path is marked reviewed.
 	IsReviewed(path string) bool
+
 	// HasFile returns true if there is a file entry in the given direction.
 	HasFile(dir sidepane.Direction) bool
+
 	// Move navigates the cursor according to the given motion.
 	Move(m sidepane.Motion, count ...int)
+
 	// StepFile moves to the next or previous file entry, wrapping around at ends.
 	StepFile(dir sidepane.Direction)
+
 	// SelectByPath sets the cursor to the file entry matching the given path.
 	SelectByPath(path string) bool
+
 	// SelectByVisibleRow sets the cursor to the entry at the given visible row
 	// (0-based, relative to the first visible tree line). Returns true when the
-	// row maps to a valid entry. the cursor is unchanged when false.
+	// row maps to a valid entry. The cursor is unchanged when false.
 	SelectByVisibleRow(row int) bool
+
 	// EnsureVisible adjusts offset so the cursor is within the visible range.
 	EnsureVisible(height int)
+
 	// Rebuild rebuilds the file tree from new entries in-place.
 	Rebuild(entries []git.FileEntry)
+
 	// ToggleFilter toggles between showing all files and only annotated files.
 	ToggleFilter(annotated map[string]bool)
+
 	// ToggleUnreviewedFilter toggles between all files and unreviewed files.
 	ToggleUnreviewedFilter()
+
 	// RefreshFilter updates the filtered view with the current annotation state.
 	RefreshFilter(annotated map[string]bool)
+
 	// RefreshUnreviewedFilter updates the view after reviewed state changes.
 	RefreshUnreviewedFilter()
+
 	// SetReviewed marks a path reviewed at the supplied semantic diff identity.
 	SetReviewed(path, fingerprint string)
+
 	// Unreview removes the reviewed mark for a path.
 	Unreview(path string)
+
 	// ReconcileReviewed validates marks captured before a refreshed file-list load.
 	ReconcileReviewed(before, current map[string]string)
+
 	// ReconcileReviewedPath validates a reviewed mark when its refreshed diff is loaded.
 	ReconcileReviewedPath(path, currentFingerprint string)
+
 	// ScrollState reports the file tree's visible window after rendering.
 	ScrollState() sidepane.ScrollState
+
 	// Render renders the file tree into a string for display.
 	Render(r sidepane.FileTreeRender) string
 }
@@ -270,7 +296,7 @@ const (
 )
 
 // loadedFileState holds all state related to the currently loaded file.
-// it groups parallel arrays (lines, highlighted, intraRanges) and derived
+// It groups parallel arrays (lines, highlighted, intraRanges) and derived
 // metadata (adds/removes, blame, line numbering) into a single coherent
 // object, making the synchronization invariant explicit.
 type loadedFileState struct {
@@ -295,7 +321,7 @@ type loadedFileState struct {
 }
 
 // modelConfigState holds immutable or near-immutable session configuration.
-// these values are set once at startup and not changed during runtime.
+// These values are set once at startup and not changed during runtime.
 type modelConfigState struct {
 	ref                string             // git ref for diff
 	staged             bool               // show staged changes
@@ -326,7 +352,7 @@ type layoutState struct {
 }
 
 // modeState holds user-togglable view-mode flags.
-// these are display modes that the user can switch at runtime via keybindings.
+// These are display modes that the user can switch at runtime via keybindings.
 type modeState struct {
 	wrap           bool           // true when line wrapping is enabled
 	collapsed      collapsedState // collapsed diff view state
@@ -343,6 +369,7 @@ type modeState struct {
 type navigationState struct {
 	diffCursor      int   // index into file.lines for current cursor line
 	pendingHunkJump *bool // pending hunk jump after cross-file hunk navigation (true=first, false=last)
+
 	// onAnnotationRow says the cursor sits on the row drawn under the diff line
 	// rather than on the line itself. It is a cursor position, so it lives here
 	// and not with the annotation editor: what gets drawn on that row is the
@@ -448,7 +475,7 @@ type compactState struct {
 // compactAnchor captures the cursor's semantic position before a compact-mode
 // toggle so it can be restored after the file re-fetches at the new context
 // size. Line indices differ between the compact and full diffs, so the anchor
-// resolves by source line number (srcLine + changeType). when that line is
+// resolves by source line number (srcLine + changeType). When that line is
 // absent from the re-fetched diff (a context line outside a hunk's retained
 // window in the full->compact direction), it falls back to the nearest hunk
 // captured at toggle time (hunkIdx). seq ties the anchor to the exact reload
@@ -509,11 +536,11 @@ type annotationState struct {
 	heldLoads []tea.Msg
 
 	// rowCache memoizes annotationVisualRows results keyed by (prefix, body, width).
-	// invalidated by handleFileLoaded (memory hygiene - the cache is content-keyed
+	// Invalidated by handleFileLoaded (memory hygiene - the cache is content-keyed
 	// so cross-file collisions are correct, but a fresh file has a fresh working
 	// set), applyTheme, and cancelThemeSelect (resolver styling colors baked into
 	// rows change). width changes self-invalidate via the cache key.
-	// NewModel initializes this map. direct Model{} construction is unsupported.
+	// NewModel initializes this map. Direct Model{} construction is unsupported.
 	rowCache map[annotCacheKey][]string
 }
 
@@ -527,6 +554,7 @@ type Model struct {
 	keymap     *keymap.Keymap
 	themes     ThemeCatalog   // theme catalog for discovery, resolve, and persistence
 	editor     ExternalEditor // launches $EDITOR for annotation editing and source-file opening
+
 	// defaultOutputPath returns the --output-dir destination for this session
 	// ("" when no directory is configured). saveAsPath returns the path the
 	// save-as prompt is prefilled with. Both are composition-root closures so
@@ -636,11 +664,14 @@ type reviewStatsLoadedMsg struct {
 type Applicable struct {
 	// CommitLog enables the info popup's commit-log section.
 	CommitLog bool
+
 	// Reload enables R: false under --stdin, where the stream is already consumed.
 	Reload bool
+
 	// Compact enables shrinking the diff: false under --stdin and --all-files,
 	// and for a context-only source with no changes to contextualize.
 	Compact bool
+
 	// StagePlan enables the review stage marks (s/S/V/c): only a git
 	// working-tree review can stage what it marks.
 	StagePlan bool
@@ -680,16 +711,18 @@ type ModelConfig struct {
 	// --- Optional dependencies ---
 	Blamer        Blamer                   // optional blame provider (nil when git unavailable)
 	LoadUntracked func() ([]string, error) // optional untracked-files fetcher (nil when unavailable)
+
 	// LoadUntrackedRenames pairs untracked renames (a working-tree `mv` whose new
 	// side is still untracked) with their deleted origin so the tree shows one rename
 	// entry instead of a delete + all-add pair. Nil for non-git VCS (rename detection
-	// is git-only). only consulted in unstaged working-tree mode.
+	// is git-only). Only consulted in unstaged working-tree mode.
 	LoadUntrackedRenames func([]string) ([]git.FileEntry, error)
 	Keymap               *keymap.Keymap // custom key bindings (nil uses defaults)
 	Editor               ExternalEditor // external-editor driver (nil uses extcmd.Editor{})
+
 	// CommitLog enumerates commits in the current ref range for the info popup's
 	// commit-log section. When nil, NewModel attempts to derive the source by
-	// type-asserting the DiffSource against git.CommitLogger. if the assertion
+	// type-asserting the DiffSource against git.CommitLogger. If the assertion
 	// fails, the section is unavailable and the `i` popup hides it. Pass a typed-nil
 	// (e.g. var c *Foo. cfg.CommitLog = c) and the typed-nil is collapsed to
 	// nil before the type-assertion fallback runs (mirrors the Editor guard).
@@ -720,43 +753,53 @@ type ModelConfig struct {
 	WorkDir          string   // working directory for resolving absolute --only paths
 	SourceEditor     SourceEditorPolicy
 	ActiveThemeName  string // name of theme currently applied (for theme selector cursor positioning)
+
 	// Compact is the initial value for the compact diff mode toggle. When true
 	// the UI starts with small-context diffs (CompactContext lines around each
 	// change) instead of the full-file default. Runtime-toggleable via C.
 	Compact bool
+
 	// CompactContext is the number of context lines requested from the VCS
 	// when compact mode is active. Zero or negative values (and values at or
 	// above the full-file sentinel) are treated as full-file context.
 	CompactContext int
+
 	// AnnotationMarker is the prefix shown before annotation lines.
 	// Empty is preserved so callers can intentionally render no marker.
 	AnnotationMarker string
+
 	// ReviewInfo populates the review-info overlay with invocation scope, filters, and
 	// aggregate file/line stats. Pass nil to preserve the legacy commit-only popup
 	// behavior used by focused tests - every derived path (footer, rows, stats
 	// trigger) treats nil as the off-switch.
 	ReviewInfo *ReviewInfoConfig
+
 	// OutputPath is the --output destination for the O in-session flush. Empty
-	// disables the flush (there is no file to write to). a non-empty path enables
+	// disables the flush (there is no file to write to). A non-empty path enables
 	// it. Copied into modelConfigState.outputPath as a plain value.
 	OutputPath string
+
 	// DefaultOutputPath returns the --output-dir destination for this session,
 	// or "" when no output directory is configured. Used by the O flush when
 	// --output is absent. nil is treated as always "".
 	DefaultOutputPath func() string
+
 	// SaveAsPath returns the path the save-as prompt (ctrl+s) is prefilled
 	// with when no output path is known yet. nil leaves the prompt empty.
 	SaveAsPath func() string
+
 	// MergeInProgress says the working tree is in the middle of a merge, rebase
 	// or cherry-pick. The file list then covers the whole result, staged
 	// resolutions included, instead of the unstaged changes alone.
 	MergeInProgress bool
+
 	// Applicable says which optional features this invocation supports.
 	Applicable Applicable
 
 	// PRReview posts annotations to the pull request under review when the
 	// session ends. nil for every other session.
 	PRReview PRReviewer
+
 	// RemoteNotes are the pull request's existing review comments, shown under
 	// their diff lines but never written to the output or posted.
 	RemoteNotes []RemoteNote
@@ -775,11 +818,12 @@ func isNilValue(v any) bool {
 		k == reflect.Func || k == reflect.Map || k == reflect.Slice {
 		return rv.IsNil()
 	}
+
 	return false
 }
 
 // validateRequired checks every non-optional ModelConfig field is populated.
-// returns a single "<field> is required" error for the first missing dependency.
+// Returns a single "<field> is required" error for the first missing dependency.
 func (cfg ModelConfig) validateRequired() error {
 	required := []struct {
 		name string
@@ -801,6 +845,7 @@ func (cfg ModelConfig) validateRequired() error {
 			return fmt.Errorf("tui.NewModel: cfg.%s is required", r.name)
 		}
 	}
+
 	return nil
 }
 
@@ -808,20 +853,25 @@ func NewModel(cfg ModelConfig) (Model, error) {
 	if err := cfg.validateRequired(); err != nil {
 		return Model{}, err
 	}
+
 	if cfg.TreeWidthRatio < 1 || cfg.TreeWidthRatio > 10 {
 		cfg.TreeWidthRatio = defaultReviewTreeRatio
 	}
+
 	if cfg.TabWidth < 1 {
 		cfg.TabWidth = 4
 	}
+
 	km := cfg.Keymap
 	if km == nil {
 		km = keymap.Default()
 	}
+
 	ed := cfg.Editor
 	if ed == nil || isNilValue(ed) {
 		ed = extcmd.Editor{}
 	}
+
 	cls := resolveCommitLogSource(cfg.CommitLog, cfg.DiffSource)
 	reviewCfg := cloneReviewInfoConfig(cfg.ReviewInfo)
 
@@ -921,7 +971,7 @@ func (m Model) Discarded() bool {
 
 // OutputPath returns the annotation file chosen in-session through save-as
 // (or the first O flush to a default destination). Empty when the session
-// never picked a path. the composition root then falls back to its flags.
+// never picked a path. The composition root then falls back to its flags.
 func (m Model) OutputPath() string {
 	return m.output.path
 }
@@ -945,6 +995,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.inConfirmDiscard {
 			return m.handleConfirmDiscardKey(msg)
 		}
+
 		return m.handleKey(msg)
 	case tea.MouseMsg:
 		return m.handleMouse(msg)
@@ -982,6 +1033,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.annot.input.Value() != before {
 			m.layout.viewport.SetContent(m.renderDiff())
 		}
+
 		return m, cmd
 	}
 
@@ -989,6 +1041,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.search.active {
 		var cmd tea.Cmd
 		m.search.input, cmd = m.search.input.Update(msg)
+
 		return m, cmd
 	}
 
@@ -996,6 +1049,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.output.saving {
 		var cmd tea.Cmd
 		m.output.input, cmd = m.output.input.Update(msg)
+
 		return m, cmd
 	}
 
@@ -1003,7 +1057,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	// transient hints persist for exactly one render cycle. any key that reaches
+	// transient hints persist for exactly one render cycle. Any key that reaches
 	// this point dismisses the last hint before the new action runs.
 	m.clearTransientHints()
 	if m.pr.submitting {
@@ -1019,6 +1073,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.reload.pending {
 		return m.handlePendingReload(msg)
 	}
+
 	// quit with stage marks pending: y quits, any other key stays
 	if m.stage.confirmQuit {
 		return m.handleStageQuitKey(msg)
@@ -1042,10 +1097,11 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	// chord-first guard: an unresolved key that is a registered chord leader
 	// enters pending state. Load-time conflict resolution guarantees no key is
 	// bound both as a standalone action and a chord prefix, so action is empty
-	// whenever IsChordLeader returns true. the guard stays purely additive.
+	// whenever IsChordLeader returns true. The guard stays purely additive.
 	if action == "" && m.keymap.IsChordLeader(msg.String()) {
 		m.keys.chordPending = msg.String()
 		m.keys.hint = "Pending: " + msg.String() + ", esc to cancel"
+
 		return m, nil
 	}
 
@@ -1081,6 +1137,7 @@ func (m Model) dispatchAction(action keymap.Action) (tea.Model, tea.Cmd) {
 		return m.handleStageAction(action)
 	case keymap.ActionTogglePane:
 		m.togglePane()
+
 		return m, nil
 	case keymap.ActionFilter:
 		return m.handleFilterToggle()
@@ -1115,6 +1172,7 @@ func (m Model) dispatchAction(action keymap.Action) (tea.Model, tea.Cmd) {
 	case paneDiff:
 		return m.handleDiffAction(action)
 	}
+
 	return m, nil
 }
 
@@ -1128,37 +1186,44 @@ func (m Model) handleSessionAction(action keymap.Action) (tea.Model, tea.Cmd) {
 		return m.handleReload()
 	case keymap.ActionOpenFileInEditor:
 		cmd := m.openSourceEditor()
+
 		return m, cmd
 	case keymap.ActionFlushOutput, keymap.ActionSaveAs:
 		return m.handleOutputAction(action)
 	}
+
 	return m, nil
 }
 
 func (m Model) handleOverlayOpen(action keymap.Action) (tea.Model, tea.Cmd, bool) {
 	// clear pending input state on any overlay-opening action so a pending chord
-	// never coexists with an active overlay. the
+	// never coexists with an active overlay. The
 	// non-overlay default case short-circuits below without touching state.
 	switch action {
 	case keymap.ActionHelp:
 		m.clearPendingInputState()
 		m.overlay.OpenHelp(m.buildHelpSpec())
+
 		return m, nil, true
 	case keymap.ActionAnnotList:
 		m.clearPendingInputState()
 		m.overlay.OpenAnnotList(m.buildAnnotListSpec())
+
 		return m, nil, true
 	case keymap.ActionThemeSelect:
 		m.clearPendingInputState()
 		m.openThemeSelector()
+
 		return m, nil, true
 	case keymap.ActionJumpFile:
 		m.clearPendingInputState()
 		m.openFilePicker()
+
 		return m, nil, true
 	case keymap.ActionInfo:
 		m.clearPendingInputState()
 		cmd := m.handleInfo()
+
 		return m, cmd, true
 	default:
 		return m, nil, false
@@ -1179,12 +1244,13 @@ func (m *Model) clearPendingInputState() {
 // describes the mode, and the commits section is hidden via
 // Applicable.CommitLog when the current mode (stdin, staged, all-files,
 // no-ref, standalone files) cannot enumerate commits. On the first open
-// since the last reload, kicks off the lazy aggregate-stats fetch. the
+// since the last reload, kicks off the lazy aggregate-stats fetch. The
 // session section's "lines" row shows "loading..." until reviewStatsLoadedMsg
 // arrives. Subsequent opens read from cache and return nil.
 func (m *Model) handleInfo() tea.Cmd {
 	cmd := m.triggerReviewStats()
 	m.overlay.OpenInfo(m.buildInfoSpec())
+
 	return cmd
 }
 
@@ -1205,9 +1271,12 @@ func (m Model) handlePendingReload(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.applyReloadCleanup()
 		m.reload.hint = "Reloaded"
 		cmd := m.triggerReload()
+
 		return m, cmd
 	}
+
 	m.reload.hint = "Reload canceled"
+
 	return m, nil
 }
 
@@ -1223,11 +1292,14 @@ func (m Model) handleChordSecond(keyStr string) (tea.Model, tea.Cmd) {
 	if keyStr == "esc" {
 		return m, nil
 	}
+
 	action := m.keymap.ResolveChord(prefix, keyStr)
 	if action == "" {
 		m.keys.hint = "Unknown chord: " + prefix + ">" + keyStr
+
 		return m, nil
 	}
+
 	return m.dispatchAction(action)
 }
 
@@ -1238,18 +1310,24 @@ func (m Model) handleChordSecond(keyStr string) (tea.Model, tea.Cmd) {
 func (m Model) handleReload() (tea.Model, tea.Cmd) {
 	if !m.reload.applicable {
 		m.reload.hint = "Reload not available in this session"
+
 		return m, nil
 	}
+
 	if m.store.Count() > 0 && !m.cfg.noStatusBar && !m.session.noConfirmReload {
 		m.reload.pending = true
 		m.reload.hint = "Annotations will be dropped — press y to confirm, any other key to cancel"
+
 		return m, nil
 	}
+
 	if m.store.Count() > 0 {
 		m.applyReloadCleanup()
 	}
+
 	m.reload.hint = "Reloaded"
 	cmd := m.triggerReload()
+
 	return m, cmd
 }
 
@@ -1257,18 +1335,21 @@ func (m Model) handleModalKey(msg tea.KeyMsg) (bool, tea.Model, tea.Cmd) {
 	// save-as path prompt owns every key while open
 	if m.output.saving {
 		model, cmd := m.handleSaveAsKey(msg)
+
 		return true, model, cmd
 	}
 
 	// annotation input mode takes priority
 	if m.annot.annotating {
 		model, cmd := m.handleAnnotateKey(msg)
+
 		return true, model, cmd
 	}
 
 	// search input mode takes priority after annotation
 	if m.search.active {
 		model, cmd := m.handleSearchKey(msg)
+
 		return true, model, cmd
 	}
 
@@ -1279,6 +1360,7 @@ func (m Model) handleModalKey(msg tea.KeyMsg) (bool, tea.Model, tea.Cmd) {
 		switch out.Kind {
 		case overlay.OutcomeAnnotationChosen:
 			model, cmd := m.jumpToAnnotationTarget(out.AnnotationTarget)
+
 			return true, model, cmd
 		case overlay.OutcomeThemePreview:
 			m.previewThemeByName(out.ThemeChoice.Name)
@@ -1288,15 +1370,18 @@ func (m Model) handleModalKey(msg tea.KeyMsg) (bool, tea.Model, tea.Cmd) {
 			m.cancelThemeSelect()
 		case overlay.OutcomeFileChosen:
 			model, cmd := m.jumpToFile(out.FileChoice.Path)
+
 			return true, model, cmd
 		case overlay.OutcomeMenuChosen:
 			if isPRMenuChoice(out.MenuChoice) {
 				model, cmd := m.handlePRMenuChoice(out.MenuChoice)
+
 				return true, model, cmd
 			}
 		case overlay.OutcomeClosed, overlay.OutcomeNone, overlay.OutcomeConfirmed,
 			overlay.OutcomePromptSubmitted, overlay.OutcomePromptEditor:
 		}
+
 		return true, m, nil
 	}
 
@@ -1314,11 +1399,12 @@ func (m Model) isCursorLine(idx int) bool {
 }
 
 // togglePane switches focus between tree and diff panes.
-// only switches to diff pane when a file is loaded.
+// Only switches to diff pane when a file is loaded.
 func (m *Model) togglePane() {
 	if m.treePaneHidden() {
 		return
 	}
+
 	if m.layout.focus != paneTree {
 		m.setFocus(paneTree)
 
@@ -1348,9 +1434,12 @@ func (m *Model) setFocus(p pane) {
 func (m *Model) applyTreeWidth() int {
 	if m.treePaneHidden() {
 		m.layout.treeWidth = 0
+
 		return m.layout.width - 2 // diff pane borders only
 	}
+
 	m.layout.treeWidth = max(minTreeWidth, m.layout.width*m.session.treeWidthRatio/10)
+
 	return m.layout.width - m.layout.treeWidth - 4 // borders of both panes
 }
 
@@ -1360,6 +1449,7 @@ func (m *Model) toggleTreePane() {
 	if m.layout.treeHidden {
 		m.layout.focus = paneDiff
 	}
+
 	m.layout.viewport.Width = m.applyTreeWidth()
 	m.layout.viewport.Height = max(1, m.paneHeight()-1-m.noteRows())
 	m.syncViewportToCursor()
@@ -1370,56 +1460,66 @@ func (m *Model) toggleLineNumbers() {
 	if m.layout.focus != paneDiff || m.file.name == "" {
 		return
 	}
+
 	m.modes.lineNumbers = !m.modes.lineNumbers
 	if m.modes.lineNumbers {
 		m.file.lineNumWidth = m.computeLineNumWidth()
 	}
+
 	m.syncViewportToCursor()
 }
 
 // computeLineNumWidth returns the digit width needed for line number columns.
-// scans all file lines to find the maximum old or new line number.
+// Scans all file lines to find the maximum old or new line number.
 func (m Model) computeLineNumWidth() int {
 	maxNum := 0
 	for _, dl := range m.file.lines {
 		if dl.OldNum > maxNum {
 			maxNum = dl.OldNum
 		}
+
 		if dl.NewNum > maxNum {
 			maxNum = dl.NewNum
 		}
 	}
+
 	if maxNum == 0 {
 		return 1
 	}
+
 	return len(strconv.Itoa(maxNum))
 }
 
-// toggleBlame toggles the blame gutter on/off. returns a tea.Cmd to load blame data async.
+// toggleBlame toggles the blame gutter on/off. Returns a tea.Cmd to load blame data async.
 func (m *Model) toggleBlame() tea.Cmd {
 	if m.layout.focus != paneDiff || m.file.name == "" || m.blamer == nil {
 		return nil
 	}
+
 	m.modes.showBlame = !m.modes.showBlame
 	if m.modes.showBlame {
 		m.file.blameData = nil
 		m.file.blameAuthorLen = 0
+
 		return m.loadBlame(m.file.name)
 	}
+
 	m.file.blameData = nil
 	m.file.blameAuthorLen = 0
 	m.syncViewportToCursor()
+
 	return nil
 }
 
 // toggleWordDiff toggles intra-line word-diff highlighting on/off.
 // recomputeIntraRanges honors the new wordDiff state: it populates ranges
 // when enabling and clears them when disabling.
-// no-op when the diff pane is not focused or no file is loaded.
+// No-op when the diff pane is not focused or no file is loaded.
 func (m *Model) toggleWordDiff() {
 	if m.layout.focus != paneDiff || m.file.name == "" {
 		return
 	}
+
 	m.modes.wordDiff = !m.modes.wordDiff
 	m.recomputeIntraRanges()
 	m.layout.viewport.SetContent(m.renderDiff())
@@ -1430,6 +1530,7 @@ func (m *Model) toggleWordDiff() {
 func (m *Model) toggleUntracked() tea.Cmd {
 	m.modes.showUntracked = !m.modes.showUntracked
 	m.filesLoadSeq++
+
 	return m.loadFiles()
 }
 
@@ -1444,8 +1545,10 @@ func (m *Model) toggleUntracked() tea.Cmd {
 func (m *Model) toggleCompactMode() tea.Cmd {
 	if !m.compact.applicable {
 		m.compact.hint = "compact not applicable in this mode"
+
 		return nil
 	}
+
 	var anchor *compactAnchor
 	if m.file.requestedPath == "" || m.file.requestedPath == m.file.name {
 		// with another file on its way the cursor says nothing about its rows
@@ -1458,6 +1561,7 @@ func (m *Model) toggleCompactMode() tea.Cmd {
 		anchor.seq = m.file.loadSeq
 		m.compact.pendingAnchor = anchor
 	}
+
 	return cmd
 }
 
@@ -1474,31 +1578,37 @@ func (m Model) handleViewToggle(action keymap.Action) (tea.Model, tea.Cmd) {
 		m.toggleLineNumbers()
 	case keymap.ActionToggleBlame:
 		cmd := m.toggleBlame()
+
 		return m, cmd
 	case keymap.ActionToggleWordDiff:
 		m.toggleWordDiff()
 	case keymap.ActionToggleUntracked:
 		cmd := m.toggleUntracked()
+
 		return m, cmd
 	case keymap.ActionToggleCompact:
 		cmd := m.toggleCompactMode()
+
 		return m, cmd
 	default:
 		return m, nil
 	}
+
 	return m, nil
 }
 
 // toggleWrapMode toggles line wrapping on/off.
-// resets horizontal scroll when enabling wrap and re-renders the diff.
+// Resets horizontal scroll when enabling wrap and re-renders the diff.
 func (m *Model) toggleWrapMode() {
 	if m.layout.focus != paneDiff || m.file.name == "" {
 		return
 	}
+
 	m.modes.wrap = !m.modes.wrap
 	if m.modes.wrap {
 		m.layout.scrollX = 0
 	}
+
 	m.syncViewportToCursor()
 }
 
@@ -1535,27 +1645,32 @@ func prReviewerOrNil(r PRReviewer) PRReviewer {
 	if depMissing(r) {
 		return nil
 	}
+
 	return r
 }
 
 // cloneReviewInfoConfig returns a deep copy of cfg so the model owns its own
-// review-info state. a later mutation through the caller's reference must not
+// review-info state. A later mutation through the caller's reference must not
 // alias model state. nil passes through unchanged so the "review-info
 // disabled" off-switch is preserved.
 func cloneReviewInfoConfig(cfg *ReviewInfoConfig) *ReviewInfoConfig {
 	if cfg == nil {
 		return nil
 	}
+
 	cp := *cfg
 	if cfg.Only != nil {
 		cp.Only = append([]string(nil), cfg.Only...)
 	}
+
 	if cfg.Include != nil {
 		cp.Include = append([]string(nil), cfg.Include...)
 	}
+
 	if cfg.Exclude != nil {
 		cp.Exclude = append([]string(nil), cfg.Exclude...)
 	}
+
 	return &cp
 }
 
@@ -1568,8 +1683,10 @@ func resolveCommitLogSource(explicit commitLogSource, src DiffSource) commitLogS
 	if explicit != nil && !isNilValue(explicit) {
 		return explicit
 	}
+
 	if cl, ok := src.(git.CommitLogger); ok {
 		return cl
 	}
+
 	return nil
 }

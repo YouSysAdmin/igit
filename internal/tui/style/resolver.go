@@ -18,6 +18,7 @@ type Resolver struct {
 // input, builds all lipgloss.Style values, stores them privately.
 func NewResolver(c Colors) Resolver {
 	c = c.normalize()
+
 	return Resolver{
 		colors: c,
 		styles: buildStyles(c),
@@ -25,7 +26,7 @@ func NewResolver(c Colors) Resolver {
 }
 
 // PlainResolver returns a Resolver with no-color styling - used for
-// --no-colors mode. Borders are preserved. all color styling is stripped.
+// --no-colors mode. Borders are preserved. All color styling is stripped.
 func PlainResolver() Resolver {
 	return Resolver{
 		styles: buildPlainStyles(),
@@ -34,7 +35,7 @@ func PlainResolver() Resolver {
 
 // Color returns the ANSI escape sequence for the given color key.
 // ColorKeyStatusFg falls back to MutedFg when Colors.StatusFg is empty.
-// returns empty Color for ColorKeyUnknown.
+// Returns empty Color for ColorKeyUnknown.
 func (r Resolver) Color(k ColorKey) Color {
 	switch k {
 	case ColorKeyAccentFg:
@@ -48,6 +49,7 @@ func (r Resolver) Color(k ColorKey) Color {
 		if hex == "" {
 			hex = r.colors.Muted
 		}
+
 		return Color(ansiColor(hex, 38))
 	case ColorKeyTreePaneBg:
 		return Color(ansiColor(r.colors.TreeBg, 48))
@@ -83,11 +85,12 @@ func (r Resolver) Color(k ColorKey) Color {
 }
 
 // Style returns the pre-built lipgloss.Style for the given style key.
-// returns an empty lipgloss.Style for unknown keys.
+// Returns an empty lipgloss.Style for unknown keys.
 func (r Resolver) Style(k StyleKey) lipgloss.Style {
 	if s, ok := r.styles[k]; ok {
 		return s
 	}
+
 	return lipgloss.NewStyle()
 }
 
@@ -160,6 +163,7 @@ func (r Resolver) IndicatorBg(change git.ChangeType) Color {
 	if bg != "" {
 		return bg
 	}
+
 	return Color(ansiColor(r.colors.DiffBg, 48))
 }
 
@@ -180,6 +184,7 @@ func buildStyles(c Colors) map[StyleKey]lipgloss.Style {
 		treePane = treePane.Background(treeBg).BorderBackground(treeBg)
 		treePaneActive = treePaneActive.Background(treeBg).BorderBackground(treeBg)
 	}
+
 	m[StyleKeyTreePane] = treePane
 	m[StyleKeyTreePaneActive] = treePaneActive
 
@@ -195,6 +200,7 @@ func buildStyles(c Colors) map[StyleKey]lipgloss.Style {
 		diffPane = diffPane.Background(diffBg).BorderBackground(diffBg)
 		diffPaneActive = diffPaneActive.Background(diffBg).BorderBackground(diffBg)
 	}
+
 	m[StyleKeyDiffPane] = diffPane
 	m[StyleKeyDiffPaneActive] = diffPaneActive
 
@@ -236,12 +242,14 @@ func buildStyles(c Colors) map[StyleKey]lipgloss.Style {
 	if c.StatusFg != "" {
 		statusFg = c.StatusFg
 	}
+
 	statusBar := lipgloss.NewStyle().
 		Foreground(lipgloss.Color(statusFg)).
 		Padding(0, 1)
 	if c.StatusBg != "" {
 		statusBar = statusBar.Background(lipgloss.Color(c.StatusBg))
 	}
+
 	m[StyleKeyStatusBar] = statusBar
 
 	// search match
@@ -257,18 +265,22 @@ func buildStyles(c Colors) map[StyleKey]lipgloss.Style {
 	if c.Annotation != "" {
 		inputStyle = inputStyle.Foreground(lipgloss.Color(c.Annotation))
 	}
+
 	if c.DiffBg != "" {
 		inputStyle = inputStyle.Background(lipgloss.Color(c.DiffBg))
 	}
+
 	m[StyleKeyAnnotInputText] = inputStyle
 
 	placeholderStyle := lipgloss.NewStyle()
 	if c.Muted != "" {
 		placeholderStyle = placeholderStyle.Foreground(lipgloss.Color(c.Muted))
 	}
+
 	if c.DiffBg != "" {
 		placeholderStyle = placeholderStyle.Background(lipgloss.Color(c.DiffBg))
 	}
+
 	m[StyleKeyAnnotInputPlaceholder] = placeholderStyle
 
 	// cursor uses same style as input text
@@ -290,6 +302,7 @@ func buildStyles(c Colors) map[StyleKey]lipgloss.Style {
 		bg := lipgloss.Color(c.DiffBg)
 		helpBox = helpBox.Background(bg).BorderBackground(bg)
 	}
+
 	m[StyleKeyHelpBox] = helpBox
 
 	// theme selector box (from themeselect.go)
@@ -301,6 +314,7 @@ func buildStyles(c Colors) map[StyleKey]lipgloss.Style {
 		bg := lipgloss.Color(c.DiffBg)
 		themeBox = themeBox.Background(bg).BorderBackground(bg)
 	}
+
 	m[StyleKeyThemeSelectBox] = themeBox
 
 	m[StyleKeyFilePickerBox] = themeBox
@@ -314,6 +328,7 @@ func buildStyles(c Colors) map[StyleKey]lipgloss.Style {
 		bg := lipgloss.Color(c.DiffBg)
 		infoBox = infoBox.Background(bg).BorderBackground(bg)
 	}
+
 	m[StyleKeyInfoBox] = infoBox
 
 	return m
@@ -372,6 +387,7 @@ func (c Colors) contextStyle() lipgloss.Style {
 	if c.DiffBg != "" {
 		s = s.Background(lipgloss.Color(c.DiffBg))
 	}
+
 	return s
 }
 
@@ -381,6 +397,7 @@ func (c Colors) dirEntryStyle() lipgloss.Style {
 	if c.TreeBg != "" {
 		s = s.Background(lipgloss.Color(c.TreeBg))
 	}
+
 	return s
 }
 
@@ -390,6 +407,7 @@ func (c Colors) fileEntryStyle() lipgloss.Style {
 	if c.TreeBg != "" {
 		s = s.Background(lipgloss.Color(c.TreeBg))
 	}
+
 	return s
 }
 
@@ -399,6 +417,7 @@ func (c Colors) lineNumberStyle() lipgloss.Style {
 	if c.DiffBg != "" {
 		s = s.Background(lipgloss.Color(c.DiffBg))
 	}
+
 	return s
 }
 
@@ -408,5 +427,6 @@ func (c Colors) contextHighlightStyle() lipgloss.Style {
 	if c.DiffBg != "" {
 		s = s.Background(lipgloss.Color(c.DiffBg))
 	}
+
 	return s
 }

@@ -31,16 +31,18 @@ func (c Commit) Message() string {
 	if c.Body == "" {
 		return c.Subject
 	}
+
 	return c.Subject + "\n\n" + c.Body
 }
 
 // DiffRef returns the "parent..hash" ref for showing the commit's changes in a
-// FileDiffRequest. a root commit diffs against the empty tree.
+// FileDiffRequest. A root commit diffs against the empty tree.
 func (c Commit) DiffRef() string {
 	parent := emptyTreeFor(c.Hash)
 	if len(c.Parents) > 0 {
 		parent = c.Parents[0]
 	}
+
 	return parent + ".." + c.Hash
 }
 

@@ -112,6 +112,7 @@ func TestComputeStats_RenamePassesOldPath(t *testing.T) {
 	var gotReq FileDiffRequest
 	differ := fakeDiffer{fn: func(req FileDiffRequest) ([]DiffLine, error) {
 		gotReq = req
+
 		return []DiffLine{
 			{ChangeType: ChangeRemove},
 			{ChangeType: ChangeAdd},
@@ -131,6 +132,7 @@ func TestComputeStats_NonRenameHasEmptyOldPath(t *testing.T) {
 	var gotReq FileDiffRequest
 	differ := fakeDiffer{fn: func(req FileDiffRequest) ([]DiffLine, error) {
 		gotReq = req
+
 		return []DiffLine{{ChangeType: ChangeAdd}}, nil
 	}}
 	got := ComputeStats(StatsRequest{Differ: differ, Entries: entries})
@@ -148,7 +150,9 @@ func TestComputeStats_RenameStagedFallbackPassesOldPath(t *testing.T) {
 		if !req.Staged {
 			return nil, nil
 		}
+
 		stagedReq = req
+
 		return []DiffLine{{ChangeType: ChangeAdd}}, nil
 	}}
 	got := ComputeStats(StatsRequest{Differ: differ, Entries: entries})
@@ -169,6 +173,7 @@ func TestComputeStats_FirstErrorStopsAndReturns(t *testing.T) {
 		if req.Path == "bad.go" {
 			return nil, wantErr
 		}
+
 		return []DiffLine{{ChangeType: ChangeAdd}}, nil
 	}}
 	got := ComputeStats(StatsRequest{Differ: differ, Entries: entries})
@@ -182,6 +187,7 @@ func TestComputeStats_StagedFallbackForAddedFile(t *testing.T) {
 		if !req.Staged {
 			return nil, nil
 		}
+
 		return []DiffLine{{ChangeType: ChangeAdd}, {ChangeType: ChangeAdd}}, nil
 	}}
 	got := ComputeStats(StatsRequest{Differ: differ, Entries: entries})
@@ -196,6 +202,7 @@ func TestComputeStats_StagedFallbackErrorMarksPartial(t *testing.T) {
 		if req.Staged {
 			return nil, errors.New("staged blew up")
 		}
+
 		return nil, nil
 	}}
 	got := ComputeStats(StatsRequest{Differ: differ, Entries: entries})
@@ -211,6 +218,7 @@ func TestComputeStats_UntrackedReadBypassesPrimaryDiffError(t *testing.T) {
 	called := false
 	differ := fakeDiffer{fn: func(FileDiffRequest) ([]DiffLine, error) {
 		called = true
+
 		return nil, errors.New("vcs does not know untracked file")
 	}}
 
@@ -225,7 +233,7 @@ func TestComputeStats_UntrackedReadBypassesPrimaryDiffError(t *testing.T) {
 
 func TestComputeStats_UntrackedReadOutsideWorkDirMarksPartial(t *testing.T) {
 	// untracked file paths must not escape workDir even if they contain "..".
-	// the safeWorkDirPath guard rejects, partial flag is set, and the file
+	// The safeWorkDirPath guard rejects, partial flag is set, and the file
 	// contributes zero lines instead of being read off-tree.
 	entries := []FileEntry{{Path: "../../etc/passwd", Status: FileUntracked}}
 	differ := fakeDiffer{fn: func(FileDiffRequest) ([]DiffLine, error) {
@@ -239,7 +247,7 @@ func TestComputeStats_UntrackedReadOutsideWorkDirMarksPartial(t *testing.T) {
 
 func TestComputeStats_OversizedUntrackedFileSkipped(t *testing.T) {
 	// untracked files larger than maxUntrackedBytes are skipped to keep stats
-	// computation bounded. the file is excluded from totals and stats are
+	// computation bounded. The file is excluded from totals and stats are
 	// marked partial.
 	root := t.TempDir()
 	huge := filepath.Join(root, "huge.bin")
@@ -264,11 +272,13 @@ func TestComputeStats_NonRegularUntrackedFileSkipped(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("FIFOs are not supported on Windows")
 	}
+
 	root := t.TempDir()
 	fifo := filepath.Join(root, "pipe")
 	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
 		t.Skipf("mkfifo unsupported: %v", err)
 	}
+
 	entries := []FileEntry{{Path: "pipe", Status: FileUntracked}}
 	differ := fakeDiffer{fn: func(FileDiffRequest) ([]DiffLine, error) {
 		return nil, nil

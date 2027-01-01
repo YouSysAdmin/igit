@@ -69,8 +69,8 @@ var layoutAlias = map[rune]rune{
 }
 
 // latinKey returns the Latin QWERTY equivalent of a key a non-Latin layout
-// produced: a single character, alone or under alt ("alt+п" is "alt+g"). Every
-// other key is returned unchanged. ctrl needs no help, a terminal sends the
+// produced: a single character, alone or under alt. Every other key is returned
+// unchanged. Ctrl needs no help, a terminal sends the
 // same control byte whatever the layout.
 func latinKey(key string) string {
 	char, alt := strings.CutPrefix(key, "alt+")

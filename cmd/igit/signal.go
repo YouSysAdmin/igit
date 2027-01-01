@@ -37,6 +37,7 @@ func (g *shutdownGuard) handle(ch <-chan os.Signal, quit func()) {
 			// quit igit. Notify keeps SIGINT from default-terminating the process.
 			continue
 		}
+
 		g.trigger(quit)
 	}
 }
@@ -49,6 +50,7 @@ func (g *shutdownGuard) watch(q quitter) (stop func()) {
 	// disposition for all three, so a second signal can end a hung finalize.
 	signal.Notify(ch, syscall.SIGHUP, syscall.SIGTERM, syscall.SIGINT)
 	go g.handle(ch, q.Quit)
+
 	// idempotent: run() calls stop() explicitly before finalize and via defer.
 	return sync.OnceFunc(func() {
 		signal.Stop(ch)

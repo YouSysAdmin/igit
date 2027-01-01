@@ -18,7 +18,9 @@ func entryByScope(t *testing.T, entries []Entry, scope string) Entry {
 			return e
 		}
 	}
+
 	t.Fatalf("no entry with scope %q", scope)
+
 	return Entry{}
 }
 

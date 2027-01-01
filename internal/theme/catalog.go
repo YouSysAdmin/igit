@@ -53,6 +53,7 @@ func (c *Catalog) Resolve(name string) (Theme, bool) {
 	if err != nil {
 		return Theme{}, false
 	}
+
 	return th, true
 }
 
@@ -75,6 +76,7 @@ func (c *Catalog) Load(name string) (Theme, error) {
 			if parseErr != nil {
 				return Theme{}, fmt.Errorf("parsing theme %q: %w", name, parseErr)
 			}
+
 			return th, nil
 		case !errors.Is(err, os.ErrNotExist):
 			return Theme{}, fmt.Errorf("opening theme %q: %w", name, err)
@@ -86,6 +88,7 @@ func (c *Catalog) Load(name string) (Theme, error) {
 	if err != nil {
 		return Theme{}, fmt.Errorf("theme %q not found (checked %s and gallery)", name, c.themesDir)
 	}
+
 	return th, nil
 }
 
@@ -108,6 +111,7 @@ func (c *Catalog) Entries() ([]themeInfo, error) {
 	for name := range gal {
 		allNames[name] = true
 	}
+
 	for _, name := range installed {
 		allNames[name] = true
 	}
@@ -142,26 +146,28 @@ func (c *Catalog) Entries() ([]themeInfo, error) {
 	if defaultInfo != nil {
 		result = append(result, *defaultInfo)
 	}
+
 	result = append(result, locals...)
 	result = append(result, bundled...)
 	result = append(result, other...)
+
 	return result, nil
 }
 
 // InitBundled writes bundled theme files (marked bundled: true in gallery) to the themes directory,
-// creating it if needed. Always overwrites files matching bundled theme names. does not touch user-added files.
+// creating it if needed. Always overwrites files matching bundled theme names. Does not touch user-added files.
 func (c *Catalog) InitBundled() error {
 	return c.initThemes(nil, func(_ string, th Theme) bool { return th.Bundled })
 }
 
 // InitAll writes all gallery themes to the themes directory, creating it if needed.
-// always overwrites files matching gallery theme names. does not touch user-added files.
+// Always overwrites files matching gallery theme names. Does not touch user-added files.
 func (c *Catalog) InitAll() error {
 	return c.initThemes(nil, nil)
 }
 
 // Install installs themes from gallery names or local file paths.
-// validates all gallery names upfront before performing any installs to prevent partial state.
+// Validates all gallery names upfront before performing any installs to prevent partial state.
 func (c *Catalog) Install(args []string, validateChroma func(string) bool, stdout io.Writer) error {
 	if stdout == nil {
 		stdout = io.Discard
@@ -175,6 +181,7 @@ func (c *Catalog) Install(args []string, validateChroma func(string) bool, stdou
 			localPaths = append(localPaths, arg)
 			continue
 		}
+
 		galleryNamesList = append(galleryNamesList, arg)
 	}
 
@@ -190,6 +197,7 @@ func (c *Catalog) Install(args []string, validateChroma func(string) bool, stdou
 		if err != nil {
 			return fmt.Errorf("installing from file: %w", err)
 		}
+
 		_, _ = fmt.Fprintf(stdout, "installed %s from %s\n", name, path)
 		installed++
 	}
@@ -198,13 +206,16 @@ func (c *Catalog) Install(args []string, validateChroma func(string) bool, stdou
 		if err := c.initNames(galleryNamesList); err != nil {
 			return fmt.Errorf("installing from gallery: %w", err)
 		}
+
 		for _, name := range galleryNamesList {
 			_, _ = fmt.Fprintf(stdout, "installed %s from gallery\n", name)
 		}
+
 		installed += len(galleryNamesList)
 	}
 
 	_, _ = fmt.Fprintf(stdout, "%d theme(s) installed to %s\n", installed, c.themesDir)
+
 	return nil
 }
 
@@ -219,6 +230,7 @@ func (c *Catalog) PrintList(w io.Writer) error {
 	for _, info := range infos {
 		_, _ = fmt.Fprintln(w, info.Name)
 	}
+
 	return nil
 }
 
@@ -227,14 +239,16 @@ func (c *Catalog) ActiveName(name string) string {
 	if name == "" {
 		return defaultThemeName
 	}
+
 	return name
 }
 
 // OptionalColorKeys returns the set of color keys that may be omitted from theme files.
-// these correspond to CLI flags with no default value (terminal background is used instead).
+// These correspond to CLI flags with no default value (terminal background is used instead).
 func (c *Catalog) OptionalColorKeys() map[string]bool {
 	result := make(map[string]bool, len(optionalColorKeys))
 	maps.Copy(result, optionalColorKeys)
+
 	return result
 }
 
@@ -268,6 +282,7 @@ func (c *Catalog) parse(r io.Reader) (Theme, error) {
 			case strings.HasPrefix(comment, "bundled:"):
 				t.Bundled = strings.TrimSpace(strings.TrimPrefix(comment, "bundled:")) == "true"
 			}
+
 			continue
 		}
 
@@ -276,6 +291,7 @@ func (c *Catalog) parse(r io.Reader) (Theme, error) {
 		if !ok {
 			return Theme{}, fmt.Errorf("malformed line: %q", line)
 		}
+
 		key = strings.TrimSpace(key)
 		val = strings.TrimSpace(val)
 
@@ -283,10 +299,12 @@ func (c *Catalog) parse(r io.Reader) (Theme, error) {
 			t.ChromaStyle = val
 			continue
 		}
+
 		if strings.HasPrefix(key, "color-") {
 			if err := c.validateHexColor(val); err != nil {
 				return Theme{}, fmt.Errorf("key %q: %w", key, err)
 			}
+
 			t.Colors[key] = val
 		}
 	}
@@ -306,10 +324,12 @@ func (c *Catalog) parse(r io.Reader) (Theme, error) {
 		if optionalColorKeys[key] {
 			continue
 		}
+
 		if _, ok := t.Colors[key]; !ok {
 			missing = append(missing, key)
 		}
 	}
+
 	if len(missing) > 0 {
 		return Theme{}, fmt.Errorf("theme missing required keys: %s", strings.Join(missing, ", "))
 	}
@@ -318,16 +338,18 @@ func (c *Catalog) parse(r io.Reader) (Theme, error) {
 }
 
 // list returns sorted names of theme files in the themes directory.
-// returns an empty list if the directory does not exist.
+// Returns an empty list if the directory does not exist.
 func (c *Catalog) list() ([]string, error) {
 	if c.themesDir == "" {
 		return nil, nil
 	}
+
 	entries, err := os.ReadDir(c.themesDir)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil, nil
 		}
+
 		return nil, fmt.Errorf("reading themes dir: %w", err)
 	}
 
@@ -336,14 +358,17 @@ func (c *Catalog) list() ([]string, error) {
 		if e.IsDir() {
 			continue
 		}
+
 		names = append(names, e.Name())
 	}
+
 	slices.Sort(names)
+
 	return names, nil
 }
 
 // initNames writes specific named themes from the gallery to the themes directory.
-// returns an error if any name is not found in the gallery.
+// Returns an error if any name is not found in the gallery.
 func (c *Catalog) initNames(names []string) error {
 	gal, err := c.gallery()
 	if err != nil {
@@ -363,7 +388,7 @@ func (c *Catalog) initNames(names []string) error {
 }
 
 // initThemes creates themesDir and writes gallery themes matching the filter.
-// when filter is nil, all themes are written. if gal is nil, it is loaded from embedded assets.
+// When filter is nil, all themes are written. If gal is nil, it is loaded from embedded assets.
 func (c *Catalog) initThemes(gal map[string]Theme, filter func(string, Theme) bool) error {
 	if gal == nil {
 		var err error
@@ -380,16 +405,18 @@ func (c *Catalog) initThemes(gal map[string]Theme, filter func(string, Theme) bo
 		if filter != nil && !filter(name, th) {
 			continue
 		}
+
 		if err := c.writeThemeFile(name, th); err != nil {
 			return err
 		}
 	}
+
 	return nil
 }
 
 // installFile reads a theme from a local file path, validates it, and writes it
-// to the themes directory using the file's base name. returns the installed name.
-// if validateChroma is non-nil, it is called to verify the theme's chroma-style
+// to the themes directory using the file's base name. Returns the installed name.
+// If validateChroma is non-nil, it is called to verify the theme's chroma-style
 // refers to a known Chroma style.
 func (c *Catalog) installFile(filePath string, validateChroma func(string) bool) (string, error) {
 	name := filepath.Base(filePath)
@@ -401,12 +428,14 @@ func (c *Catalog) installFile(filePath string, validateChroma func(string) bool)
 	if err != nil {
 		return "", fmt.Errorf("opening theme file %q: %w", filePath, err)
 	}
+
 	defer f.Close()
 
 	th, err := c.parse(f)
 	if err != nil {
 		return "", fmt.Errorf("parsing theme file %q: %w", filePath, err)
 	}
+
 	switch {
 	case th.Name == "":
 		th.Name = name
@@ -421,9 +450,11 @@ func (c *Catalog) installFile(filePath string, validateChroma func(string) bool)
 	if err := os.MkdirAll(c.themesDir, 0o750); err != nil {
 		return "", fmt.Errorf("creating themes dir: %w", err)
 	}
+
 	if err := c.writeThemeFile(name, th); err != nil {
 		return "", err
 	}
+
 	return name, nil
 }
 
@@ -433,10 +464,12 @@ func (c *Catalog) writeThemeFile(name string, th Theme) error {
 	if err := th.Dump(&buf); err != nil {
 		return fmt.Errorf("dumping theme %q: %w", name, err)
 	}
+
 	fpath := filepath.Join(c.themesDir, name)
 	if err := fsutil.AtomicWriteFile(fpath, []byte(buf.String())); err != nil {
 		return fmt.Errorf("writing theme %q: %w", name, err)
 	}
+
 	return nil
 }
 
@@ -450,20 +483,23 @@ func (c *Catalog) validateHexColor(s string) error {
 	if len(s) != 7 || s[0] != '#' {
 		return fmt.Errorf("invalid hex color %q: must be #RRGGBB format", s)
 	}
+
 	if _, err := hex.DecodeString(s[1:]); err != nil {
 		return fmt.Errorf("invalid hex color %q: must be #RRGGBB format", s)
 	}
+
 	return nil
 }
 
 // gallery returns all themes from the embedded gallery, keyed by filename.
-// results are cached after the first call since the embedded FS is immutable.
+// Results are cached after the first call since the embedded FS is immutable.
 // each call returns a deep copy so callers can mutate the result safely.
 func (c *Catalog) gallery() (map[string]Theme, error) {
 	themes, err := loadGalleryOnce()
 	if err != nil {
 		return nil, err
 	}
+
 	return c.cloneGallery(themes), nil
 }
 
@@ -479,16 +515,20 @@ func (c *Catalog) loadGallery() (map[string]Theme, error) {
 		if e.IsDir() {
 			continue
 		}
+
 		data, err := fs.ReadFile(galleryFS, galleryDir+"/"+e.Name())
 		if err != nil {
 			return nil, fmt.Errorf("reading gallery theme %q: %w", e.Name(), err)
 		}
+
 		th, err := c.parse(bytes.NewReader(data))
 		if err != nil {
 			return nil, fmt.Errorf("parsing gallery theme %q: %w", e.Name(), err)
 		}
+
 		result[e.Name()] = th
 	}
+
 	return result, nil
 }
 
@@ -498,10 +538,12 @@ func (c *Catalog) galleryTheme(name string) (Theme, error) {
 	if err != nil {
 		return Theme{}, err
 	}
+
 	th, ok := gal[name]
 	if !ok {
 		return Theme{}, fmt.Errorf("gallery theme %q not found", name)
 	}
+
 	return th, nil
 }
 
@@ -511,5 +553,6 @@ func (c *Catalog) cloneGallery(src map[string]Theme) map[string]Theme {
 	for name, th := range src {
 		dst[name] = th.clone()
 	}
+
 	return dst
 }

@@ -436,7 +436,7 @@ func TestParseAndFormatPlain(t *testing.T) {
 	}
 	for _, s := range scenarios {
 		t.Run(s.name, func(t *testing.T) {
-			// unified diffs may omit a length of 1 in the hunk header. the formatter
+			// unified diffs may omit a length of 1 in the hunk header. The formatter
 			// always omits the new length in that case, matching the fixtures.
 			p, err := Parse(s.patchStr)
 			require.NoError(t, err)

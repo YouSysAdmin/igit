@@ -218,11 +218,13 @@ func TestHighlighter_LongQuotedStringUsesStringColor(t *testing.T) {
 		content := `x := "` + strings.Repeat("a", n) + `"`
 		got := h.HighlightLines("main.go", []git.DiffLine{{NewNum: 1, Content: content, ChangeType: git.ChangeContext}})
 		require.Len(t, got, 1)
+
 		return got[0]
 	}
 
 	fg := func(tt chroma.TokenType) string {
 		c := styles.Get("monokai").Get(tt).Colour //nolint:misspell // chroma API uses British spelling
+
 		return fmt.Sprintf("\033[38;2;%d;%d;%dm", c.Red(), c.Green(), c.Blue())
 	}
 

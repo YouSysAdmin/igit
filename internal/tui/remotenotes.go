@@ -37,9 +37,11 @@ func (n RemoteNote) text() string {
 	if n.Author != "" {
 		body = "@" + n.Author + ": " + body
 	}
+
 	if tag := n.tag(); tag != "" {
 		body = tag + " " + body
 	}
+
 	return body
 }
 
@@ -51,6 +53,7 @@ func (n RemoteNote) tag() string {
 	case n.atFile:
 		return "(" + n.where() + ")"
 	}
+
 	return ""
 }
 
@@ -60,6 +63,7 @@ func (n RemoteNote) where() string {
 	if line == 0 {
 		return path
 	}
+
 	return path + ":" + strconv.Itoa(line)
 }
 
@@ -68,10 +72,12 @@ func groupRemoteNotes(notes []RemoteNote) map[string][]RemoteNote {
 	if len(notes) == 0 {
 		return nil
 	}
+
 	byFile := make(map[string][]RemoteNote)
 	for _, n := range notes {
 		byFile[n.File] = append(byFile[n.File], n)
 	}
+
 	return byFile
 }
 
@@ -91,9 +97,11 @@ func (m Model) indexRemoteNotes() map[string][]RemoteNote {
 	if old := m.file.oldName; old != "" && old != m.file.name {
 		notes = append(slices.Clone(notes), m.remoteNotes[old]...)
 	}
+
 	if len(notes) == 0 {
 		return nil
 	}
+
 	byOld := make(map[int]string)
 	byNew := make(map[int]string)
 	for _, dl := range m.file.lines {
@@ -110,21 +118,26 @@ func (m Model) indexRemoteNotes() map[string][]RemoteNote {
 			}
 		}
 	}
+
 	index := make(map[string][]RemoteNote, len(notes))
 	for _, n := range notes {
 		side := byNew
 		if n.Side == "LEFT" {
 			side = byOld
 		}
+
 		if key, ok := side[n.Line]; ok && n.Line > 0 {
 			index[key] = append(index[key], n)
 			continue
 		}
+
 		n.atFile = true
 		index[annotKeyFile] = append(index[annotKeyFile], n)
 	}
+
 	slices.SortStableFunc(index[annotKeyFile], func(a, b RemoteNote) int {
 		return cmp.Compare(cmp.Or(a.OrigLine, a.Line), cmp.Or(b.OrigLine, b.Line))
 	})
+
 	return index
 }

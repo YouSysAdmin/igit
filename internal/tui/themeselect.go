@@ -8,7 +8,7 @@ import (
 )
 
 // themePreviewSession holds app-side state for an active theme selector session.
-// created on open, consumed on confirm/cancel, nil when selector is not active.
+// Created on open, consumed on confirm/cancel, nil when selector is not active.
 type themePreviewSession struct {
 	origResolver styleResolver
 	origRenderer styleRenderer
@@ -21,6 +21,7 @@ func (m *Model) openThemeSelector() {
 	entries, err := m.themes.Entries()
 	if err != nil {
 		log.Printf("[WARN] theme selector: %v", err)
+
 		return
 	}
 
@@ -51,10 +52,12 @@ func (m *Model) previewThemeByName(name string) {
 	if m.themePreview == nil {
 		return
 	}
+
 	spec, ok := m.themes.Resolve(name)
 	if !ok {
 		return
 	}
+
 	m.applyTheme(spec)
 }
 
@@ -63,19 +66,22 @@ func (m *Model) confirmThemeByName(name string) {
 	if m.themePreview == nil {
 		return
 	}
+
 	spec, ok := m.themes.Resolve(name)
 	if ok {
 		m.activeThemeName = name
 		m.applyTheme(spec)
 	}
+
 	if err := m.themes.Persist(name); err != nil {
 		log.Printf("[WARN] failed to persist theme %q: %v", name, err)
 	}
+
 	m.themePreview = nil
 }
 
 // cancelThemeSelect restores the original theme and clears the preview session.
-// invalidates the annotation row cache because preview applied a theme via
+// Invalidates the annotation row cache because preview applied a theme via
 // applyTheme (which re-populated the cache with preview-styled rows) - without
 // invalidation here, cached rows would carry the preview theme's AnnotationInline
 // bytes after the resolver is restored to the original.
@@ -83,6 +89,7 @@ func (m *Model) cancelThemeSelect() {
 	if m.themePreview == nil {
 		return
 	}
+
 	m.resolver = m.themePreview.origResolver
 	m.renderer = m.themePreview.origRenderer
 	m.sgr = m.themePreview.origSGR
@@ -90,6 +97,7 @@ func (m *Model) cancelThemeSelect() {
 	if !m.highlighter.SetStyle(m.themePreview.origChroma) {
 		log.Printf("[WARN] failed to restore chroma style %q", m.themePreview.origChroma)
 	}
+
 	m.themePreview = nil
 	m.invalidateRenderCaches()
 	m.refreshDiff()
@@ -103,6 +111,7 @@ func (m *Model) applyTheme(spec ThemeSpec) {
 	} else {
 		res = style.NewResolver(spec.Colors)
 	}
+
 	m.resolver = res
 	m.renderer = style.NewRenderer(res)
 	m.sgr = style.SGR{}
@@ -116,11 +125,13 @@ func (m *Model) applyTheme(spec ThemeSpec) {
 			log.Printf("[WARN] failed to apply chroma style %q, keeping %q", spec.ChromaStyle, prevStyle)
 		}
 	}
+
 	m.invalidateRenderCaches()
 	if m.file.name != "" && len(m.file.lines) > 0 {
 		if chromaChanged {
 			m.file.highlighted = m.highlighter.HighlightLines(m.file.name, displayRows(m.file.lines))
 		}
+
 		m.layout.viewport.SetContent(m.renderDiff())
 	}
 }

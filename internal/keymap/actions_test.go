@@ -17,7 +17,7 @@ func TestIsValidAction(t *testing.T) {
 }
 
 func TestResolveAction_deprecatedCommitInfoAlias(t *testing.T) {
-	// pre-v0.27 keybinding files use "commit_info". the action was renamed
+	// pre-v0.27 keybinding files use "commit_info". The action was renamed
 	// to "info" when the popup expanded. Existing user configs must keep
 	// working - the parser rewrites the alias to the canonical name.
 	canonical, deprecated, ok := resolveAction(Action("commit_info"))

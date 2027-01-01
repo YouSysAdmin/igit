@@ -32,6 +32,7 @@ func (s *prReviewerStub) Verdicts() []PREvent {
 	if s.verdicts == nil {
 		return []PREvent{PRComment, PRApprove, PRRequestChanges}
 	}
+
 	return s.verdicts
 }
 func (s *prReviewerStub) Plan(context.Context, []annot.Annotation) (PRPlan, error) {
@@ -43,11 +44,15 @@ func (s *prReviewerStub) Submit(_ context.Context, event PREvent, annots []annot
 	if s.err != nil {
 		return PRSubmission{}, s.err
 	}
+
 	if s.verdictErr != nil && event != PRComment {
 		sub := PRSubmission{URL: "u", Event: PRComment, Comments: len(annots)}
+
 		return PRSubmission{}, fmt.Errorf("submit: %w", &PRPartialError{Submission: sub, Err: s.verdictErr})
 	}
+
 	s.sub.Event = event
+
 	return s.sub, nil
 }
 
@@ -57,9 +62,11 @@ func newPRModel(t *testing.T, stub *prReviewerStub, annots ...annot.Annotation) 
 	for _, a := range annots {
 		store.Add(a)
 	}
+
 	m := testNewModel(t, plainRenderer(), store, noopHighlighter(), ModelConfig{PRReview: stub})
 	m.filesLoaded = true // render the layout instead of the loading placeholder
 	next, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+
 	return next.(Model)
 }
 
@@ -67,7 +74,9 @@ func quitRequested(cmd tea.Cmd) bool {
 	if cmd == nil {
 		return false
 	}
+
 	_, ok := cmd().(tea.QuitMsg)
+
 	return ok
 }
 
@@ -160,7 +169,7 @@ func TestModel_PRQuitSkipAndEsc(t *testing.T) {
 	assert.False(t, m.overlay.Active())
 	assert.Empty(t, stub.submitted)
 
-	// s quits without posting. the local output is still produced
+	// s quits without posting. The local output is still produced
 	next, _ = m.Update(keyRunes("q"))
 	m = next.(Model)
 	next, cmd = m.Update(keyRunes("s"))

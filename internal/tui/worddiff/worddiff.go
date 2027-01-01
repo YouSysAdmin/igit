@@ -13,12 +13,12 @@ import "regexp"
 // under a type for consumer-side interface wrapping (same pattern as style.SGR).
 type Differ struct{}
 
-// New returns a Differ. the constructor exists for consistency with the DI pattern
+// New returns a Differ. The constructor exists for consistency with the DI pattern
 // (main.go calls worddiff.New() and injects into ModelConfig).
 func New() *Differ { return &Differ{} }
 
 // Range represents a byte-offset range in a text line.
-// used for both intra-line word-diff highlighting and search match highlighting.
+// Used for both intra-line word-diff highlighting and search match highlighting.
 type Range struct {
 	Start int // byte offset of range start
 	End   int // byte offset past last byte
@@ -36,13 +36,13 @@ type Pair struct {
 	AddIdx    int
 }
 
-// maxLineLenForDiff caps intra-line diff to lines up to this many bytes. it is a cheap
+// maxLineLenForDiff caps intra-line diff to lines up to this many bytes. It is a cheap
 // pre-filter that keeps pathological input (minified bundles, single-line JSON) out of the
 // tokenizer. maxDiffCells is the actual cost guard.
 const maxLineLenForDiff = 20000
 
 // maxDiffCells caps the LCS table at this many cells (minus tokens * plus tokens).
-// the table dominates cost at 8 bytes per cell, so the budget is ~32MB and ~17ms per pair. it bounds
+// The table dominates cost at 8 bytes per cell, so the budget is ~32MB and ~17ms per pair. It bounds
 // one pair and nothing wider: recomputeIntraRanges calls ComputeIntraRanges once per paired
 // remove/add line, so a file whose diff holds many long pairs pays this for each of them.
 // byte length is a poor proxy for the cost: 500 repeated letters tokenize to one token,
@@ -50,7 +50,7 @@ const maxLineLenForDiff = 20000
 const maxDiffCells = 4_000_000
 
 // similarityThreshold is the minimum percentage of common tokens for highlighting.
-// pairs with less than this percentage of common content get no intra-line overlay.
+// Pairs with less than this percentage of common content get no intra-line overlay.
 const similarityThreshold = 30
 
 // intralineToken represents a single token from the regex tokenizer with its byte offset in the source line.
@@ -64,13 +64,14 @@ type intralineToken struct {
 var tokenPattern = regexp.MustCompile(`[\pL\pN_]+|\s+|[^\pL\pN_\s]+`)
 
 // ComputeIntraRanges computes changed byte-offset ranges for a pair of minus/plus lines.
-// returns ranges for the minus line and plus line respectively.
+// Returns ranges for the minus line and plus line respectively.
 // returns nil ranges if either line is empty, exceeds maxLineLenForDiff, would need more than
 // maxDiffCells LCS cells, or fails the similarity gate (< 30% common non-whitespace tokens).
 func (d *Differ) ComputeIntraRanges(minusLine, plusLine string) ([]Range, []Range) {
 	if minusLine == "" || plusLine == "" {
 		return nil, nil
 	}
+
 	if len(minusLine) > maxLineLenForDiff || len(plusLine) > maxLineLenForDiff {
 		return nil, nil
 	}
@@ -80,6 +81,7 @@ func (d *Differ) ComputeIntraRanges(minusLine, plusLine string) ([]Range, []Rang
 	if len(minusToks) == 0 || len(plusToks) == 0 {
 		return nil, nil
 	}
+
 	if len(minusToks)*len(plusToks) > maxDiffCells {
 		return nil, nil
 	}
@@ -121,6 +123,7 @@ func (d *Differ) PairLines(lines []LinePair) []Pair {
 		for i := range removes {
 			pairs[i] = Pair{RemoveIdx: removes[i], AddIdx: adds[i]}
 		}
+
 		return pairs
 	}
 
@@ -129,18 +132,19 @@ func (d *Differ) PairLines(lines []LinePair) []Pair {
 }
 
 // tokenizeLineWithOffsets splits a line into tokens with byte offsets.
-// each token is a word (letters/digits/underscore), whitespace run, or punctuation run.
+// Each token is a word (letters/digits/underscore), whitespace run, or punctuation run.
 func (d *Differ) tokenizeLineWithOffsets(line string) []intralineToken {
 	locs := tokenPattern.FindAllStringIndex(line, -1)
 	tokens := make([]intralineToken, len(locs))
 	for i, loc := range locs {
 		tokens[i] = intralineToken{text: line[loc[0]:loc[1]], start: loc[0], end: loc[1]}
 	}
+
 	return tokens
 }
 
 // lcsKeptTokens computes which tokens from minus and plus lines are kept (unchanged) via LCS.
-// returns two boolean slices parallel to the input token slices: true = kept, false = changed.
+// Returns two boolean slices parallel to the input token slices: true = kept, false = changed.
 func (d *Differ) lcsKeptTokens(minusToks, plusToks []intralineToken) ([]bool, []bool) {
 	m, n := len(minusToks), len(plusToks)
 	if m == 0 || n == 0 {
@@ -152,6 +156,7 @@ func (d *Differ) lcsKeptTokens(minusToks, plusToks []intralineToken) ([]bool, []
 	for i := range dp {
 		dp[i] = make([]int, n+1)
 	}
+
 	for i := 1; i <= m; i++ {
 		for j := 1; j <= n; j++ {
 			switch {
@@ -182,6 +187,7 @@ func (d *Differ) lcsKeptTokens(minusToks, plusToks []intralineToken) ([]bool, []
 			j--
 		}
 	}
+
 	return keepMinus, keepPlus
 }
 
@@ -192,11 +198,12 @@ func (d *Differ) isWhitespaceToken(t intralineToken) bool {
 			return false
 		}
 	}
+
 	return true
 }
 
 // buildChangedRanges converts token keep flags into byte-offset Range values.
-// adjacent changed non-whitespace tokens are merged into single ranges.
+// Adjacent changed non-whitespace tokens are merged into single ranges.
 // whitespace-only tokens are excluded from ranges (not highlighted).
 func (d *Differ) buildChangedRanges(tokens []intralineToken, keep []bool) []Range {
 	var ranges []Range
@@ -209,8 +216,10 @@ func (d *Differ) buildChangedRanges(tokens []intralineToken, keep []bool) []Rang
 				ranges = append(ranges, *cur)
 				cur = nil
 			}
+
 			continue
 		}
+
 		// changed non-whitespace token
 		if cur != nil {
 			cur.End = tok.end // extend
@@ -218,14 +227,16 @@ func (d *Differ) buildChangedRanges(tokens []intralineToken, keep []bool) []Rang
 			cur = &Range{Start: tok.start, End: tok.end}
 		}
 	}
+
 	if cur != nil {
 		ranges = append(ranges, *cur)
 	}
+
 	return ranges
 }
 
 // passesSimilarityGateFromKeep returns true if the pair has at least 30% common non-whitespace tokens.
-// uses pre-computed tokens and keep flags from lcsKeptTokens to avoid redundant tokenization/LCS.
+// Uses pre-computed tokens and keep flags from lcsKeptTokens to avoid redundant tokenization/LCS.
 // whitespace tokens are excluded from the calculation to avoid inflating similarity.
 func (d *Differ) passesSimilarityGateFromKeep(minusToks, plusToks []intralineToken, keepMinus []bool) bool {
 	equalNonWS := 0
@@ -253,11 +264,12 @@ func (d *Differ) countNonWhitespace(tokens []intralineToken) int {
 			n++
 		}
 	}
+
 	return n
 }
 
 // greedyPair pairs lines greedily using prefix+suffix scoring.
-// iterates the shorter side and picks the best unused match from the longer side.
+// Iterates the shorter side and picks the best unused match from the longer side.
 func (d *Differ) greedyPair(lines []LinePair, removes, adds []int) []Pair {
 	shorter, longer := removes, adds
 	shorterIsRemove := true
@@ -278,6 +290,7 @@ func (d *Differ) greedyPair(lines []LinePair, removes, adds []int) []Pair {
 			if used[li] {
 				continue
 			}
+
 			lContent := lines[li2].Content
 			score := 2*d.commonPrefixLen(sContent, lContent) + 2*d.commonSuffixLen(sContent, lContent)
 			if score > bestScore {
@@ -295,6 +308,7 @@ func (d *Differ) greedyPair(lines []LinePair, removes, adds []int) []Pair {
 			}
 		}
 	}
+
 	return pairs
 }
 
@@ -306,6 +320,7 @@ func (d *Differ) commonPrefixLen(a, b string) int {
 			return i
 		}
 	}
+
 	return n
 }
 
@@ -318,5 +333,6 @@ func (d *Differ) commonSuffixLen(a, b string) int {
 			return i
 		}
 	}
+
 	return n
 }

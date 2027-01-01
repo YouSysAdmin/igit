@@ -149,6 +149,7 @@ func TestFilterSource_FileDiff_passesContextLinesThrough(t *testing.T) {
 			inner := &mocks.DiffSourceMock{
 				FileDiffFunc: func(req git.FileDiffRequest) ([]git.DiffLine, error) {
 					gotContext = req.ContextLines
+
 					return nil, nil
 				},
 			}

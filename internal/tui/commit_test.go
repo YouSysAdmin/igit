@@ -124,6 +124,7 @@ func newTestCommit(t *testing.T, repo *mocks.RepoMock) *CommitModel {
 	c, err := NewCommitModel(*cfg)
 	require.NoError(t, err)
 	c.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+
 	return c
 }
 
@@ -138,8 +139,10 @@ func runCmd(t *testing.T, c *CommitModel, cmd tea.Cmd) {
 				c.Update(sub())
 			}
 		}
+
 		return
 	}
+
 	c.Update(msg)
 }
 
@@ -186,6 +189,7 @@ func TestCommitModel_StatusBuildsSections(t *testing.T) {
 	for _, r := range rows {
 		texts = append(texts, r.Text)
 	}
+
 	assert.Equal(t, []string{"Staged (2)", "both.go", "staged.go", "Unstaged (3)", "a.go", "both.go", "new.txt"}, texts)
 	fr, ok := c.cursorFile()
 	require.True(t, ok)
@@ -417,6 +421,7 @@ func TestCommitModel_EditorFlow(t *testing.T) {
 	var launched *exec.Cmd
 	c.run = func(cmd *exec.Cmd, done func(error) tea.Msg) tea.Cmd {
 		launched = cmd
+
 		return func() tea.Msg { return done(nil) }
 	}
 	c.editor = &mocks.ExternalEditorMock{

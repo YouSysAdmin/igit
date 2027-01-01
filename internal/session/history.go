@@ -40,7 +40,7 @@ type Service struct {
 }
 
 // New creates a history service with the given base directory.
-// if baseDir is empty, defaults to ~/.config/igit/history/. A leading "~" is
+// If baseDir is empty, defaults to ~/.config/igit/history/. A leading "~" is
 // expanded, the value can come from a config file no shell has read.
 func New(baseDir string) *Service {
 	return &Service{baseDir: fsutil.ExpandHome(baseDir)}
@@ -56,18 +56,24 @@ func (s *Service) Save(p Params) {
 	dir := s.historyDir(p)
 	if dir == "" {
 		log.Printf("[WARN] history: cannot determine history directory")
+
 		return
 	}
+
 	fname := filepath.Join(dir, ScopeName(p)+entryExt)
 	if p.Annotations == "" {
 		s.clear(p, fname)
+
 		return
 	}
+
 	if prev, err := ReadEntry(fname); err == nil && prev.annotations == p.Annotations {
 		return // nothing new to record
 	}
+
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		log.Printf("[WARN] history: create directory %s: %v", dir, err)
+
 		return
 	}
 
@@ -78,9 +84,11 @@ func (s *Service) Save(p Params) {
 	if p.Ref != "" {
 		fmt.Fprintf(&buf, "refs: %s\n", p.Ref)
 	}
+
 	if p.PR > 0 {
 		fmt.Fprintf(&buf, "pr: %d\n", p.PR)
 	}
+
 	if hash := reviewCommit(p); hash != "" {
 		fmt.Fprintf(&buf, "commit: %s\n", hash)
 	}
@@ -98,8 +106,10 @@ func (s *Service) Save(p Params) {
 
 	if err := fsutil.AtomicWriteFile(fname, []byte(buf.String())); err != nil {
 		log.Printf("[WARN] history: write %s: %v", fname, err)
+
 		return
 	}
+
 	s.prune(dir, fname)
 }
 
@@ -135,6 +145,7 @@ func (s *Service) MarkReviewed(p Params, commit string) {
 	fname := filepath.Join(dir, ScopeName(p)+reviewedExt)
 	if err := fsutil.SaveFile(fname, []byte(commit+"\n")); err != nil {
 		log.Printf("[WARN] history: write %s: %v", fname, err)
+
 		return
 	}
 
@@ -353,6 +364,7 @@ func gitDiff(p Params) string {
 	out, err := git.NewRunner(p.GitRoot).Run(context.Background(), git.RunOpts{}, git.DiffArgs(args...)...)
 	if err != nil {
 		log.Printf("[WARN] history: %v", err)
+
 		return ""
 	}
 

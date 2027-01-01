@@ -36,6 +36,7 @@ func (g *GitLab) Available() error {
 	if _, err := exec.LookPath("glab"); err != nil {
 		return errors.New("glab CLI not found, install it from https://gitlab.com/gitlab-org/cli and run glab auth login")
 	}
+
 	return nil
 }
 
@@ -54,12 +55,14 @@ func parseGitLabVersion(s string) (gitlabVersion, bool) {
 	if !ok {
 		return gitlabVersion{}, false
 	}
+
 	minorStr, _, _ := strings.Cut(rest, ".")
 	major, err1 := strconv.Atoi(majorStr)
 	minor, err2 := strconv.Atoi(minorStr)
 	if err1 != nil || err2 != nil {
 		return gitlabVersion{}, false
 	}
+
 	return gitlabVersion{major: major, minor: minor}, true
 }
 
@@ -67,22 +70,25 @@ func parseGitLabVersion(s string) (gitlabVersion, bool) {
 // mergeRequestRequestChanges. Older instances only comment and approve.
 var requestChangesSince = gitlabVersion{major: 17, minor: 0}
 
-// readVersion probes the instance once. a failure leaves the version zero,
+// readVersion probes the instance once. A failure leaves the version zero,
 // which is treated as current.
 func (g *GitLab) readVersion(ctx context.Context) {
 	if g.version.major != 0 {
 		return
 	}
+
 	out, err := g.run(ctx, g.dir, "glab", "", "api", "version")
 	if err != nil {
 		return
 	}
+
 	var v struct {
 		Version string `json:"version"`
 	}
 	if json.Unmarshal([]byte(out), &v) != nil {
 		return
 	}
+
 	if parsed, ok := parseGitLabVersion(v.Version); ok {
 		g.version = parsed
 	}
@@ -96,6 +102,7 @@ func (g *GitLab) Verdicts() []Event {
 	if g.version.major != 0 && !g.version.atLeast(requestChangesSince.major, requestChangesSince.minor) {
 		return []Event{EventComment, EventApprove}
 	}
+
 	return slices.Clone(allVerdicts)
 }
 
@@ -115,6 +122,7 @@ func mergeRequestArg(ref string) string {
 	if m := mergeURLRe.FindStringSubmatch(ref); m != nil {
 		return m[2]
 	}
+
 	return strings.TrimPrefix(ref, "!")
 }
 
@@ -145,11 +153,13 @@ func projectPath(reference, webURL string) string {
 	if project, _, ok := strings.Cut(reference, "!"); ok && project != "" {
 		return project
 	}
+
 	if u, err := url.Parse(webURL); err == nil {
 		if project, _, ok := strings.Cut(strings.TrimPrefix(u.Path, "/"), "/-/"); ok {
 			return project
 		}
 	}
+
 	return ""
 }
 
@@ -161,11 +171,13 @@ func (g *GitLab) Resolve(ctx context.Context, ref string) (PullRequest, error) {
 	if arg := mergeRequestArg(ref); arg != "" {
 		args = append(args, arg)
 	}
+
 	args = append(args, "-F", "json")
 	out, err := g.run(ctx, g.dir, "glab", "", args...)
 	if err != nil {
 		return PullRequest{}, fmt.Errorf("resolve merge request: %w", err)
 	}
+
 	var v struct {
 		IID          int    `json:"iid"`
 		Title        string `json:"title"`
@@ -194,14 +206,18 @@ func (g *GitLab) Resolve(ctx context.Context, ref string) (PullRequest, error) {
 	if head == "" {
 		head = v.SHA
 	}
+
 	if head == "" || v.TargetBranch == "" {
 		return PullRequest{}, fmt.Errorf("merge request !%d has no head commit or target branch", v.IID)
 	}
+
 	project := projectPath(v.References.Full, v.WebURL)
 	if project == "" {
 		return PullRequest{}, fmt.Errorf("merge request !%d names no project", v.IID)
 	}
+
 	g.readVersion(ctx)
+
 	return PullRequest{
 		Forge: KindGitLab, Project: project, Number: v.IID, URL: normalizeLine(v.WebURL), Title: normalizeLine(v.Title),
 		BaseRef: v.TargetBranch, HeadRef: v.SourceBranch, HeadSHA: head,
@@ -224,11 +240,14 @@ func (g *GitLab) Prepare(ctx context.Context, pr *PullRequest) error {
 		if err != nil {
 			return fmt.Errorf("resolve %s: %w", pr.BaseRef, err)
 		}
+
 		pr.StartSHA = strings.TrimSpace(out)
 	}
+
 	if pr.BaseSHA != "" {
 		if _, err := g.run(ctx, g.dir, "git", "", "cat-file", "-e", pr.BaseSHA+"^{commit}"); err == nil {
 			pr.MergeBase = pr.BaseSHA
+
 			return nil
 		}
 	}
@@ -238,12 +257,14 @@ func (g *GitLab) Prepare(ctx context.Context, pr *PullRequest) error {
 	}
 
 	pr.BaseSHA = pr.MergeBase
+
 	return nil
 }
 
 // Plan anchors the annotations to the merge request diff.
 func (g *GitLab) Plan(ctx context.Context, pr PullRequest, annots []annot.Annotation) (Plan, error) {
 	plan, _, err := anchor(ctx, g.run, g.dir, pr, annots)
+
 	return plan, err
 }
 
@@ -281,6 +302,7 @@ func noteFor(pr PullRequest, c Comment, dl *diffLines) draftNote {
 		line = c.StartLine
 		body = fmt.Sprintf("lines %d-%d: %s", c.StartLine, c.Line, c.Body)
 	}
+
 	p := &position{
 		BaseSHA: pr.BaseSHA, HeadSHA: pr.HeadSHA, StartSHA: pr.StartSHA,
 		PositionType: "text", NewPath: c.Path, OldPath: c.Path,
@@ -300,6 +322,7 @@ func noteFor(pr PullRequest, c Comment, dl *diffLines) draftNote {
 			}
 		}
 	}
+
 	return draftNote{Note: body, Position: p}
 }
 
@@ -468,16 +491,19 @@ func (g *GitLab) addSelfAsReviewer(ctx context.Context, pr PullRequest) error {
 	if err != nil {
 		return fmt.Errorf("current user: %w", err)
 	}
+
 	var me struct {
 		Username string `json:"username"`
 	}
 	if uerr := json.Unmarshal([]byte(out), &me); uerr != nil || me.Username == "" {
 		return errors.New("current user: glab api user returned no username")
 	}
+
 	input := fmt.Sprintf("{projectPath: %q, iid: %q, reviewerUsernames: [%q], operationMode: APPEND}", pr.Project, strconv.Itoa(pr.Number), me.Username)
 	if merr := g.mutate(ctx, "mergeRequestSetReviewers", input); merr != nil {
 		return fmt.Errorf("add %s as reviewer: %w", me.Username, merr)
 	}
+
 	return nil
 }
 
@@ -489,6 +515,7 @@ func (g *GitLab) mutate(ctx context.Context, name, input string) error {
 	if err != nil {
 		return err
 	}
+
 	var resp struct {
 		Data map[string]struct {
 			Errors []string `json:"errors"`
@@ -500,12 +527,15 @@ func (g *GitLab) mutate(ctx context.Context, name, input string) error {
 	if uerr := json.Unmarshal([]byte(out), &resp); uerr != nil {
 		return fmt.Errorf("parse %s response: %w", name, uerr)
 	}
+
 	if len(resp.Errors) > 0 {
 		return errors.New(normalizeLine(resp.Errors[0].Message))
 	}
+
 	if res, ok := resp.Data[name]; ok && len(res.Errors) > 0 {
 		return errors.New(normalizeLine(strings.Join(res.Errors, ", ")))
 	}
+
 	return nil
 }
 
@@ -566,6 +596,7 @@ func (g *GitLab) Comments(ctx context.Context, pr PullRequest) ([]LineComment, e
 	if err != nil {
 		return nil, fmt.Errorf("list discussions: %w", err)
 	}
+
 	type discussion struct {
 		Notes []diffNote `json:"notes"`
 	}
@@ -578,8 +609,10 @@ func (g *GitLab) Comments(ctx context.Context, pr PullRequest) ([]LineComment, e
 			if errors.Is(derr, io.EOF) {
 				break
 			}
+
 			return nil, fmt.Errorf("parse discussions: %w", derr)
 		}
+
 		for _, d := range page {
 			for _, n := range d.Notes {
 				if lc, ok := n.comment(pr.HeadSHA); ok {
@@ -598,6 +631,7 @@ func (g *GitLab) ListOpen(ctx context.Context) ([]Summary, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list merge requests: %w", err)
 	}
+
 	type request struct {
 		IID          int    `json:"iid"`
 		Title        string `json:"title"`
@@ -627,5 +661,6 @@ func (g *GitLab) Since(ctx context.Context, pr PullRequest, rev string) (Baselin
 	if rev == "" {
 		return Baseline{}, nil
 	}
+
 	return baselineFor(ctx, g.run, g.dir, pr, rev)
 }

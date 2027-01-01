@@ -18,8 +18,8 @@ import (
 // resumeReview finds the saved review to continue. The entry of the current
 // scope (working tree, ref range or pull request) is taken when it exists.
 // Otherwise, with explicit set (--resume), the repository's other entries are
-// offered through pick and an empty history is an error. without it (a
-// pull-request session picking up its own draft) nothing happens. found
+// offered through pick and an empty history is an error. Without it (a
+// pull-request session picking up its own draft) nothing happens. Found
 // reports whether an entry was chosen. A saved commit that differs from HEAD
 // only warns: annotations the current diff cannot place are not shown.
 func resumeReview(hist *session.Service, p session.Params, explicit bool, pick pickFunc, warn io.Writer) (session.Entry, bool, error) {
@@ -27,12 +27,15 @@ func resumeReview(hist *session.Service, p session.Params, explicit bool, pick p
 		if explicit {
 			return session.Entry{}, false, errors.New("--resume: the history is disabled (--history-max 0)")
 		}
+
 		return session.Entry{}, false, nil
 	}
+
 	entries, err := hist.List(p)
 	if err != nil {
 		return session.Entry{}, false, fmt.Errorf("--resume: %w", err)
 	}
+
 	var entry session.Entry
 	found := false
 	scope := session.ScopeName(p)
@@ -42,6 +45,7 @@ func resumeReview(hist *session.Service, p session.Params, explicit bool, pick p
 			break
 		}
 	}
+
 	switch {
 	case found:
 	case !explicit:
@@ -54,12 +58,14 @@ func resumeReview(hist *session.Service, p session.Params, explicit bool, pick p
 			return session.Entry{}, false, err
 		}
 	}
+
 	if warn != nil {
 		_, _ = fmt.Fprintf(warn, "continuing the saved review of %s (%s)\n", entry.Scope, entry.Label())
 		if now := currentCommit(p); now != "" && entry.Commit != "" && now != entry.Commit {
 			_, _ = fmt.Fprintf(warn, "warning: it was saved at %s and the review is now at %s, annotations on lines that are gone are not shown but stay saved\n", entry.Commit, now)
 		}
 	}
+
 	return entry, true, nil
 }
 
@@ -69,6 +75,7 @@ func currentCommit(p session.Params) string {
 	if p.Commit != "" {
 		return p.Commit
 	}
+
 	return session.HeadCommit(p.GitRoot)
 }
 
@@ -77,19 +84,23 @@ func pickEntry(entries []session.Entry, pick pickFunc) (session.Entry, error) {
 	if pick == nil {
 		return session.Entry{}, errors.New("--resume: no saved review for this scope, a terminal is needed to choose another")
 	}
+
 	items := make([]tui.PickItem, 0, len(entries))
 	for _, e := range entries {
 		items = append(items, tui.PickItem{ID: e.File, Label: e.Label(), Detail: e.Commit})
 	}
+
 	id, err := pick(items)
 	if err != nil {
 		return session.Entry{}, fmt.Errorf("--resume: %w", err)
 	}
+
 	for _, e := range entries {
 		if e.File == id {
 			return e, nil
 		}
 	}
+
 	return session.Entry{}, errors.New("--resume: no saved review chosen")
 }
 
@@ -161,7 +172,9 @@ func terminalPicker(opts []tea.ProgramOption) func(title string) pickFunc {
 			if err != nil {
 				return "", fmt.Errorf("picker: %w", err)
 			}
+
 			list, _ := final.(tui.PickList)
+
 			return list.Chosen(), nil
 		}
 	}

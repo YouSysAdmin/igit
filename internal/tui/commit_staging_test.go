@@ -29,7 +29,7 @@ func TestCommitModel_AnnotationsOnlyOnWorktreeSide(t *testing.T) {
 	assert.NotContains(t, c.diff.View(), "review note")
 	assert.False(t, c.diff.hasAnnotation(c.diff.paneLines()[3]))
 
-	// a historical diff (log / stash) hides them too. clearing resets
+	// a historical diff (log / stash) hides them too. Clearing resets
 	c.handleRefDiff(commitRefDiffMsg{seq: c.paneSeq, path: "a.go", lines: c.diff.paneLines()})
 	assert.True(t, c.diff.host.annotationsHidden)
 	c.clearDiff()
@@ -112,6 +112,7 @@ func TestCommitModel_EntryDiffLines(t *testing.T) {
 			dividers = append(dividers, l.Content)
 		}
 	}
+
 	assert.Equal(t, []string{
 		"a.go", "@@ -1,2 +1,2 @@",
 		"", "old.txt -> new.txt", "@@ -1,2 +1,2 @@",
@@ -125,6 +126,7 @@ func TestCommitModel_EntryDiffLines(t *testing.T) {
 			headers = append(headers, l.Content)
 		}
 	}
+
 	assert.Equal(t, []string{"a.go", "old.txt -> new.txt", "gone.md (deleted)", "logo.png"}, headers, "only the file names are marked as headers")
 
 	var content []string
@@ -133,6 +135,7 @@ func TestCommitModel_EntryDiffLines(t *testing.T) {
 			content = append(content, string(l.ChangeType)+l.Content)
 		}
 	}
+
 	assert.Contains(t, content, "+TWO")
 	assert.Contains(t, content, "-- dash line")
 	assert.Contains(t, content, "-bye")
@@ -148,6 +151,7 @@ func TestCommitModel_EntryDiffLinesTruncates(t *testing.T) {
 			fmt.Fprintf(&big, "+line %d\n", j)
 		}
 	}
+
 	lines, highlighted := c.entryDiffLines(splitPatchFiles(big.String()))
 	require.Len(t, highlighted, len(lines))
 	assert.Less(t, len(lines), maxEntryDiffLines+700, "the walk stops once the cap is passed")

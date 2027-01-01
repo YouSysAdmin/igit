@@ -18,6 +18,7 @@ func TestViewLines_numbering(t *testing.T) {
 		assert.Equal(t, -1, vl[i].HunkIdx)
 		assert.Equal(t, i, vl[i].PatchIdx)
 	}
+
 	assert.Equal(t, KindHunkHeader, vl[4].Kind)
 	assert.Equal(t, "@@ -1,5 +1,6 @@", vl[4].Content)
 	assert.Equal(t, 0, vl[4].HunkIdx)
@@ -65,6 +66,7 @@ func TestViewLines_selectionRoundTrip(t *testing.T) {
 			idxs = append(idxs, v.PatchIdx)
 		}
 	}
+
 	got := p.Transform(TransformOpts{FileNameOverride: "filename", IncludedLineIndices: idxs}).FormatPlain()
 	assert.Equal(t, `--- a/filename
 +++ b/filename

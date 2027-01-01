@@ -94,6 +94,7 @@ func TestThemeSelectOverlay_RenderScroll(t *testing.T) {
 	for i := range items {
 		items[i] = ThemeItem{Name: strings.Repeat("t", 3) + string(rune('a'+i)), AccentColor: "#ffffff"}
 	}
+
 	mgr := NewManager()
 	mgr.OpenThemeSelect(ThemeSelectSpec{Items: items})
 	mgr.themeSel.cursor = 15
@@ -673,6 +674,7 @@ func TestThemeSelectOverlay_ScrollDown(t *testing.T) {
 	for i := range items {
 		items[i] = ThemeItem{Name: string(rune('a' + i)), AccentColor: "#ffffff"}
 	}
+
 	mgr := NewManager()
 	mgr.OpenThemeSelect(ThemeSelectSpec{Items: items})
 	mgr.themeSel.height = 14 // maxVisible = max(min(20, 14-10), 1) = 4
@@ -680,6 +682,7 @@ func TestThemeSelectOverlay_ScrollDown(t *testing.T) {
 	for range 4 {
 		mgr.HandleKey(tea.KeyMsg{Type: tea.KeyDown}, "")
 	}
+
 	assert.Equal(t, 4, mgr.themeSel.cursor)
 	assert.Equal(t, 1, mgr.themeSel.offset, "offset should scroll down")
 }
@@ -689,6 +692,7 @@ func TestThemeSelectOverlay_ScrollUp(t *testing.T) {
 	for i := range items {
 		items[i] = ThemeItem{Name: string(rune('a' + i)), AccentColor: "#ffffff"}
 	}
+
 	mgr := NewManager()
 	mgr.OpenThemeSelect(ThemeSelectSpec{Items: items})
 	mgr.themeSel.cursor = 5
@@ -705,6 +709,7 @@ func TestThemeSelectOverlay_RenderClampsOffsetAfterResize(t *testing.T) {
 	for i := range items {
 		items[i] = ThemeItem{Name: string(rune('a' + i)), AccentColor: "#ffffff"}
 	}
+
 	mgr := NewManager()
 
 	// simulate stale state: cursor far down, offset 0, height from a tall terminal
@@ -727,6 +732,7 @@ func TestThemeSelectOverlay_RenderClampsStaleOffsetOnFirstRender(t *testing.T) {
 	for i := range items {
 		items[i] = ThemeItem{Name: string(rune('a' + i)), AccentColor: "#ffffff"}
 	}
+
 	mgr := NewManager()
 
 	// open with zero height (fresh manager) - active theme at index 15 sets offset too high

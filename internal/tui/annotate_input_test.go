@@ -38,6 +38,7 @@ func TestAnnotation_LoadWhileTypingDoesNotMoveIt(t *testing.T) {
 
 				return
 			}
+
 			require.Len(t, m.store.Get("a.go"), 1)
 			assert.Equal(t, 10, m.store.Get("a.go")[0].Line)
 		})
@@ -63,6 +64,7 @@ func drainCmd(t *testing.T, m Model, cmd tea.Cmd) Model {
 	if msg == nil {
 		return m
 	}
+
 	next, after := m.Update(msg)
 
 	return drainCmd(t, next.(Model), after)

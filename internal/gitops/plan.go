@@ -16,7 +16,7 @@ import (
 // ApplyPlan stages a review stage plan: whole-file marks become `git add`,
 // range marks become partial patches applied to the index. A file whose diff
 // changed since it was marked (hash mismatch) or whose apply fails is reported
-// in Result.Skipped and left untouched. the other files still go through. The
+// in Result.Skipped and left untouched. The other files still go through. The
 // returned error covers only failures that stop the whole run, such as reading
 // the status.
 func (g *Git) ApplyPlan(ctx context.Context, plan *stageplan.Plan) (stageplan.Result, error) {
@@ -24,16 +24,19 @@ func (g *Git) ApplyPlan(ctx context.Context, plan *stageplan.Plan) (stageplan.Re
 	if plan == nil || plan.Empty() {
 		return res, nil
 	}
+
 	st, err := g.Status(ctx)
 	if err != nil {
 		return res, err
 	}
+
 	untracked := map[string]bool{}
 	for _, f := range st.Files {
 		if f.Untracked {
 			untracked[f.Path] = true
 		}
 	}
+
 	for _, path := range plan.Files() {
 		marks, _ := plan.Marks(path)
 		if marks.Whole {
@@ -41,15 +44,19 @@ func (g *Git) ApplyPlan(ctx context.Context, plan *stageplan.Plan) (stageplan.Re
 				res.Skipped = append(res.Skipped, stageplan.Skipped{Path: path, Reason: err.Error()})
 				continue
 			}
+
 			res.Staged = append(res.Staged, path)
 			continue
 		}
+
 		if err := g.applyRanges(ctx, path, marks, untracked[path]); err != nil {
 			res.Skipped = append(res.Skipped, stageplan.Skipped{Path: path, Reason: err.Error()})
 			continue
 		}
+
 		res.Staged = append(res.Staged, path)
 	}
+
 	return res, nil
 }
 

@@ -381,6 +381,7 @@ func TestBuildAnnotListItems_includesRequestComments(t *testing.T) {
 	for i, it := range items {
 		got[i] = [2]any{it.File, it.Line}
 	}
+
 	assert.Equal(t, [][2]any{
 		{"a.go", 2}, {"a.go", 5}, {"a.go", 5}, {"b.go", 0}, {"z.go", 1},
 	}, got, "files alphabetical, lines ascending, file-level first")

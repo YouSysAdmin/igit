@@ -49,7 +49,9 @@ func historyService(opts options) *session.Service {
 	if opts.Review.HistoryMax <= 0 {
 		return nil
 	}
+
 	svc := session.New(opts.Review.HistoryDir)
 	svc.MaxEntries = opts.Review.HistoryMax
+
 	return svc
 }

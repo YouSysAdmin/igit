@@ -94,6 +94,7 @@ func TestAt(t *testing.T) {
 		require.True(t, ok, "line %d sits in the first block", line)
 		assert.Equal(t, 0, r.Index)
 	}
+
 	r, ok := At(regions, 9)
 	require.True(t, ok)
 	assert.Equal(t, 1, r.Index, "line 9 sits in the second block")

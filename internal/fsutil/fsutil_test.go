@@ -15,6 +15,7 @@ func TestAtomicWriteFile(t *testing.T) {
 		t.Helper()
 		data, err := os.ReadFile(path) //nolint:gosec // test helper reads from temp dir
 		require.NoError(t, err)
+
 		return string(data)
 	}
 

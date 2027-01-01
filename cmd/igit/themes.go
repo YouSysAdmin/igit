@@ -29,7 +29,7 @@ func defaultThemesDir() string {
 
 // handleThemes processes theme-related flags: auto-init on first run, --init-themes, --init-all-themes,
 // --install-theme, --list-themes, and --theme.
-// returns (true, nil) when the caller should exit successfully, (false, error) on failure, (false, nil) to continue.
+// Returns (true, nil) when the caller should exit successfully, (false, error) on failure, (false, nil) to continue.
 func handleThemes(opts *options, cat *theme.Catalog, stdout, stderr io.Writer) (bool, error) {
 	themesDir := cat.Dir()
 
@@ -55,23 +55,29 @@ func handleThemes(opts *options, cat *theme.Catalog, stdout, stderr io.Writer) (
 		if err := cat.InitBundled(); err != nil {
 			return false, fmt.Errorf("init themes: %w", err)
 		}
+
 		_, _ = fmt.Fprintf(stdout, "bundled themes written to %s\n", themesDir)
+
 		return true, nil
 	case opts.InitAllThemes:
 		if err := cat.InitAll(); err != nil {
 			return false, fmt.Errorf("init all themes: %w", err)
 		}
+
 		_, _ = fmt.Fprintf(stdout, "all gallery themes written to %s\n", themesDir)
+
 		return true, nil
 	case len(opts.InstallTheme) > 0:
 		if err := cat.Install(opts.InstallTheme, highlight.IsValidStyle, stdout); err != nil {
 			return false, fmt.Errorf("install theme: %w", err)
 		}
+
 		return true, nil
 	case opts.ListThemes:
 		if err := cat.PrintList(stdout); err != nil {
 			return false, fmt.Errorf("list themes: %w", err)
 		}
+
 		return true, nil
 	}
 
@@ -81,21 +87,25 @@ func handleThemes(opts *options, cat *theme.Catalog, stdout, stderr io.Writer) (
 		_, _ = fmt.Fprintln(stderr, "warning: --no-colors ignored when --theme is set")
 		opts.Display.NoColors = false
 	}
+
 	opts.Theme = resolveThemeName(*opts)
 	th, err := cat.Load(opts.Theme)
 	if err != nil {
 		return false, fmt.Errorf("load theme: %w", err)
 	}
+
 	applyTheme(opts, th, cat.OptionalColorKeys())
+
 	return false, nil
 }
 
 // resolveThemeName resolves the "auto" sentinel to a concrete theme via the terminal
-// background. any other theme name is returned unchanged.
+// background. Any other theme name is returned unchanged.
 func resolveThemeName(opts options) string {
 	if opts.Theme != autoThemeName {
 		return opts.Theme
 	}
+
 	return resolveAutoThemeName(opts, detectDarkBackground())
 }
 
@@ -104,16 +114,19 @@ func resolveAutoThemeName(opts options, darkBackground bool) string {
 		if opts.AutoThemeDark != "" {
 			return opts.AutoThemeDark
 		}
+
 		return defaultAutoThemeDark
 	}
+
 	if opts.AutoThemeLight != "" {
 		return opts.AutoThemeLight
 	}
+
 	return defaultAutoThemeLight
 }
 
 // colorFieldPtrs maps color key names (matching ini-name tags) to pointers into opts.Colors fields.
-// this is the single source of truth for the color key -> struct field mapping,
+// This is the single source of truth for the color key -> struct field mapping,
 // used by both applyTheme and collectColors to avoid duplicating the 23-key list.
 func colorFieldPtrs(opts *options) map[string]*string {
 	return map[string]*string{
@@ -153,6 +166,7 @@ func applyTheme(opts *options, th theme.Theme, optional map[string]bool) {
 			*ptr = v
 			continue
 		}
+
 		if optional[key] {
 			*ptr = "" // theme omits this optional key, clear to use terminal background
 		}
@@ -160,7 +174,7 @@ func applyTheme(opts *options, th theme.Theme, optional map[string]bool) {
 }
 
 // collectColors gathers all resolved color values from opts into a map keyed by ini-name.
-// empty values (optional colors like cursor-bg, tree-bg, diff-bg) are omitted so that
+// Empty values (optional colors like cursor-bg, tree-bg, diff-bg) are omitted so that
 // Dump produces a theme file that Parse can load back without validation errors.
 func collectColors(opts options) map[string]string {
 	ptrs := colorFieldPtrs(&opts)
@@ -170,6 +184,7 @@ func collectColors(opts options) map[string]string {
 			result[key] = *ptr
 		}
 	}
+
 	return result
 }
 
@@ -177,7 +192,7 @@ func collectColors(opts options) map[string]string {
 var _ tui.ThemeCatalog = (*themeCatalog)(nil)
 
 // themeCatalog adapts theme.Catalog + config-patching persistence into the tui.ThemeCatalog interface.
-// it composes theme discovery (from internal/theme) with selected-theme persistence (config file patching).
+// It composes theme discovery (from internal/theme) with selected-theme persistence (config file patching).
 type themeCatalog struct {
 	catalog    *theme.Catalog
 	configPath string
@@ -189,18 +204,21 @@ func (tc *themeCatalog) Entries() ([]tui.ThemeEntry, error) {
 	if err != nil {
 		return nil, fmt.Errorf("theme catalog entries: %w", err)
 	}
+
 	entries := make([]tui.ThemeEntry, 0, len(infos))
 	for _, info := range infos {
 		th, ok := tc.catalog.Resolve(info.Name)
 		if !ok {
 			continue
 		}
+
 		entries = append(entries, tui.ThemeEntry{
 			Name:        info.Name,
 			Local:       info.Local,
 			AccentColor: th.Colors["color-accent"],
 		})
 	}
+
 	return entries, nil
 }
 
@@ -210,6 +228,7 @@ func (tc *themeCatalog) Resolve(name string) (tui.ThemeSpec, bool) {
 	if !ok {
 		return tui.ThemeSpec{}, false
 	}
+
 	return tui.ThemeSpec{
 		Colors:      styleColors(th.Colors),
 		ChromaStyle: th.ChromaStyle,
@@ -221,6 +240,7 @@ func (tc *themeCatalog) Persist(name string) error {
 	if tc.configPath == "" {
 		return nil
 	}
+
 	return tc.patchConfigTheme(name)
 }
 
@@ -241,17 +261,18 @@ func styleColors(m map[string]string) style.Colors {
 }
 
 // patchConfigTheme updates the theme setting in the INI config file at tc.configPath.
-// every "theme = ..." line sitting outside the default scope ([Application Options]
+// Every "theme = ..." line sitting outside the default scope ([Application Options]
 // or the unnamed top-of-file section) is removed - these are strays from configs
 // corrupted by the pre-fix persist path, and leaving any of them behind keeps
 // go-flags erroring with "unknown option: theme" even after a successful patch.
-// if a default-scope line exists its value is replaced in place, otherwise a
+// If a default-scope line exists its value is replaced in place, otherwise a
 // fresh "theme = ..." is inserted just before the first non-[Application Options]
 // section header so the INI parser attributes it to the default scope.
 func (tc *themeCatalog) patchConfigTheme(themeName string) error {
 	if strings.ContainsAny(themeName, "\r\n") {
 		return fmt.Errorf("invalid theme name %q: must not contain newlines", themeName)
 	}
+
 	if err := os.MkdirAll(filepath.Dir(tc.configPath), 0o750); err != nil {
 		return fmt.Errorf("creating config dir: %w", err)
 	}
@@ -262,8 +283,10 @@ func (tc *themeCatalog) patchConfigTheme(themeName string) error {
 			if writeErr := fsutil.AtomicWriteFile(tc.configPath, []byte("theme = "+themeName+"\n")); writeErr != nil {
 				return fmt.Errorf("writing config: %w", writeErr)
 			}
+
 			return nil
 		}
+
 		return fmt.Errorf("reading config: %w", err)
 	}
 
@@ -272,13 +295,14 @@ func (tc *themeCatalog) patchConfigTheme(themeName string) error {
 	// always remove every "theme = ..." that sits outside the default scope so a
 	// a config with stray theme lines is fully healed (not
 	// just patched in one spot while go-flags keeps erroring on a remaining stray).
-	// deleting in reverse order keeps earlier indices stable.
+	// Deleting in reverse order keeps earlier indices stable.
 	for _, stray := range slices.Backward(strayIdxs) {
 		lines = slices.Delete(lines, stray, stray+1)
 		if defaultIdx > stray {
 			defaultIdx--
 		}
 	}
+
 	if defaultIdx >= 0 {
 		lines[defaultIdx] = "theme = " + themeName
 	} else {
@@ -288,6 +312,7 @@ func (tc *themeCatalog) patchConfigTheme(themeName string) error {
 	if err := fsutil.AtomicWriteFile(tc.configPath, []byte(strings.Join(lines, "\n"))); err != nil {
 		return fmt.Errorf("writing config: %w", err)
 	}
+
 	return nil
 }
 
@@ -308,26 +333,31 @@ func (tc *themeCatalog) scanThemeLines(lines []string) (defaultIdx int, strayIdx
 			currentSection = strings.TrimSpace(trimmed[1 : len(trimmed)-1])
 			continue
 		}
+
 		if strings.HasPrefix(trimmed, "#") || strings.HasPrefix(trimmed, ";") {
 			continue
 		}
+
 		key, _, ok := strings.Cut(trimmed, "=")
 		if !ok || strings.TrimSpace(key) != "theme" {
 			continue
 		}
+
 		inDefault := currentSection == "" || strings.EqualFold(currentSection, "Application Options")
 		if inDefault && defaultIdx < 0 {
 			defaultIdx = i
 			continue
 		}
+
 		strayIdxs = append(strayIdxs, i)
 	}
+
 	return defaultIdx, strayIdxs
 }
 
 // defaultSectionInsertIdx returns the line index where a new default-scope entry
 // should be placed: immediately before the first [section] header whose name is
-// not [Application Options], backed up over any trailing blank lines. returns
+// not [Application Options], backed up over any trailing blank lines. Returns
 // len(lines) (EOF) when the file has no such named section.
 func (tc *themeCatalog) defaultSectionInsertIdx(lines []string) int {
 	idx := len(lines)
@@ -336,15 +366,19 @@ func (tc *themeCatalog) defaultSectionInsertIdx(lines []string) int {
 		if !strings.HasPrefix(trimmed, "[") || !strings.HasSuffix(trimmed, "]") {
 			continue
 		}
+
 		name := strings.TrimSpace(trimmed[1 : len(trimmed)-1])
 		if strings.EqualFold(name, "Application Options") {
 			continue
 		}
+
 		idx = i
 		break
 	}
+
 	for idx > 0 && strings.TrimSpace(lines[idx-1]) == "" {
 		idx--
 	}
+
 	return idx
 }

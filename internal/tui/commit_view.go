@@ -23,6 +23,7 @@ func (c *CommitModel) resize(width, height int) {
 	if !c.noStatusBar {
 		diffHeight--
 	}
+
 	// the diff model owns the borders of its (only) pane, so it is told a window
 	// exactly as wide as the right column
 	next, _ := c.diff.handleResize(tea.WindowSizeMsg{Width: max(10, width-c.sideWidth()), Height: max(3, diffHeight)})
@@ -34,11 +35,12 @@ func (c *CommitModel) sideWidth() int {
 	if c.sideHidden {
 		return 0
 	}
+
 	return max(minTreeWidth, c.width*c.sideWidthRatio/10)
 }
 
 // toggleSidePane hides or shows the side pane, as toggle_tree does with the
-// file tree in review mode. Hiding moves the focus to the diff. showing gives
+// file tree in review mode. Hiding moves the focus to the diff. Showing gives
 // it back to the list.
 func (c *CommitModel) toggleSidePane() {
 	c.sideHidden = !c.sideHidden
@@ -48,6 +50,7 @@ func (c *CommitModel) toggleSidePane() {
 		c.focus = focusSide
 		c.clearSelection()
 	}
+
 	if c.ready {
 		c.resize(c.width, c.height)
 	}
@@ -66,6 +69,7 @@ func (c *CommitModel) sidePaneHeight() int {
 	if !c.noStatusBar {
 		h--
 	}
+
 	return max(1, h)
 }
 
@@ -87,17 +91,21 @@ func (c *CommitModel) View() string {
 	if !c.ready {
 		return "loading..."
 	}
+
 	res := c.diff.resolver
 	c.diff.setPaneUnfocused(c.focus == focusSide && !c.sideHidden)
 	main := c.diff.View()
 	if !c.sideHidden {
 		main = lipgloss.JoinHorizontal(lipgloss.Top, c.sidePane(), main)
 	}
+
 	main = c.overlay.Compose(main, overlay.RenderCtx{Width: c.width, Height: c.height, Resolver: res})
 	if c.noStatusBar {
 		return main
 	}
+
 	status := res.Style(style.StyleKeyStatusBar).Width(c.width).Render(fitStatusBar(c.statusBarText(), c.width))
+
 	return lipgloss.JoinVertical(lipgloss.Left, main, status)
 }
 
@@ -111,6 +119,7 @@ func (c *CommitModel) sidePane() string {
 	if c.focus == focusSide {
 		sideStyle = res.Style(style.StyleKeyTreePaneActive)
 	}
+
 	inner := max(sideW-2, 1) // the border takes one column on each side
 	header := c.tabsHeader(sideW)
 	listContent := c.activeList().Render(sidepane.ListRender{
@@ -118,6 +127,7 @@ func (c *CommitModel) sidePane() string {
 		Empty: c.emptyListText(), Resolver: res,
 	})
 	sideContent := c.diff.padContentBg(lipgloss.JoinVertical(lipgloss.Left, header, "", listContent), inner, res.Color(style.ColorKeyTreePaneBg))
+
 	return sideStyle.Width(inner).Height(ph).Render(sideContent)
 }
 
@@ -125,7 +135,7 @@ func (c *CommitModel) sidePane() string {
 const sideHeaderRows = 2
 
 // tabsHeader renders the tab strip in the mode bar's style (selected tab
-// highlighted, plain ASCII). a drilled-in entry shows its title instead. The
+// highlighted, plain ASCII). A drilled-in entry shows its title instead. The
 // strip shrinks with the pane: padded labels, then bare labels, then only the
 // active tab between < > markers, so it never wraps onto a second row.
 func (c *CommitModel) tabsHeader(width int) string {
@@ -133,13 +143,16 @@ func (c *CommitModel) tabsHeader(width int) string {
 	if d := c.hist.detail; d != nil {
 		return res.Style(style.StyleKeyDirEntry).Render(" " + sidepane.TruncateRight(d.title, max(width-4, 4)))
 	}
+
 	inner := max(width-2, 1) // the borders take one column each
 	for _, pad := range []string{" ", ""} {
 		if strip := c.tabStrip(pad); lipgloss.Width(strip) <= inner {
 			return strip
 		}
 	}
+
 	label := sidepane.TruncateRight(c.tab.String(), max(inner-5, 1))
+
 	return " " + res.Style(style.StyleKeyFileEntry).Render("<") + res.Style(style.StyleKeyFileSelected).Render(" "+label+" ") + res.Style(style.StyleKeyFileEntry).Render(">")
 }
 
@@ -155,6 +168,7 @@ func (c *CommitModel) tabStrip(pad string) string {
 			parts = append(parts, res.Style(style.StyleKeyFileEntry).Render(label))
 		}
 	}
+
 	return " " + strings.Join(parts, " ")
 }
 
@@ -175,6 +189,7 @@ func (c *CommitModel) emptyListText() string {
 	case c.filter != nil && len(c.status.Files) > 0:
 		return "  no changes in the file scope"
 	}
+
 	return "  working tree clean"
 }
 
@@ -208,20 +223,24 @@ func (c *CommitModel) statusBarText() string {
 	if c.hint != "" {
 		return c.hint
 	}
+
 	if c.diff.paneSearching() {
 		return c.diff.searchBarText()
 	}
+
 	left := c.headSummary()
 	items := c.sideLegend()
 	if c.focus == focusDiff {
 		left += c.diffStatusSuffix()
 		items = c.diffLegend()
 	}
+
 	sep := c.diff.renderer.StatusBarSeparator()
 	right := c.statusModeIcons()
 	if help := statusHelpHint(c.keymap); help != "" {
 		right += sep + help
 	}
+
 	// the status bar has one column of padding on each side, the legend fills
 	// what the summary and the right block leave
 	budget := c.width - lipgloss.Width(left) - lipgloss.Width(right) - 4
@@ -229,6 +248,7 @@ func (c *CommitModel) statusBarText() string {
 	if legend != "" {
 		left += "  " + legend
 	}
+
 	return joinStatusSections(c.width, sidepane.TruncateRight(left, max(c.width-lipgloss.Width(right)-4, 1)), right, sep)
 }
 
@@ -254,6 +274,7 @@ func (c *CommitModel) sideLegend() []legendItem {
 			{action: keymap.ActionDiscardChanges, label: "drop"}, {action: keymap.ActionCreate, label: "new stash"},
 		}
 	}
+
 	if fr, ok := c.cursorFile(); ok && fr.file.Conflict {
 		// a conflict is settled, not staged, and the editor is the way to do it
 		// by hand. Both are worth naming where the stage hints would be
@@ -263,6 +284,7 @@ func (c *CommitModel) sideLegend() []legendItem {
 			{action: keymap.ActionTogglePane, label: "diff"}, mode,
 		}
 	}
+
 	return []legendItem{
 		{action: keymap.ActionStageToggle, label: "stage"}, {action: keymap.ActionStageAll, label: "all"},
 		{action: keymap.ActionUnstageAll, label: "unstage all"}, {action: keymap.ActionDiscardChanges, label: "discard"},
@@ -279,12 +301,14 @@ func (c *CommitModel) diffLegend() []legendItem {
 			{action: keymap.ActionNextHunk, label: "next"}, {action: keymap.ActionTogglePane, label: "back"},
 		}
 	}
+
 	items := []legendItem{{action: keymap.ActionStageToggle, label: "stage line"}, {action: keymap.ActionStageHunk, label: "stage hunk"}, {action: keymap.ActionVisualRange, label: "range"}}
 	if c.staging.spec.Cached {
 		items[0].label, items[1].label = "unstage line", "unstage hunk"
 	} else {
 		items = append(items, legendItem{action: keymap.ActionDiscardChanges, label: "discard"})
 	}
+
 	return append(items, legendItem{action: keymap.ActionToggleStagedView, label: "staged/unstaged"}, legendItem{action: keymap.ActionSearch, label: "search"}, legendItem{action: keymap.ActionTogglePane, label: "back"})
 }
 
@@ -298,6 +322,7 @@ func (c *CommitModel) diffStatusSuffix() string {
 			b.WriteString("  unstaged")
 		}
 	}
+
 	switch c.staging.mode {
 	case selectRange:
 		first, last := c.selectedRows()
@@ -306,6 +331,7 @@ func (c *CommitModel) diffStatusSuffix() string {
 		b.WriteString("  hunk")
 	case selectLine:
 	}
+
 	return b.String()
 }
 
@@ -326,20 +352,25 @@ func (c *CommitModel) headSummary() string {
 	default:
 		b.WriteString(h.Name)
 	}
+
 	if h.Ahead > 0 || h.Behind > 0 {
 		fmt.Fprintf(&b, " ↑%d ↓%d", h.Ahead, h.Behind)
 	}
+
 	if h.Upstream != "" {
 		b.WriteString(" · " + h.Upstream)
 		if h.UpstreamGone {
 			b.WriteString(" (gone)")
 		}
 	}
+
 	if c.status.StashCount > 0 {
 		fmt.Fprintf(&b, " · %d stash", c.status.StashCount)
 	}
+
 	if label := c.status.InProgress.Label(); label != "" {
 		b.WriteString(" · " + label)
 	}
+
 	return b.String()
 }

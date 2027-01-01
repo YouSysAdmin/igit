@@ -56,11 +56,12 @@ func (m Model) statusBarHeight() int {
 	if m.cfg.noStatusBar {
 		return 0
 	}
+
 	return 1
 }
 
 // diffTopRow returns the first screen row (0-based y) of diff viewport content.
-// accounts for the pane top border (row 0) and the diff header row (row 1),
+// Accounts for the pane top border (row 0) and the diff header row (row 1),
 // so the viewport always starts at row 2 regardless of whether the tree pane
 // is visible.
 func (m Model) diffTopRow() int {
@@ -68,14 +69,14 @@ func (m Model) diffTopRow() int {
 }
 
 // treeTopRow returns the first screen row (0-based y) of tree pane content.
-// accounts for the pane top border only - unlike diff, the tree pane has no
+// Accounts for the pane top border only - unlike diff, the tree pane has no
 // internal header row, so content starts at row 1.
 func (m Model) treeTopRow() int {
 	return 1
 }
 
 // hitTest classifies a screen coordinate into a hitZone for mouse-event routing.
-// the classification is pure arithmetic over m.layout state and does not
+// The classification is pure arithmetic over m.layout state and does not
 // inspect any dynamic UI content. ordering matters: status bar is checked
 // first (y at bottom), then x is used to split tree vs diff columns, and
 // finally y is used within each column to reject the diff header row or tree
@@ -84,11 +85,13 @@ func (m Model) hitTest(x, y int) hitZone {
 	if x < 0 || y < 0 || x >= m.layout.width || y >= m.layout.height {
 		return hitNone
 	}
+
 	if sbh := m.statusBarHeight(); sbh > 0 && y >= m.layout.height-sbh {
 		return hitStatus
 	}
+
 	// pane bottom border row sits just above the status bar (or the last
-	// row when the status bar is hidden). clicks on the border must not
+	// row when the status bar is hidden). Clicks on the border must not
 	// map into the viewport - without this guard, clickDiff would compute
 	// a row one past the visible content.
 	if y == m.layout.height-m.statusBarHeight()-1 {
@@ -102,34 +105,38 @@ func (m Model) hitTest(x, y int) hitZone {
 		if y < m.treeTopRow() {
 			return hitNone
 		}
+
 		return hitTree
 	}
 
 	if y == 0 {
 		return hitNone // diff pane top border - mirror of treeTopRow() guard above
 	}
+
 	if y < m.diffTopRow() {
 		return hitHeader
 	}
+
 	return hitDiff
 }
 
 // handleMouse routes a tea.MouseMsg through the modal-state checks and into
-// per-button dispatch. mouse events are only generated when
+// per-button dispatch. Mouse events are only generated when
 // tea.WithMouseCellMotion is enabled (i.e. --no-mouse is off), so this
-// handler never runs in the opted-out path. wheel routing is by pointer
+// handler never runs in the opted-out path. Wheel routing is by pointer
 // position, not by current focus - this matches terminal conventions where
 // scrolling follows the cursor.
 func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	// swallow during modal states - input belongs to the modal, not the
 	// viewport beneath. hints are preserved here so the modal prompt (e.g.
 	// reload's "press y to confirm") stays visible while the event is
-	// discarded. in the keyboard path the prompt is also replaced by a new
+	// discarded. In the keyboard path the prompt is also replaced by a new
 	// hint from handlePendingReload, but mouse events don't transition the
 	// modal, so dropping the hint would leave an invisible modal.
 	if m.inConfirmDiscard || m.reload.pending || m.annot.annotating || m.search.active || m.output.saving {
 		return m, nil
 	}
+
 	if m.overlay.Active() {
 		return m.handleOverlayMouse(msg)
 	}
@@ -149,11 +156,13 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		if msg.Action != tea.MouseActionPress {
 			return m, nil // guard against non-press wheel emissions for symmetry with left-click
 		}
+
 		return m.handleWheel(zone, -m.wheelStepFor(msg.Shift))
 	case tea.MouseButtonWheelDown:
 		if msg.Action != tea.MouseActionPress {
 			return m, nil
 		}
+
 		return m.handleWheel(zone, m.wheelStepFor(msg.Shift))
 	case tea.MouseButtonWheelLeft, tea.MouseButtonWheelRight:
 		// horizontal wheel is intentionally swallowed - horizontal scroll
@@ -163,6 +172,7 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		if msg.Action != tea.MouseActionPress {
 			return m, nil // ignore release and motion while holding
 		}
+
 		switch zone {
 		case hitTree:
 			return m.clickTree(msg.Y)
@@ -171,6 +181,7 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		case hitNone, hitStatus, hitHeader:
 			return m, nil
 		}
+
 		return m, nil
 	default:
 		// right, middle, back, forward, none - no-op for this pass.
@@ -178,8 +189,8 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	}
 }
 
-// handleOverlayMouse routes a mouse event to the active overlay. wheel events
-// drive the overlay's own scroll/cursor navigation. clicks and other buttons
+// handleOverlayMouse routes a mouse event to the active overlay. Wheel events
+// drive the overlay's own scroll/cursor navigation. Clicks and other buttons
 // are consumed so they don't leak through to the panes underneath. outcomes
 // that need model-side side effects (annotation/file jump, theme preview/confirm)
 // are dispatched through the same helpers as the keyboard path. Canceled and
@@ -202,6 +213,7 @@ func (m Model) handleOverlayMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	case overlay.OutcomeClosed, overlay.OutcomeNone, overlay.OutcomeConfirmed, overlay.OutcomeMenuChosen,
 		overlay.OutcomePromptSubmitted, overlay.OutcomePromptEditor:
 	}
+
 	return m, nil
 }
 
@@ -214,6 +226,7 @@ func (m Model) wheelStepFor(shift bool) int {
 	if !shift {
 		return wheelStep
 	}
+
 	return max(1, m.layout.viewport.Height/2)
 }
 
@@ -229,39 +242,45 @@ func (m Model) handleWheel(zone hitZone, delta int) (tea.Model, tea.Cmd) {
 		if !m.scrollDiffViewportBy(delta) {
 			return m, nil
 		}
+
 		m.wheel.renderPending = true
 		m.wheel.gen++
 		gen := m.wheel.gen
 
-		// schedule a tick only when none is in flight. subsequent wheels in the
-		// same burst just bump gen. an in-flight tick fires at its own
+		// schedule a tick only when none is in flight. Subsequent wheels in the
+		// same burst just bump gen. An in-flight tick fires at its own
 		// wallclock deadline and reschedules itself if it lands on a stale gen
-		// (see handleWheelDebounce). this keeps message count proportional to
+		// (see handleWheelDebounce). This keeps message count proportional to
 		// burst duration, not wheel event count - without this guard each
 		// wheel event spawns a tea.Tick goroutine and a debounce Msg, every
 		// one of which forces another Update + View cycle (~2ms each).
 		if m.wheel.tickInFlight {
 			return m, nil
 		}
+
 		m.wheel.tickInFlight = true
+
 		return m, tea.Tick(wheelRenderDelay, func(time.Time) tea.Msg {
 			return wheelDebounceMsg{gen: gen}
 		})
 	case hitTree:
 		// tree wheel = direct cursor navigation, one entry per notch.
-		// no debounce, no shift-half-page tricks (those are diff-pane things).
+		// No debounce, no shift-half-page tricks (those are diff-pane things).
 		// the tree is small and cheap so single-step matches j/k semantics.
 		motion := sidepane.MotionDown
 		if delta < 0 {
 			motion = sidepane.MotionUp
 		}
+
 		m.tree.Move(motion)
 		m.pendingAnnotJump = nil
 		m.nav.pendingHunkJump = nil
+
 		return m.loadSelectedIfChanged()
 	case hitNone, hitStatus, hitHeader:
 		// no-op zones - wheel outside the interactive panes is ignored.
 	}
+
 	return m, nil
 }
 
@@ -273,29 +292,34 @@ func (m Model) handleWheelDebounce(msg wheelDebounceMsg) (tea.Model, tea.Cmd) {
 	// flushed, etc.): the in-flight tick is done, no more rescheduling.
 	if !m.wheel.renderPending {
 		m.wheel.tickInFlight = false
+
 		return m, nil
 	}
+
 	// gen has advanced past msg.gen: the burst is still going. reschedule a
-	// new tick for the current gen and stay tickInFlight=true. without this
+	// new tick for the current gen and stay tickInFlight=true. Without this
 	// reschedule the burst would never flush after the original tick fires
 	// stale.
 	if msg.gen != m.wheel.gen {
 		curGen := m.wheel.gen
+
 		return m, tea.Tick(wheelRenderDelay, func(time.Time) tea.Msg {
 			return wheelDebounceMsg{gen: curGen}
 		})
 	}
+
 	// gen matches: burst has been idle for wheelRenderDelay. flushWheelPending
 	// clears both renderPending and tickInFlight, so the next burst's first
 	// wheel reschedules a fresh tick.
 	m.flushWheelPending()
+
 	return m, nil
 }
 
-// clickTree handles a left-click press in the tree pane. the click
+// clickTree handles a left-click press in the tree pane. The click
 // both focuses the pane and selects the entry under the pointer - same as
-// pressing j/k to land on the entry. when the entry is a file, the diff
-// load is triggered via loadSelectedIfChanged. on a directory row or an
+// pressing j/k to land on the entry. When the entry is a file, the diff
+// load is triggered via loadSelectedIfChanged. On a directory row or an
 // out-of-range row the click just moves the cursor with no load (mirrors
 // j-landing semantics).
 func (m Model) clickTree(y int) (tea.Model, tea.Cmd) {
@@ -304,8 +328,10 @@ func (m Model) clickTree(y int) (tea.Model, tea.Cmd) {
 	if !m.tree.SelectByVisibleRow(row) {
 		return m, nil
 	}
+
 	m.pendingAnnotJump = nil
 	m.nav.pendingHunkJump = nil
+
 	return m.loadSelectedIfChanged()
 }
 
@@ -317,13 +343,16 @@ func (m *Model) scrollDiffViewportBy(delta int) bool {
 	if m.file.name == "" {
 		return false
 	}
+
 	maxOffset := max(0, m.layout.viewport.TotalLineCount()-m.layout.viewport.Height)
 	current := m.layout.viewport.YOffset
 	target := max(0, min(current+delta, maxOffset))
 	if target == current {
 		return false
 	}
+
 	m.layout.viewport.SetYOffset(target)
+
 	return true
 }
 
@@ -335,9 +364,11 @@ func (m *Model) flushWheelPending() {
 	if !m.wheel.renderPending {
 		return
 	}
+
 	if m.pinDiffCursorTo(m.layout.viewport.YOffset) {
 		m.layout.viewport.SetContent(m.renderDiff())
 	}
+
 	m.wheel.renderPending = false
 	m.wheel.tickInFlight = false
 }
@@ -352,15 +383,17 @@ func (m *Model) pinDiffCursorTo(newOffset int) bool {
 	if len(m.file.lines) == 0 {
 		return false
 	}
+
 	cursorTop, cursorBottom := m.cursorVisualRange()
 	viewTop := newOffset
 	viewBottom := newOffset + m.layout.viewport.Height - 1
 	if cursorTop >= viewTop && cursorTop <= viewBottom {
 		return false // cursor marker already visible
 	}
+
 	targetRow := viewBottom
 	if cursorTop < viewTop {
-		// cursor is above the viewport. in wrap mode the cursor line may have
+		// cursor is above the viewport. In wrap mode the cursor line may have
 		// continuation rows visible at viewTop - advance past them.
 		if cursorBottom >= viewTop {
 			targetRow = min(cursorBottom+1, viewBottom)
@@ -368,29 +401,34 @@ func (m *Model) pinDiffCursorTo(newOffset int) bool {
 			targetRow = viewTop
 		}
 	}
+
 	idx, onAnnot := m.visualRowToDiffLine(targetRow)
 	if idx == m.nav.diffCursor && onAnnot == m.nav.onAnnotationRow {
 		return false
 	}
+
 	m.nav.diffCursor = idx
 	m.nav.onAnnotationRow = onAnnot
+
 	return true
 }
 
-// clickDiff handles a left-click press in the diff viewport. the click
+// clickDiff handles a left-click press in the diff viewport. The click
 // focuses the diff pane and moves the diff cursor to the logical line
-// under the pointer. when the click lands on an injected annotation
+// under the pointer. When the click lands on an injected annotation
 // sub-row, onAnnotationRow is set so subsequent navigation treats the
 // cursor as being on the annotation rather than the diff line above it.
 func (m Model) clickDiff(y int) (tea.Model, tea.Cmd) {
 	if m.file.name == "" {
 		return m, nil // no file loaded - nothing to focus or point at
 	}
+
 	row := (y - m.diffTopRow()) + m.layout.viewport.YOffset
 	idx, onAnnot := m.visualRowToDiffLine(row)
 	m.layout.focus = paneDiff
 	m.nav.diffCursor = idx
 	m.nav.onAnnotationRow = onAnnot
 	m.syncViewportToCursor()
+
 	return m, nil
 }

@@ -23,73 +23,83 @@ const (
 )
 
 // AnsiFg returns an ANSI 24-bit foreground color escape for a #RRGGBB hex string.
-// returns empty string for invalid input.
+// Returns empty string for invalid input.
 func AnsiFg(hex string) string { return ansiColor(hex, 38) }
 
 // ansiColor returns an ANSI 24-bit color escape sequence for a hex color.
-// code 38 = foreground, 48 = background. uses raw ANSI instead of lipgloss.Render
+// code 38 = foreground, 48 = background. Uses raw ANSI instead of lipgloss.Render
 // to avoid full reset that breaks outer backgrounds.
-// accepts hex with or without leading '#'. returns empty string for invalid input.
+// Accepts hex with or without leading '#'. Returns empty string for invalid input.
 func ansiColor(hex string, code int) string {
 	hex = strings.TrimPrefix(hex, "#")
 	if len(hex) != 6 {
 		return ""
 	}
+
 	for i := range 6 {
 		c := hex[i]
 		if (c < '0' || c > '9') && (c < 'a' || c > 'f') && (c < 'A' || c > 'F') {
 			return ""
 		}
 	}
+
 	r := hexVal(hex[0])<<4 | hexVal(hex[1])
 	g := hexVal(hex[2])<<4 | hexVal(hex[3])
 	b := hexVal(hex[4])<<4 | hexVal(hex[5])
+
 	return fmt.Sprintf("\033[%d;2;%d;%d;%dm", code, r, g, b)
 }
 
 // shiftLightness shifts a hex color's lightness toward 0.5 by the given amount.
-// dark colors get lighter, light colors get darker. returns "#RRGGBB" format.
+// dark colors get lighter, light colors get darker. Returns "#RRGGBB" format.
 // returns the input unchanged if it's empty or unparseable.
 func shiftLightness(hexColor string, amount float64) string {
 	if hexColor == "" {
 		return ""
 	}
+
 	r, g, b, ok := parseHexRGB(hexColor)
 	if !ok {
 		return hexColor
 	}
+
 	h, s, l := rgbToHSL(r, g, b)
 	if l < 0.5 {
 		l += amount // dark color -> make lighter
 	} else {
 		l -= amount // light color -> make darker
 	}
+
 	l = math.Max(0, math.Min(1, l))
 	nr, ng, nb := hslToRGB(h, s, l)
+
 	return fmt.Sprintf("#%02x%02x%02x", nr, ng, nb)
 }
 
 // parseHexRGB parses "#RRGGBB" into 0-255 components.
-// returns ok=false if the string is not exactly 7 chars, missing the leading #,
+// Returns ok=false if the string is not exactly 7 chars, missing the leading #,
 // or contains any non-hex digits.
 func parseHexRGB(hex string) (r, g, b uint8, ok bool) {
 	if len(hex) != 7 || hex[0] != '#' {
 		return 0, 0, 0, false
 	}
+
 	for i := 1; i < 7; i++ {
 		c := hex[i]
 		if (c < '0' || c > '9') && (c < 'a' || c > 'f') && (c < 'A' || c > 'F') {
 			return 0, 0, 0, false
 		}
 	}
+
 	rv := hexVal(hex[1])<<4 | hexVal(hex[2])
 	gv := hexVal(hex[3])<<4 | hexVal(hex[4])
 	bv := hexVal(hex[5])<<4 | hexVal(hex[6])
+
 	return rv, gv, bv, true
 }
 
 // hexVal converts a single hex digit character to its numeric value (0-15).
-// returns 0 for invalid characters.
+// Returns 0 for invalid characters.
 func hexVal(c byte) byte {
 	switch {
 	case c >= '0' && c <= '9':
@@ -135,7 +145,9 @@ func rgbToHSL(r, g, b uint8) (h, s, l float64) {
 	case bf:
 		h = (rf-gf)/d + 4
 	}
+
 	h *= 60
+
 	return h, s, l
 }
 
@@ -143,6 +155,7 @@ func rgbToHSL(r, g, b uint8) (h, s, l float64) {
 func hslToRGB(h, s, l float64) (r, g, b uint8) {
 	if s == 0 {
 		v := uint8(math.Round(l * 255))
+
 		return v, v, v
 	}
 
@@ -152,6 +165,7 @@ func hslToRGB(h, s, l float64) (r, g, b uint8) {
 	} else {
 		q = l + s - l*s
 	}
+
 	p := 2*l - q
 
 	hNorm := h / 360
@@ -167,9 +181,11 @@ func hueToRGB(p, q, t float64) float64 {
 	if t < 0 {
 		t++
 	}
+
 	if t > 1 {
 		t--
 	}
+
 	switch {
 	case t < 1.0/6:
 		return p + (q-p)*6*t

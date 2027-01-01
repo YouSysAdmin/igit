@@ -138,6 +138,7 @@ func TestCommitModel_FlippedViewSurvivesALineOperation(t *testing.T) {
 	for _, k := range []string{"enter", "I", "j", " "} {
 		press(t, c, k)
 	}
+
 	require.Len(t, repo.ApplyLinesCalls(), 1)
 	assert.Equal(t, gitops.UnstageLines, repo.ApplyLinesCalls()[0].Req.Op)
 	assert.True(t, c.staging.spec.Cached, "the staged side stays on screen")
@@ -184,6 +185,7 @@ func TestCommitModel_LateLoadsDoNotReplaceThePane(t *testing.T) {
 			for _, k := range tt.next {
 				press(t, c, k)
 			}
+
 			shown := c.diff.file.name
 			drainCommit(t, c, c.Update(late))
 			assert.Equal(t, shown, c.diff.file.name)
@@ -332,6 +334,7 @@ func TestCommitModel_CursorStaysInTheSection(t *testing.T) {
 	for range 3 {
 		press(t, c, " ")
 	}
+
 	assert.Equal(t, []string{"a", "b", "c"}, order)
 	assert.Empty(t, repo.UnstageFilesCalls())
 }
@@ -394,6 +397,7 @@ func TestCommitModel_ClickBelowTheListSelectsNothing(t *testing.T) {
 	for i := range paths {
 		paths[i] = strings.Repeat("x", i+1)
 	}
+
 	c := newTestCommit(t, newRepoMock(worktreeFiles(paths...)))
 	loadAll(t, c)
 	c.View()
@@ -402,6 +406,7 @@ func TestCommitModel_ClickBelowTheListSelectsNothing(t *testing.T) {
 		c.Update(click(3, y))
 		assert.Equal(t, before, c.list.CursorIndex(), "row %d", y)
 	}
+
 	c.Update(click(3, 37))
 	assert.NotEqual(t, before, c.list.CursorIndex(), "the last visible row is still clickable")
 }
@@ -482,6 +487,7 @@ func TestCommitModel_ThemeChangeRepaintsListsAndEntryDiff(t *testing.T) {
 	for _, f := range files {
 		want = append(want, f.path)
 	}
+
 	assert.Equal(t, want, rec.names[len(rec.names)-len(files):], "every section is highlighted by its own name, last")
 	i := slices.IndexFunc(c.list.Rows(), func(r sidepane.ListRow) bool { return r.Key == "s:staged.go" })
 	require.GreaterOrEqual(t, i, 0)

@@ -18,7 +18,9 @@ func (g *Git) StageFiles(ctx context.Context, paths []string) error {
 	if len(paths) == 0 {
 		return nil
 	}
+
 	_, err := g.Run(ctx, git.RunOpts{RetryLocked: true}, append([]string{"add", "--"}, paths...)...)
+
 	return err
 }
 
@@ -31,6 +33,7 @@ func (g *Git) ResolveConflict(ctx context.Context, path string, ours bool) error
 	if ours {
 		side, stage = "--ours", "2"
 	}
+
 	stages, err := g.unmergedStages(ctx, path)
 	if err != nil {
 		return err
@@ -69,7 +72,7 @@ func (g *Git) unmergedStages(ctx context.Context, path string) ([]string, error)
 }
 
 // RestoreConflict puts one path's merge conflict back, undoing the staging
-// that marked it resolved. restored is false for a path that never conflicted.
+// that marked it resolved. Restored is false for a path that never conflicted.
 // Its conflict record is asked for first: `git checkout -m` on a path without one
 // writes the staged version over the worktree file.
 func (g *Git) RestoreConflict(ctx context.Context, path string) (restored bool, err error) {
@@ -99,6 +102,7 @@ func (g *Git) UnstageDuringMerge(ctx context.Context, f StatusEntry, unborn bool
 // StageAll stages every change including untracked files (`git add -A`).
 func (g *Git) StageAll(ctx context.Context) error {
 	_, err := g.Run(ctx, git.RunOpts{RetryLocked: true}, "add", "-A")
+
 	return err
 }
 
@@ -108,11 +112,15 @@ func (g *Git) UnstageFiles(ctx context.Context, paths []string, unborn bool) err
 	if len(paths) == 0 {
 		return nil
 	}
+
 	if unborn {
 		_, err := g.Run(ctx, git.RunOpts{RetryLocked: true}, append([]string{"rm", "--cached", "-q", "--force", "-r", "--"}, paths...)...)
+
 		return err
 	}
+
 	_, err := g.Run(ctx, git.RunOpts{RetryLocked: true}, append([]string{"reset", "-q", "HEAD", "--"}, paths...)...)
+
 	return err
 }
 
@@ -120,9 +128,12 @@ func (g *Git) UnstageFiles(ctx context.Context, paths []string, unborn bool) err
 func (g *Git) UnstageAll(ctx context.Context, unborn bool) error {
 	if unborn {
 		_, err := g.Run(ctx, git.RunOpts{RetryLocked: true}, "rm", "--cached", "-q", "--force", "-r", "--", ".")
+
 		return err
 	}
+
 	_, err := g.Run(ctx, git.RunOpts{RetryLocked: true}, "reset", "-q")
+
 	return err
 }
 
@@ -172,6 +183,7 @@ func (g *Git) Discard(ctx context.Context, f StatusEntry, scope DiscardScope, un
 
 		remove = append(remove, path)
 	}
+
 	if err := g.UnstageFiles(ctx, paths, unborn); err != nil {
 		return err
 	}

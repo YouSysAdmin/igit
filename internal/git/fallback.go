@@ -14,7 +14,7 @@ import (
 )
 
 // FallbackSource wraps a diff source and knows about --only file paths.
-// it delegates to the inner renderer, falling back to disk read for --only files
+// It delegates to the inner renderer, falling back to disk read for --only files
 // that are not present in the diff.
 type FallbackSource struct {
 	inner   DiffSource
@@ -40,20 +40,23 @@ func (fr *FallbackSource) ChangedFiles(ref string, staged bool) ([]FileEntry, er
 		if fr.matchesAnyEntry(entries, pattern) {
 			continue // already in diff result, skip
 		}
+
 		resolved := resolvePath(fr.workDir, pattern)
 		if _, statErr := os.Stat(resolved); statErr != nil {
 			continue // file doesn't exist on disk
 		}
+
 		// use the original pattern so that filterOnly (which matches against
 		// the original --only values) can find the file in the result list.
 		entries = append(entries, FileEntry{Path: pattern})
 	}
+
 	return entries, nil
 }
 
-// FileDiff returns the diff for a file. for files outside the repo (absolute paths
+// FileDiff returns the diff for a file. For files outside the repo (absolute paths
 // that escape workDir), it skips the inner renderer entirely and reads from disk.
-// for in-repo files, it calls the inner renderer first. if the result is empty
+// For in-repo files, it calls the inner renderer first. If the result is empty
 // (no error, no lines) and the file matches an --only pattern, it falls back to
 // reading the file from disk as all-context lines. req is passed through to the
 // inner renderer unchanged. disk-read fallback paths ignore everything but Path.
@@ -66,6 +69,7 @@ func (fr *FallbackSource) FileDiff(req FileDiffRequest) ([]DiffLine, error) {
 		if _, statErr := os.Stat(resolved); statErr == nil {
 			return readFileAsContext(resolved)
 		}
+
 		return nil, fmt.Errorf("file not found: %s", req.Path)
 	}
 
@@ -73,6 +77,7 @@ func (fr *FallbackSource) FileDiff(req FileDiffRequest) ([]DiffLine, error) {
 	if err != nil {
 		return lines, fmt.Errorf("fallback file diff %s: %w", req.Path, err)
 	}
+
 	if len(lines) > 0 {
 		return lines, nil
 	}
@@ -85,11 +90,12 @@ func (fr *FallbackSource) FileDiff(req FileDiffRequest) ([]DiffLine, error) {
 	if _, statErr := os.Stat(resolved); statErr == nil {
 		return readFileAsContext(resolved)
 	}
+
 	return lines, nil // file doesn't exist on disk, return empty result
 }
 
 // matchesAnyEntry returns true if any entry in the list matches the given pattern.
-// checks exact match, suffix match (e.g. "plan.md" matches "docs/plans/plan.md"),
+// Checks exact match, suffix match (e.g. "plan.md" matches "docs/plans/plan.md"),
 // and resolved-relative match (e.g. absolute "/repo/README.md" matches relative "README.md").
 func (fr *FallbackSource) matchesAnyEntry(entries []FileEntry, pattern string) bool {
 	for _, e := range entries {
@@ -97,6 +103,7 @@ func (fr *FallbackSource) matchesAnyEntry(entries []FileEntry, pattern string) b
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -107,6 +114,7 @@ func (fr *FallbackSource) isOnlyFile(file string) bool {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -134,23 +142,24 @@ func MatchesOnly(workDir, file, pattern string) bool {
 	return file == pattern || strings.HasSuffix(file, "/"+pattern)
 }
 
-// resolvePath resolves a path against a base directory. absolute paths are returned as-is.
+// resolvePath resolves a path against a base directory. Absolute paths are returned as-is.
 func resolvePath(base, path string) string {
 	if filepath.IsAbs(path) {
 		return path
 	}
+
 	return filepath.Join(base, path)
 }
 
 // FileReader is a standalone DiffSource for use when no git repo is available.
-// it reads --only files directly from disk and presents them as all-context lines.
+// It reads --only files directly from disk and presents them as all-context lines.
 type FileReader struct {
 	files   []string
 	workDir string
 }
 
 // NewFileReader creates a FileReader that reads the given files from disk.
-// relative paths are resolved against workDir.
+// Relative paths are resolved against workDir.
 func NewFileReader(files []string, workDir string) *FileReader {
 	return &FileReader{files: files, workDir: workDir}
 }
@@ -160,17 +169,21 @@ func (r *FileReader) ChangedFiles(_ string, _ bool) ([]FileEntry, error) {
 	if len(r.files) == 0 {
 		return nil, nil
 	}
+
 	result := make([]FileEntry, 0, len(r.files))
 	for _, f := range r.files {
 		resolved := resolvePath(r.workDir, f)
 		if _, err := os.Stat(resolved); err != nil {
 			continue // skip files that don't exist
 		}
+
 		result = append(result, FileEntry{Path: resolved})
 	}
+
 	if len(result) == 0 {
 		return nil, nil
 	}
+
 	return result, nil
 }
 
@@ -178,6 +191,7 @@ func (r *FileReader) ChangedFiles(_ string, _ bool) ([]FileEntry, error) {
 // req fields other than Path are ignored - FileReader is a context-only source with no hunks.
 func (r *FileReader) FileDiff(req FileDiffRequest) ([]DiffLine, error) {
 	resolved := resolvePath(r.workDir, req.Path)
+
 	return readFileAsContext(resolved)
 }
 
@@ -198,6 +212,7 @@ func readReaderAsContext(r io.Reader) ([]DiffLine, error) {
 	if err != nil && !errors.Is(err, io.EOF) {
 		return nil, readerContextError{op: "read", err: err}
 	}
+
 	if slices.Contains(probe, byte(0)) {
 		return []DiffLine{{OldNum: 1, NewNum: 1, Content: BinaryPlaceholder, ChangeType: ChangeContext, IsBinary: true}}, nil
 	}
@@ -215,12 +230,15 @@ func readReaderAsContext(r io.Reader) ([]DiffLine, error) {
 			ChangeType: ChangeContext,
 		})
 	}
+
 	if err := scanner.Err(); err != nil {
 		if errors.Is(err, bufio.ErrTooLong) {
 			return []DiffLine{tooLongPlaceholder()}, nil
 		}
+
 		return nil, readerContextError{op: "scan", err: err}
 	}
+
 	return lines, nil
 }
 
@@ -230,22 +248,24 @@ func tooLongPlaceholder() DiffLine {
 }
 
 // readFileAsContext reads a file from disk and returns all lines as context DiffLines.
-// each line gets ChangeContext type with both OldNum and NewNum set to the 1-based line number.
+// Each line gets ChangeContext type with both OldNum and NewNum set to the 1-based line number.
 // binary files (detected by null bytes in the first 8KB) return a single placeholder line.
-// handles broken symlinks, non-regular files, binary detection, and error unwrapping.
+// Handles broken symlinks, non-regular files, binary detection, and error unwrapping.
 func readFileAsContext(path string) ([]DiffLine, error) {
 	info, err := os.Stat(path)
 	if err != nil {
 		// broken symlink: lstat succeeds (symlink entry exists) but stat fails because target is gone.
-		// only treat as broken symlink when target is actually missing (ENOENT), not for other errors
+		// Only treat as broken symlink when target is actually missing (ENOENT), not for other errors
 		// like permission denied or I/O errors - those should propagate as real errors.
 		if os.IsNotExist(err) {
 			if linfo, lErr := os.Lstat(path); lErr == nil && linfo.Mode()&os.ModeSymlink != 0 {
 				return []DiffLine{{OldNum: 1, NewNum: 1, Content: "(broken symlink)", ChangeType: ChangeContext, IsPlaceholder: true}}, nil
 			}
 		}
+
 		return nil, fmt.Errorf("stat file %s: %w", path, err)
 	}
+
 	if !info.Mode().IsRegular() {
 		return []DiffLine{{OldNum: 1, NewNum: 1, Content: "(not a regular file)", ChangeType: ChangeContext, IsPlaceholder: true}}, nil
 	}
@@ -254,6 +274,7 @@ func readFileAsContext(path string) ([]DiffLine, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read file %s: %w", path, err)
 	}
+
 	defer f.Close()
 
 	lines, err := readReaderAsContext(f)
@@ -261,8 +282,10 @@ func readFileAsContext(path string) ([]DiffLine, error) {
 		if ctxErr, ok := errors.AsType[readerContextError](err); ok {
 			return nil, fmt.Errorf("%s file %s: %w", ctxErr.op, path, ctxErr.err)
 		}
+
 		return nil, fmt.Errorf("read file %s: %w", path, err)
 	}
+
 	return lines, nil
 }
 
@@ -273,15 +296,19 @@ func ReadFileAsAdded(path string) ([]DiffLine, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	// single-line placeholders (broken symlink, non-regular, binary, too-long lines) are returned as-is
 	// but with OldNum zeroed because "added" file placeholders should not show old line numbers
 	if len(lines) == 1 && (lines[0].IsBinary || lines[0].IsPlaceholder) {
 		lines[0].OldNum = 0
+
 		return lines, nil
 	}
+
 	for i := range lines {
 		lines[i].ChangeType = ChangeAdd
 		lines[i].OldNum = 0
 	}
+
 	return lines, nil
 }

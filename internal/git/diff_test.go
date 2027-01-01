@@ -73,6 +73,7 @@ func TestParseUnifiedDiff_SimpleRemove(t *testing.T) {
 		case ChangeContext, ChangeDivider:
 		}
 	}
+
 	assert.Equal(t, 3, removals, "expected 3 removed lines")
 	assert.Equal(t, 1, additions, "expected 1 added line")
 }
@@ -92,6 +93,7 @@ func TestParseUnifiedDiff_MultiHunk(t *testing.T) {
 			dividers = append(dividers, l.Content)
 		}
 	}
+
 	assert.Equal(t, []string{"⋯ 1 line ⋯", "⋯ 5 lines ⋯"}, dividers, "expected leading + between-hunks dividers")
 
 	// verify additions in both hunks
@@ -101,6 +103,7 @@ func TestParseUnifiedDiff_MultiHunk(t *testing.T) {
 			additions = append(additions, l.Content)
 		}
 	}
+
 	assert.Equal(t, []string{`import "os"`, "    os.Exit(0)"}, additions)
 }
 
@@ -141,7 +144,7 @@ func TestParseUnifiedDiff_GapLabels(t *testing.T) {
 				"@@ -5,0 +6,2 @@\n+x\n+y\n" +
 				"@@ -10,3 +12,3 @@\n p\n-q\n+Q\n z\n",
 			// leading: lines 1..4 before first hunk = 4 lines.
-			// between: prior hunk inserts between old lines 5 and 6 (prevOldEnd=6), next at 10 -> gap=4.
+			// Between: prior hunk inserts between old lines 5 and 6 (prevOldEnd=6), next at 10 -> gap=4.
 			dividers: []string{"⋯ 4 lines ⋯", "⋯ 4 lines ⋯"},
 		},
 		{
@@ -200,6 +203,7 @@ func TestParseUnifiedDiff_GapLabels(t *testing.T) {
 					got = append(got, l.Content)
 				}
 			}
+
 			assert.Equal(t, tc.dividers, got)
 		})
 	}
@@ -207,7 +211,7 @@ func TestParseUnifiedDiff_GapLabels(t *testing.T) {
 
 // TestParseUnifiedDiff_TrailingDivider covers trailing divider emission driven
 // by the totalOldLines parameter - the caller-supplied total line count of the
-// pre-change file. 0 (unknown) skips the trailing divider. positive values emit
+// pre-change file. 0 (unknown) skips the trailing divider. Positive values emit
 // a divider only when the last hunk does not reach EOF.
 func TestParseUnifiedDiff_TrailingDivider(t *testing.T) {
 	tests := []struct {
@@ -252,7 +256,7 @@ func TestParseUnifiedDiff_TrailingDivider(t *testing.T) {
 			raw: "--- a\n+++ b\n" +
 				"@@ -5,2 +5,2 @@\n a\n+b\n-z\n" +
 				"@@ -15,2 +15,2 @@\n c\n+d\n-z\n",
-			// leading: 4 lines. between: prevOldEnd=7, next=15 -> 8. trailing: prevOldEnd=17, total=50 -> 34.
+			// leading: 4 lines. Between: prevOldEnd=7, next=15 -> 8. Trailing: prevOldEnd=17, total=50 -> 34.
 			totalOldLines: 50,
 			wantDividers:  []string{"⋯ 4 lines ⋯", "⋯ 8 lines ⋯", "⋯ 34 lines ⋯"},
 		},
@@ -312,6 +316,7 @@ func TestParseUnifiedDiff_TrailingDivider(t *testing.T) {
 					got = append(got, l.Content)
 				}
 			}
+
 			assert.Equal(t, tc.wantDividers, got)
 		})
 	}
@@ -634,6 +639,7 @@ func TestGit_FileDiff_UntrackedRename(t *testing.T) {
 			ctx++
 		}
 	}
+
 	assert.Equal(t, 4, ctx, "rename diff keeps surrounding lines as context")
 }
 
@@ -709,7 +715,7 @@ func TestGit_UntrackedRenames_NoCommits(t *testing.T) {
 
 	writeFile(t, dir, "fresh.txt", "hello\n")
 
-	// must not error on the missing index. no commits means no rename is possible
+	// must not error on the missing index. No commits means no rename is possible
 	renames, err := g.UntrackedRenames([]string{"fresh.txt"})
 	require.NoError(t, err)
 	assert.Empty(t, renames)
@@ -725,7 +731,7 @@ func TestGit_UntrackedRenames_RealErrorNotSwallowed(t *testing.T) {
 	err := os.Rename(filepath.Join(dir, "old.txt"), filepath.Join(dir, "new.txt"))
 	require.NoError(t, err)
 
-	// force temp-index creation to fail with ENOENT (missing TMPDIR). the index
+	// force temp-index creation to fail with ENOENT (missing TMPDIR). The index
 	// itself exists, so this must propagate as a real error rather than be treated
 	// as the fresh-repo no-index case and silently disable detection.
 	t.Setenv("TMPDIR", filepath.Join(dir, "no-such-tmpdir"))
@@ -758,6 +764,7 @@ func TestGit_FileDiff(t *testing.T) {
 		case ChangeRemove, ChangeDivider:
 		}
 	}
+
 	assert.True(t, hasAdd, "expected addition lines")
 	assert.True(t, hasCtx, "expected context lines")
 }
@@ -783,6 +790,7 @@ func TestParseUnifiedDiff_LongLine(t *testing.T) {
 			hasAdd = true
 		}
 	}
+
 	assert.True(t, hasAdd, "should parse the long added line")
 }
 
@@ -993,6 +1001,7 @@ func TestGit_FileDiff_BinaryFile(t *testing.T) {
 	for i := range binData {
 		binData[i] = byte(i % 256)
 	}
+
 	err := os.WriteFile(filepath.Join(dir, "image.png"), binData, 0o600)
 	require.NoError(t, err)
 	gitCmd(t, dir, "add", "image.png")
@@ -1003,6 +1012,7 @@ func TestGit_FileDiff_BinaryFile(t *testing.T) {
 	for i := range binData2 {
 		binData2[i] = byte((i * 3) % 256)
 	}
+
 	err = os.WriteFile(filepath.Join(dir, "image.png"), binData2, 0o600)
 	require.NoError(t, err)
 
@@ -1031,6 +1041,7 @@ func TestGit_FileDiff_NewBinaryFile(t *testing.T) {
 	for i := range binData {
 		binData[i] = byte(i % 256)
 	}
+
 	err := os.WriteFile(filepath.Join(dir, "new.bin"), binData, 0o600)
 	require.NoError(t, err)
 	gitCmd(t, dir, "add", "new.bin")
@@ -1073,6 +1084,7 @@ func TestGit_ChangedFiles_IncludesBinary(t *testing.T) {
 	for i := range binData {
 		binData[i] = byte(i % 256)
 	}
+
 	err := os.WriteFile(filepath.Join(dir, "data.bin"), binData, 0o600)
 	require.NoError(t, err)
 	gitCmd(t, dir, "add", "data.bin")
@@ -1265,7 +1277,6 @@ func commitInfos(t *testing.T, out string) []CommitInfo {
 }
 
 func TestParseLog_commitInfo(t *testing.T) {
-
 	t.Run("empty output returns nil", func(t *testing.T) {
 		assert.Empty(t, commitInfos(t, readFixture(t, "gitlog_empty.txt")))
 	})
@@ -1525,6 +1536,7 @@ func readFixture(t *testing.T, name string) string {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join("testdata", name)) //nolint:gosec // test fixture path
 	require.NoError(t, err)
+
 	return string(data)
 }
 
@@ -1534,6 +1546,7 @@ func setupTestRepo(t *testing.T) string {
 	gitCmd(t, dir, "init")
 	gitCmd(t, dir, "config", "user.email", "test@test.com")
 	gitCmd(t, dir, "config", "user.name", "Test")
+
 	return dir
 }
 
@@ -1563,6 +1576,7 @@ func changeContents(lines []DiffLine) (added, removed []string) {
 		case ChangeContext, ChangeDivider:
 		}
 	}
+
 	return added, removed
 }
 
@@ -1747,12 +1761,13 @@ func TestGit_FileDiff_SmallContext(t *testing.T) {
 	g := NewGit(dir)
 
 	// build a 20-line file, commit, then change line 10.
-	// with contextLines=2 the diff should contain exactly one removed line,
+	// With contextLines=2 the diff should contain exactly one removed line,
 	// one added line, and 4 context lines (2 above, 2 below).
 	var sb strings.Builder
 	for i := 1; i <= 20; i++ {
 		fmt.Fprintf(&sb, "line %d\n", i)
 	}
+
 	writeFile(t, dir, "big.txt", sb.String())
 	gitCmd(t, dir, "add", "big.txt")
 	gitCmd(t, dir, "commit", "-m", "initial")
@@ -1763,8 +1778,10 @@ func TestGit_FileDiff_SmallContext(t *testing.T) {
 			fmt.Fprintf(&sb, "line %d CHANGED\n", i)
 			continue
 		}
+
 		fmt.Fprintf(&sb, "line %d\n", i)
 	}
+
 	writeFile(t, dir, "big.txt", sb.String())
 
 	lines, err := g.FileDiff(FileDiffRequest{Path: "big.txt", ContextLines: 2})
@@ -1781,6 +1798,7 @@ func TestGit_FileDiff_SmallContext(t *testing.T) {
 			ctx++
 		}
 	}
+
 	assert.Equal(t, 1, removes, "expected exactly 1 removed line at contextLines=2")
 	assert.Equal(t, 1, adds, "expected exactly 1 added line at contextLines=2")
 	assert.Equal(t, 4, ctx, "expected 4 context lines (2 above + 2 below) at contextLines=2")
@@ -1795,6 +1813,7 @@ func TestGit_FileDiff_SmallContext(t *testing.T) {
 			fullCtx++
 		}
 	}
+
 	assert.Equal(t, 19, fullCtx, "expected 19 context lines with full-file context")
 }
 
@@ -1841,6 +1860,7 @@ func TestGit_FileDiffLiteralPathspec(t *testing.T) {
 			if tt.posixOnly && runtime.GOOS == "windows" {
 				t.Skip("filenames containing ':' or '*' are not valid on windows")
 			}
+
 			dir := setupTestRepo(t)
 			writeFile(t, dir, tt.decoy, "one\n")
 			writeFile(t, dir, tt.magic, "one\n")
@@ -1886,6 +1906,7 @@ func TestGit_ChangedFileWithMagicNameRoundTrips(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("filenames containing ':' are not valid on windows")
 	}
+
 	dir := setupTestRepo(t)
 	writeFile(t, dir, "f.txt", "one\n")
 	writeFile(t, dir, ":(top)f.txt", "one\n")
@@ -1984,6 +2005,7 @@ func TestGit_ChangedFiles_mergeConflict(t *testing.T) {
 	for _, l := range lines {
 		body.WriteString(l.Content + "\n")
 	}
+
 	assert.Contains(t, body.String(), "<<<<<<< HEAD")
 	assert.Contains(t, body.String(), ">>>>>>> feature")
 }

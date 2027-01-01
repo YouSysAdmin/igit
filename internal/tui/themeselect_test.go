@@ -25,11 +25,13 @@ func (tc *testThemeCatalog) Entries() ([]ThemeEntry, error) { return tc.entries,
 
 func (tc *testThemeCatalog) Resolve(name string) (ThemeSpec, bool) {
 	spec, ok := tc.themes[name]
+
 	return spec, ok
 }
 
 func (tc *testThemeCatalog) Persist(name string) error {
 	tc.persisted = append(tc.persisted, name)
+
 	return nil
 }
 
@@ -84,6 +86,7 @@ func newTestThemeCatalog() *testThemeCatalog {
 			ChromaStyle: "nord",
 		},
 	}
+
 	return &testThemeCatalog{entries: entries, themes: themes}
 }
 
@@ -125,6 +128,7 @@ func TestCancelThemeSelect_restoresOriginalTheme(t *testing.T) {
 		HighlightLinesFunc: func(string, []git.DiffLine) []string { return nil },
 		SetStyleFunc: func(s string) bool {
 			currentStyle = s
+
 			return true
 		},
 		StyleNameFunc: func() string { return currentStyle },
@@ -152,9 +156,9 @@ func TestCancelThemeSelect_restoresOriginalTheme(t *testing.T) {
 }
 
 // TestModel_CancelThemeSelect_InvalidatesAnnotationRows mirrors
-// TestModel_ApplyTheme_InvalidatesAnnotationRows. previewing a theme applies it
+// TestModel_ApplyTheme_InvalidatesAnnotationRows. Previewing a theme applies it
 // (which invalidates and then re-fills rowCache with preview-styled rows), but
-// cancel restores resolver/renderer to the original. without explicit
+// cancel restores resolver/renderer to the original. Without explicit
 // invalidation, cached rows would carry the preview theme's AnnotationInline
 // bytes after restore, producing stale themed annotation output on next render.
 func TestModel_CancelThemeSelect_InvalidatesAnnotationRows(t *testing.T) {
@@ -198,6 +202,7 @@ func TestPreviewThemeByName_appliesTheme(t *testing.T) {
 		HighlightLinesFunc: func(string, []git.DiffLine) []string { return nil },
 		SetStyleFunc: func(s string) bool {
 			currentStyle = s
+
 			return true
 		},
 		StyleNameFunc: func() string { return currentStyle },
@@ -256,6 +261,7 @@ func TestConfirmThemeByName_appliesAndPersists(t *testing.T) {
 		HighlightLinesFunc: func(string, []git.DiffLine) []string { return nil },
 		SetStyleFunc: func(s string) bool {
 			currentStyle = s
+
 			return true
 		},
 		StyleNameFunc: func() string { return currentStyle },
@@ -321,6 +327,7 @@ func TestApplyTheme_invalidChromaStyleKeepsPreviousHighlightingStyle(t *testing.
 	highlighter := &mocks.SyntaxHighlighterMock{
 		HighlightLinesFunc: func(string, []git.DiffLine) []string {
 			highlightCalls++
+
 			return []string{"highlighted"}
 		},
 		SetStyleFunc:  func(string) bool { return false },

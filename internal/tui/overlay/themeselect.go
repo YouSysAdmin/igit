@@ -41,6 +41,7 @@ func (t *themeSelectOverlay) applyFilter() {
 			t.entries = append(t.entries, item)
 		}
 	}
+
 	t.reset(len(t.entries))
 }
 
@@ -73,6 +74,7 @@ func (t *themeSelectOverlay) formatEntry(item ThemeItem, width int, selected boo
 	if selected {
 		resetAfterSwatch = string(resolver.Color(style.ColorKeySelectedFg))
 	}
+
 	switch {
 	case item.Local:
 		swatch = swatchText(string(resolver.Color(style.ColorKeyMutedFg)), "◇", resetAfterSwatch)
@@ -100,6 +102,7 @@ func (t *themeSelectOverlay) formatEntry(item ThemeItem, width int, selected boo
 	if normal == "" {
 		return "  " + swatch + " " + name
 	}
+
 	return "  " + swatch + " " + normal + name + string(style.ResetFg)
 }
 
@@ -129,6 +132,7 @@ func (t *themeSelectOverlay) handleKey(msg tea.KeyMsg, action keymap.Action) Out
 		if t.filter == "" {
 			return Outcome{Kind: OutcomeThemeCanceled}
 		}
+
 		t.filter = ""
 		t.applyFilter()
 
@@ -177,13 +181,17 @@ func (t *themeSelectOverlay) handleMouse(msg tea.MouseMsg) Outcome {
 func (t *themeSelectOverlay) previewOutcome() Outcome {
 	if len(t.entries) == 0 {
 		t.lastPreviewedName = ""
+
 		return Outcome{Kind: OutcomeNone}
 	}
+
 	name := t.entries[t.cursor].Name
 	if name == t.lastPreviewedName {
 		return Outcome{Kind: OutcomeNone}
 	}
+
 	t.lastPreviewedName = name
+
 	return Outcome{Kind: OutcomeThemePreview, ThemeChoice: &ThemeChoice{Name: name}}
 }
 
@@ -192,9 +200,11 @@ func swatchText(fg, text, resetAfter string) string {
 	if fg == "" {
 		return text
 	}
+
 	reset := string(style.ResetFg)
 	if resetAfter != "" {
 		reset = resetAfter
 	}
+
 	return fg + text + reset
 }

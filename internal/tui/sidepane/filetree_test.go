@@ -20,6 +20,7 @@ func fileEntries(paths ...string) []git.FileEntry {
 	for i, p := range paths {
 		entries[i] = git.FileEntry{Path: p}
 	}
+
 	return entries
 }
 
@@ -147,6 +148,7 @@ func TestFileTree_ToggleFilter(t *testing.T) {
 			assert.True(t, annotated[e.path], "file %s should be annotated", e.path)
 		}
 	}
+
 	assert.Equal(t, 2, fileCount)
 
 	// toggle back
@@ -159,6 +161,7 @@ func TestFileTree_ToggleFilter(t *testing.T) {
 			fileCount++
 		}
 	}
+
 	assert.Equal(t, 3, fileCount)
 }
 
@@ -208,6 +211,7 @@ func TestFileTree_UnreviewedAdvancePreservesVisibleRow(t *testing.T) {
 	for range 7 {
 		ft.Move(MotionDown)
 	}
+
 	ft.EnsureVisible(5)
 	ft.Move(MotionUp)
 	ft.Move(MotionUp)
@@ -355,6 +359,7 @@ func TestFileTree_RefreshFilter(t *testing.T) {
 			fileCount++
 		}
 	}
+
 	assert.Equal(t, 1, fileCount)
 
 	// refresh with a.go and c.go annotated - c.go should now appear
@@ -365,6 +370,7 @@ func TestFileTree_RefreshFilter(t *testing.T) {
 			fileCount++
 		}
 	}
+
 	assert.Equal(t, 2, fileCount)
 }
 
@@ -383,6 +389,7 @@ func TestFileTree_RefreshFilterNoAnnotations(t *testing.T) {
 			fileCount++
 		}
 	}
+
 	assert.Equal(t, 2, fileCount)
 }
 
@@ -414,6 +421,7 @@ func TestFileTree_RefreshFilterNotActive(t *testing.T) {
 			fileCount++
 		}
 	}
+
 	assert.Equal(t, 2, fileCount, "all files should remain visible")
 }
 
@@ -703,6 +711,7 @@ func TestFileTree_RenderTruncatesLongFileNames(t *testing.T) {
 			break
 		}
 	}
+
 	require.NotEmpty(t, fileLine, "should find the .md file entry")
 	assert.Contains(t, fileLine, "…", "long filename should be truncated with ellipsis")
 	assert.LessOrEqual(t, lipgloss.Width(fileLine), 30, "file entry should not exceed pane width")
@@ -940,6 +949,7 @@ func TestFileTree_ScrollState(t *testing.T) {
 		for i := range paths {
 			paths[i] = fmt.Sprintf("pkg/file-%02d.go", i)
 		}
+
 		ft := NewFileTree(fileEntries(paths...))
 		ft.Move(MotionLast)
 		// offset is stale until EnsureVisible runs
@@ -957,6 +967,7 @@ func TestFileTree_ScrollState(t *testing.T) {
 		for i := range paths {
 			paths[i] = fmt.Sprintf("pkg/file-%02d.go", i)
 		}
+
 		ft := NewFileTree(fileEntries(paths...))
 		ft.Move(MotionLast)
 

@@ -28,6 +28,7 @@ func applyTo(t *testing.T, g *Git, spec DiffSpec, op LineOp, want ...string) err
 			indices = append(indices, i)
 		}
 	}
+
 	require.Len(t, indices, len(want), raw)
 
 	return g.ApplyLines(t.Context(), LineRequest{Raw: raw, Path: spec.Path, Indices: indices, Op: op})
@@ -109,6 +110,7 @@ func TestStagingDiff_userConfigDoesNotChangeTheFormat(t *testing.T) {
 	for _, name := range []string{"diff.suppressBlankEmpty", "diff.noprefix"} {
 		gitRun(t, dir, "config", name, "true")
 	}
+
 	writeRepoFile(t, dir, "f", "a\n\nB\nc\n")
 
 	require.NoError(t, applyTo(t, g, DiffSpec{Path: "f"}, StageLines, "-b", "+B"))
@@ -220,6 +222,7 @@ func TestApplyLines_randomSelections(t *testing.T) {
 				after = append(after, line)
 			}
 		}
+
 		writeRepoFile(t, dir, "f", text(before))
 		gitRun(t, dir, "add", "f")
 		writeRepoFile(t, dir, "f", text(after))
@@ -232,6 +235,7 @@ func TestApplyLines_randomSelections(t *testing.T) {
 		if rnd.IntN(2) == 0 {
 			op, want = DiscardLines, slices.Clone(after)
 		}
+
 		var indices []int
 		for i, line := range p.Lines() {
 			if !line.IsChange() || rnd.IntN(2) == 0 {
@@ -247,6 +251,7 @@ func TestApplyLines_randomSelections(t *testing.T) {
 			at := slices.Index(want, line.Content[1:])
 			want = slices.Delete(want, at, at+1)
 		}
+
 		if len(indices) == 0 {
 			continue
 		}
@@ -256,6 +261,7 @@ func TestApplyLines_randomSelections(t *testing.T) {
 		if op == DiscardLines {
 			got = readFile(t, g, "f")
 		}
+
 		assert.ElementsMatch(t, want, strings.Fields(got), "op %v, selected %v of\n%s", op, indices, raw)
 	}
 }
