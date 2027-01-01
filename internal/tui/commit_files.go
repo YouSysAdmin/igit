@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -452,7 +453,7 @@ func (c *CommitModel) handleFilesKey(action keymap.Action) tea.Cmd {
 // action the branches tab owns says so instead of claiming it does not exist.
 func unavailableHere(action keymap.Action) string {
 	if branchTabActions[action] {
-		return string(action) + " works on the branches tab"
+		return strings.ReplaceAll(string(action), "_", " ") + " works on the Branches tab"
 	}
 
 	return "commit mode: " + string(action) + " is not implemented yet"
@@ -682,9 +683,13 @@ func (c *CommitModel) handleResolveMenu(choice string) (tea.Cmd, bool) {
 	return nil, false
 }
 
-// handleOverlayKey routes keys into the open overlay and acts on its outcome.
+// handleOverlayKey routes a key into the open overlay.
 func (c *CommitModel) handleOverlayKey(msg tea.KeyMsg, action keymap.Action) tea.Cmd {
-	out := c.overlay.HandleKey(msg, action)
+	return c.handleOverlayOutcome(c.overlay.HandleKey(msg, action))
+}
+
+// handleOverlayOutcome acts on what a key or a click did in the open overlay.
+func (c *CommitModel) handleOverlayOutcome(out overlay.Outcome) tea.Cmd {
 	switch out.Kind {
 	case overlay.OutcomeMenuChosen:
 		return c.handleMenuChoice(out.MenuChoice)

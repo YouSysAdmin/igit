@@ -22,9 +22,7 @@ func (c *CommitModel) handleMouse(msg tea.MouseMsg) tea.Cmd {
 			return cmd
 		}
 
-		c.overlay.HandleMouse(msg)
-
-		return nil
+		return c.handleOverlayOutcome(c.overlay.HandleMouse(msg))
 	}
 
 	if !c.ready {
@@ -55,17 +53,21 @@ func (c *CommitModel) handleMouse(msg tea.MouseMsg) tea.Cmd {
 	case tea.MouseButtonWheelUp:
 		return c.moveSide(keymap.ActionUp)
 	case tea.MouseButtonLeft:
-		return c.sideClick(msg.Y)
+		return c.sideClick(msg.X, msg.Y)
 	}
 
 	return nil
 }
 
-// sideClick selects the side pane row under y: row 0 is the top border, then
-// the tab strip and its spacer, so list rows start at y == 1+sideHeaderRows and
-// are offset by the scroll position. The bottom border and the status bar lie
-// past the visible rows and select nothing.
-func (c *CommitModel) sideClick(y int) tea.Cmd {
+// sideClick switches to the tab under the pointer or selects the list row under
+// it: row 0 is the top border, then the tab strip and its spacer, so list rows
+// start at y == 1+sideHeaderRows and are offset by the scroll position. The
+// bottom border and the status bar lie past the visible rows and select nothing.
+func (c *CommitModel) sideClick(x, y int) tea.Cmd {
+	if y == 1 {
+		return c.clickTab(x - 1) // the left border takes one column
+	}
+
 	row := y - (1 + sideHeaderRows)
 	if row < 0 || row >= c.listRows() {
 		return nil
@@ -81,4 +83,20 @@ func (c *CommitModel) sideClick(y int) tea.Cmd {
 	l.EnsureVisible(c.listRows())
 
 	return c.loadSelected()
+}
+
+// clickTab opens the tab drawn at column x of the strip. A drilled-in entry
+// shows its title there instead, which is not clickable.
+func (c *CommitModel) clickTab(x int) tea.Cmd {
+	if c.hist.detail != nil {
+		return nil
+	}
+
+	for _, l := range c.tabLabels(c.sideWidth()) {
+		if x >= l.from && x < l.to && l.target != c.tab {
+			return c.switchTab(l.target)
+		}
+	}
+
+	return nil
 }

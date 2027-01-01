@@ -973,7 +973,7 @@ func TestLatinKey(t *testing.T) {
 		"alt+п": "alt+g", "alt+П": "alt+G",
 		"日": "日",
 	} {
-		assert.Equal(t, want, latinKey(in), "latinKey(%q)", in)
+		assert.Equal(t, want, LatinKey(in), "LatinKey(%q)", in)
 	}
 }
 

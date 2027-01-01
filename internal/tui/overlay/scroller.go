@@ -56,9 +56,9 @@ func (s *scroller) handleScrollKey(msg tea.KeyMsg, action keymap.Action) bool {
 		s.scrollBy(half)
 	case action == keymap.ActionHalfPageUp:
 		s.scrollBy(-half)
-	case action == keymap.ActionHome || msg.String() == "g":
+	case action == keymap.ActionHome || keymap.LatinKey(msg.String()) == "g":
 		s.offset = 0
-	case action == keymap.ActionEnd || msg.String() == "G":
+	case action == keymap.ActionEnd || keymap.LatinKey(msg.String()) == "G":
 		s.offset = scrollEndSentinel
 	case msg.Type == tea.KeyDown:
 		s.scrollBy(1)

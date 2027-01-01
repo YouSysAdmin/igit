@@ -246,7 +246,7 @@ func (m Model) handleQuitWithPlan() (tea.Model, bool) {
 func (m Model) handleStageQuitKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	m.stage.confirmQuit = false
 	m.stage.hint = ""
-	if msg.String() == "y" {
+	if keymap.LatinKey(msg.String()) == "y" {
 		return m, tea.Quit
 	}
 

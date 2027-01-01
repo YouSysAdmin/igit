@@ -68,11 +68,12 @@ var layoutAlias = map[rune]rune{
 	'ת': ',', 'ץ': '.',
 }
 
-// latinKey returns the Latin QWERTY equivalent of a key a non-Latin layout
+// LatinKey returns the Latin QWERTY equivalent of a key a non-Latin layout
 // produced: a single character, alone or under alt. Every other key is returned
-// unchanged. Ctrl needs no help, a terminal sends the
-// same control byte whatever the layout.
-func latinKey(key string) string {
+// unchanged. Ctrl needs no help, a terminal sends the same control byte whatever
+// the layout. Resolve applies it on its own. Prompts that compare a key with a
+// fixed letter call it themselves.
+func LatinKey(key string) string {
 	char, alt := strings.CutPrefix(key, "alt+")
 	r, size := utf8.DecodeRuneInString(char)
 	latin, ok := layoutAlias[r]

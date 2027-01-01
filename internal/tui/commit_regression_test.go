@@ -206,7 +206,7 @@ func TestCommitModel_KeysOfAnotherTabExplainThemselves(t *testing.T) {
 		for _, k := range []string{"g", "o", "m", "r", "U"} {
 			press(t, c, k)
 			assert.False(t, c.overlay.Active(), "%s on tab %s", k, tab)
-			assert.Contains(t, c.hint, "works on the branches tab")
+			assert.Contains(t, c.hint, "works on the Branches tab")
 		}
 
 		shown := c.diff.file.name

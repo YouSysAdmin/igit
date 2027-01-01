@@ -343,7 +343,8 @@ Terminals send `ctrl+enter` as plain `enter`, so igit cannot bind it and warns
 when the file tries.
 
 Letters are matched by their position on a Latin layout, alone or with `alt`,
-so the bindings work while a Cyrillic layout is active.
+so the bindings, menu shortcuts and y/n questions work while a Cyrillic layout is
+active.
 
 `igit --dump-keys` writes the current set in exactly this format, so it is the
 quickest way to start a custom file:

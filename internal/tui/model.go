@@ -1267,7 +1267,7 @@ func (m Model) applyReloadCleanup() {
 
 func (m Model) handlePendingReload(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	m.reload.pending = false
-	if msg.String() == "y" {
+	if keymap.LatinKey(msg.String()) == "y" {
 		m.applyReloadCleanup()
 		m.reload.hint = "Reloaded"
 		cmd := m.triggerReload()

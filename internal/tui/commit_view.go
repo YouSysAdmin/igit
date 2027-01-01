@@ -144,32 +144,71 @@ func (c *CommitModel) tabsHeader(width int) string {
 		return res.Style(style.StyleKeyDirEntry).Render(" " + sidepane.TruncateRight(d.title, max(width-4, 4)))
 	}
 
-	inner := max(width-2, 1) // the borders take one column each
-	for _, pad := range []string{" ", ""} {
-		if strip := c.tabStrip(pad); lipgloss.Width(strip) <= inner {
-			return strip
+	plain, active := res.Style(style.StyleKeyFileEntry), res.Style(style.StyleKeyFileSelected)
+	var strip strings.Builder
+	for _, l := range c.tabLabels(width) {
+		st := plain
+		if l.active {
+			st = active
 		}
+
+		strip.WriteString(" " + st.Render(l.text))
 	}
 
-	label := sidepane.TruncateRight(c.tab.String(), max(inner-5, 1))
-
-	return " " + res.Style(style.StyleKeyFileEntry).Render("<") + res.Style(style.StyleKeyFileSelected).Render(" "+label+" ") + res.Style(style.StyleKeyFileEntry).Render(">")
+	return strip.String()
 }
 
-// tabStrip renders every tab label with the given inner padding.
-func (c *CommitModel) tabStrip(pad string) string {
-	res := c.diff.resolver
-	parts := make([]string, 0, int(tabCount))
-	for t := range tabCount {
-		label := pad + t.String() + pad
-		if t == c.tab {
-			parts = append(parts, res.Style(style.StyleKeyFileSelected).Render(label))
-		} else {
-			parts = append(parts, res.Style(style.StyleKeyFileEntry).Render(label))
+// tabLabel is one piece of the tab strip: its text, the tab a click on it opens
+// and the columns it takes inside the pane.
+type tabLabel struct {
+	text     string
+	target   commitTab
+	active   bool
+	from, to int
+}
+
+// tabLabels lays the strip out for a pane width columns wide: padded labels,
+// bare labels, or the active tab between < and >, whichever fits first. Every
+// piece follows one blank column. Both drawing and clicks go by it.
+func (c *CommitModel) tabLabels(width int) []tabLabel {
+	inner := max(width-2, 1) // the borders take one column each
+	for _, pad := range []string{" ", ""} {
+		labels := make([]tabLabel, 0, int(tabCount))
+		for t := range tabCount {
+			labels = append(labels, tabLabel{text: pad + t.String() + pad, target: t, active: t == c.tab})
+		}
+
+		if placeLabels(labels) <= inner {
+			return labels
 		}
 	}
 
-	return " " + strings.Join(parts, " ")
+	labels := []tabLabel{
+		{text: "<", target: c.tab.prev()},
+		{text: sidepane.TruncateRight(c.tab.String(), max(inner-5, 1)), target: c.tab, active: true},
+		{text: ">", target: c.tab.next()},
+	}
+	placeLabels(labels)
+
+	// one column is hard to hit, the blanks around a marker belong to it
+	for _, i := range []int{0, 2} {
+		labels[i].from--
+		labels[i].to++
+	}
+
+	return labels
+}
+
+// placeLabels fills in the columns of labels and returns the width of the strip.
+func placeLabels(labels []tabLabel) int {
+	x := 0
+	for i := range labels {
+		labels[i].from = x + 1
+		x = labels[i].from + lipgloss.Width(labels[i].text)
+		labels[i].to = x
+	}
+
+	return x
 }
 
 func (c *CommitModel) emptyListText() string {

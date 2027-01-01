@@ -38,20 +38,11 @@ func (c *confirmOverlay) handleKey(msg tea.KeyMsg, action keymap.Action) Outcome
 		return Outcome{Kind: OutcomeClosed}
 	}
 
-	switch msg.Type { //nolint:exhaustive // only enter and runes matter, other keys are ignored
-	case tea.KeyEnter:
+	switch keymap.LatinKey(msg.String()) {
+	case "enter", "y", "Y":
 		return Outcome{Kind: OutcomeConfirmed, ConfirmID: c.spec.ID}
-	case tea.KeyRunes:
-		if len(msg.Runes) != 1 {
-			return Outcome{Kind: OutcomeNone}
-		}
-
-		switch msg.Runes[0] {
-		case 'y', 'Y':
-			return Outcome{Kind: OutcomeConfirmed, ConfirmID: c.spec.ID}
-		case 'n', 'N', 'q':
-			return Outcome{Kind: OutcomeClosed}
-		}
+	case "n", "N", "q":
+		return Outcome{Kind: OutcomeClosed}
 	}
 
 	return Outcome{Kind: OutcomeNone}

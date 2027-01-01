@@ -84,7 +84,7 @@ igit pr                   # the request of the current branch, or a picker of op
 
 Press `?` for the keys of the mode you are in ([full list](docs/KEYBINDINGS.md)).
 The mouse works everywhere: the wheel scrolls whatever is under the pointer, a
-click picks a file, a list entry or a diff line.
+click picks a file, a tab, a list or menu entry, or a diff line.
 
 ## Review mode
 

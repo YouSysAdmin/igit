@@ -42,13 +42,19 @@ func (t commitTab) String() string {
 	return "?"
 }
 
+// next returns the tab after t, going around at the end.
+func (t commitTab) next() commitTab { return (t + 1) % tabCount }
+
+// prev returns the tab before t, going around at the start.
+func (t commitTab) prev() commitTab { return (t + tabCount - 1) % tabCount }
+
 // handleTabAction switches tabs for the tab_*, next_tab and prev_tab actions.
 func (c *CommitModel) handleTabAction(action keymap.Action) tea.Cmd {
 	switch action { //nolint:exhaustive // only the tab actions reach here
 	case keymap.ActionNextTab:
-		return c.switchTab((c.tab + 1) % tabCount)
+		return c.switchTab(c.tab.next())
 	case keymap.ActionPrevTab:
-		return c.switchTab((c.tab + tabCount - 1) % tabCount)
+		return c.switchTab(c.tab.prev())
 	}
 
 	return c.switchTab(tabForAction(action))

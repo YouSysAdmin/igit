@@ -1160,3 +1160,19 @@ func TestModel_HelpOverlayNeverExceedsTerminal(t *testing.T) {
 		})
 	}
 }
+
+func TestModel_ConfirmationsOnUkrainianLayout(t *testing.T) {
+	yes, no := keyRunes("н"), keyRunes("т") // the y and n keys
+	m := Model{inConfirmDiscard: true}
+	next, cmd := m.handleConfirmDiscardKey(no)
+	assert.Nil(t, cmd)
+	assert.False(t, next.(Model).inConfirmDiscard)
+
+	next, cmd = m.handleConfirmDiscardKey(yes)
+	require.NotNil(t, cmd)
+	assert.True(t, next.(Model).discarded)
+
+	_, cmd = m.handleStageQuitKey(yes)
+	require.NotNil(t, cmd)
+	assert.Equal(t, tea.QuitMsg{}, cmd())
+}

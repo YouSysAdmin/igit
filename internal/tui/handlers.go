@@ -162,7 +162,7 @@ func (m Model) handleEnterKey() (tea.Model, tea.Cmd) {
 
 // handleConfirmDiscardKey handles keys during discard confirmation prompt.
 func (m Model) handleConfirmDiscardKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch msg.String() {
+	switch keymap.LatinKey(msg.String()) {
 	case "y", "Q":
 		m.discarded = true
 

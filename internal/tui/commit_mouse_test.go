@@ -1,11 +1,16 @@
 package tui
 
 import (
+	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/yousysadmin/igit/internal/tui/overlay"
 )
 
 func wheel(x, y int, down bool) tea.MouseMsg {
@@ -110,4 +115,71 @@ func TestCommitModel_GlobalNavigation(t *testing.T) {
 	// empty diff: hunk keys are inert
 	c.installRaw(c.staging.spec, "")
 	assert.Nil(t, c.Update(keyRunes("]")))
+}
+
+func TestCommitModel_ClickTabs(t *testing.T) {
+	for _, width := range []int{200, 120, 100, 60} {
+		c := newTestCommit(t, newRepoMock(sampleStatus()))
+		c.Update(tea.WindowSizeMsg{Width: width, Height: 40})
+		loadAll(t, c)
+		for _, want := range []commitTab{tabBranches, tabLog, tabStash, tabFiles} {
+			// what a click hits is read off the screen, not off the layout code
+			strip := ansi.Strip(strings.Split(c.View(), "\n")[1])
+			label := want.String()
+			if !strings.Contains(strip, label) {
+				label = ">"
+			}
+
+			before, _, found := strings.Cut(strip, label)
+			require.True(t, found, "width %d: %q has no %q", width, strip, label)
+			drainCommit(t, c, c.Update(click(lipgloss.Width(before), 1)))
+			assert.Equal(t, want, c.tab, "width %d, strip %q", width, strip)
+			assert.Equal(t, focusSide, c.focus)
+		}
+	}
+}
+
+func TestCommitModel_ClickPreviousTabInNarrowPane(t *testing.T) {
+	c := newTestCommit(t, newRepoMock(sampleStatus()))
+	c.Update(tea.WindowSizeMsg{Width: 60, Height: 40})
+	loadAll(t, c)
+	strip := ansi.Strip(strings.Split(c.View(), "\n")[1])
+	require.Contains(t, strip, "< Files >")
+	before, _, _ := strings.Cut(strip, "<")
+	x := lipgloss.Width(before)
+	for _, dx := range []int{-1, 0, 1} {
+		drainCommit(t, c, c.switchTab(tabFiles))
+		drainCommit(t, c, c.Update(click(x+dx, 1)))
+		assert.Equal(t, tabStash, c.tab, "offset %d", dx)
+	}
+
+	assert.Nil(t, c.Update(click(x+2, 1)), "the active tab is already open")
+	assert.Equal(t, tabStash, c.tab)
+}
+
+func TestCommitModel_ClickMenuItem(t *testing.T) {
+	c := newTestCommit(t, newRepoMock(sampleStatus()))
+	loadAll(t, c)
+	press(t, c, "A")
+	require.Equal(t, overlay.KindMenu, c.overlay.Kind())
+	for y, line := range strings.Split(c.View(), "\n") {
+		if before, _, ok := strings.Cut(ansi.Strip(line), "[k]"); ok {
+			c.Update(click(lipgloss.Width(before), y))
+
+			break
+		}
+	}
+
+	assert.Equal(t, overlay.KindConfirm, c.overlay.Kind(), "the click picked amend, which asks first")
+}
+
+func TestCommitModel_MenuAndConfirmOnUkrainianLayout(t *testing.T) {
+	c := newTestCommit(t, newRepoMock(sampleStatus()))
+	loadAll(t, c)
+	press(t, c, "Ф") // A
+	require.Equal(t, overlay.KindMenu, c.overlay.Kind())
+	press(t, c, "л") // k
+	require.Equal(t, overlay.KindConfirm, c.overlay.Kind())
+	press(t, c, "т") // n
+	assert.False(t, c.overlay.Active())
 }

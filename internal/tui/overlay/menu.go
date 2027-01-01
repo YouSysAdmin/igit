@@ -12,6 +12,7 @@ import (
 
 const (
 	menuBorderPad = 4
+	menuTop       = 2 // border and padding above the first item
 	menuChrome    = 6 // border (2) + padding (2) + breathing room (2)
 )
 
@@ -39,7 +40,7 @@ type menuOverlay struct {
 
 func (o *menuOverlay) open(spec MenuSpec) {
 	o.spec = spec
-	o.ListNav = ListNav{chrome: menuChrome, height: o.height}
+	o.ListNav = ListNav{chrome: menuChrome, top: menuTop, height: o.height}
 	o.reset(len(spec.Items))
 }
 
@@ -50,11 +51,10 @@ func (o *menuOverlay) handleKey(msg tea.KeyMsg, action keymap.Action) Outcome {
 		return Outcome{Kind: OutcomeClosed}
 	}
 
-	if msg.Type == tea.KeyRunes && len(msg.Runes) == 1 && !msg.Alt {
-		for _, it := range o.spec.Items {
-			if it.Key != 0 && it.Key == msg.Runes[0] {
-				return Outcome{Kind: OutcomeMenuChosen, MenuChoice: it.ID}
-			}
+	pressed := keymap.LatinKey(msg.String())
+	for _, it := range o.spec.Items {
+		if it.Key != 0 && string(it.Key) == pressed {
+			return Outcome{Kind: OutcomeMenuChosen, MenuChoice: it.ID}
 		}
 	}
 
@@ -78,8 +78,12 @@ func (o *menuOverlay) chooseCurrent() Outcome {
 	return Outcome{Kind: OutcomeMenuChosen, MenuChoice: o.spec.Items[o.cursor].ID}
 }
 
-// handleMouse moves the cursor with the wheel. Clicks are swallowed.
+// handleMouse moves the cursor with the wheel. A left click on an item picks it.
 func (o *menuOverlay) handleMouse(msg tea.MouseMsg) Outcome {
+	if o.handleClick(msg) {
+		return o.chooseCurrent()
+	}
+
 	o.handleWheel(msg)
 
 	return Outcome{Kind: OutcomeNone}

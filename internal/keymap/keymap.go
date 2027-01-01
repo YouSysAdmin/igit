@@ -48,15 +48,15 @@ func (km *Keymap) Resolve(key string) Action {
 		return a
 	}
 
-	return km.bindings[latinKey(key)]
+	return km.bindings[LatinKey(key)]
 }
 
 // ResolveChord returns the action bound to the chord (prefix, second), or empty
 // Action if unbound. The halves are looked up as typed first. Each one the
 // user's layout changed is then retried as its Latin QWERTY equivalent.
 func (km *Keymap) ResolveChord(prefix, second string) Action {
-	for _, p := range []string{prefix, latinKey(prefix)} {
-		for _, s := range []string{second, latinKey(second)} {
+	for _, p := range []string{prefix, LatinKey(prefix)} {
+		for _, s := range []string{second, LatinKey(second)} {
 			if a, ok := km.bindings[p+">"+s]; ok {
 				return a
 			}
@@ -126,7 +126,7 @@ func (km *Keymap) IsChordLeader(key string) bool {
 		return false
 	}
 
-	_, ok := km.chordPrefixes()[latinKey(key)]
+	_, ok := km.chordPrefixes()[LatinKey(key)]
 
 	return ok
 }

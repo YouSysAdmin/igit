@@ -445,7 +445,7 @@ func TestCommitModel_BranchTargetRefusals(t *testing.T) {
 		for _, key := range []string{"g", "o", "m", "U"} {
 			press(t, c, key)
 			assert.False(t, c.overlay.Active())
-			assert.Contains(t, c.statusBarText(), "works on the branches tab", "key %q", key)
+			assert.Contains(t, c.statusBarText(), "works on the Branches tab", "key %q", key)
 		}
 	})
 

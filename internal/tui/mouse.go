@@ -210,7 +210,11 @@ func (m Model) handleOverlayMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		m.cancelThemeSelect()
 	case overlay.OutcomeFileChosen:
 		return m.jumpToFile(out.FileChoice.Path)
-	case overlay.OutcomeClosed, overlay.OutcomeNone, overlay.OutcomeConfirmed, overlay.OutcomeMenuChosen,
+	case overlay.OutcomeMenuChosen:
+		if isPRMenuChoice(out.MenuChoice) {
+			return m.handlePRMenuChoice(out.MenuChoice)
+		}
+	case overlay.OutcomeClosed, overlay.OutcomeNone, overlay.OutcomeConfirmed,
 		overlay.OutcomePromptSubmitted, overlay.OutcomePromptEditor:
 	}
 
