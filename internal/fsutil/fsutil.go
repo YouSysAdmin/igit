@@ -70,3 +70,55 @@ func MkdirAllFor(path string) error {
 	}
 	return nil
 }
+
+// WriteTemp writes data to a new temp file named after pattern (see
+// os.CreateTemp) and returns its path. The file is removed on every failure,
+// on success the caller removes it.
+func WriteTemp(pattern string, data []byte) (string, error) {
+	f, err := os.CreateTemp("", pattern)
+	if err != nil {
+		return "", fmt.Errorf("create temp file: %w", err)
+	}
+
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		_ = os.Remove(f.Name())
+
+		return "", fmt.Errorf("write temp file: %w", err)
+	}
+
+	if err := f.Close(); err != nil {
+		_ = os.Remove(f.Name())
+
+		return "", fmt.Errorf("close temp file: %w", err)
+	}
+
+	return f.Name(), nil
+}
+
+// RelInside returns path relative to root, and whether it stays inside it. A
+// relative path is taken as relative to root. A name that merely starts with
+// two dots ("..cfg") is inside. Symlinks are not resolved.
+func RelInside(root, path string) (string, bool) {
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(root, path)
+	}
+
+	rel, err := filepath.Rel(root, path)
+	if err != nil || !filepath.IsLocal(rel) {
+		return "", false
+	}
+
+	return rel, true
+}
+
+// ConfigPath returns a path under the igit config directory (~/.config/igit),
+// or an empty string when the home directory is unknown.
+func ConfigPath(elem ...string) string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return ""
+	}
+
+	return filepath.Join(append([]string{home, ".config", "igit"}, elem...)...)
+}

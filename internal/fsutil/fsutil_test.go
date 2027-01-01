@@ -135,3 +135,37 @@ func TestExpandHome(t *testing.T) {
 	assert.Equal(t, "rel/~x", ExpandHome("rel/~x"))
 	assert.Equal(t, "~user/x", ExpandHome("~user/x"))
 }
+
+func TestWriteTemp(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir())
+	path, err := WriteTemp("igit-*.txt", []byte("body"))
+	require.NoError(t, err)
+
+	data, err := os.ReadFile(path) //nolint:gosec // path comes from WriteTemp
+	require.NoError(t, err)
+	assert.Equal(t, "body", string(data))
+}
+
+func TestRelInside(t *testing.T) {
+	tests := []struct {
+		path, want string
+		ok         bool
+	}{
+		{path: "a/b.go", want: "a/b.go", ok: true},
+		{path: "/repo/a.go", want: "a.go", ok: true},
+		{path: "..cfg", want: "..cfg", ok: true},
+		{path: "/repo", want: ".", ok: true},
+		{path: "../x"},
+		{path: "/repo-other/x"},
+	}
+	for _, tc := range tests {
+		got, ok := RelInside("/repo", tc.path)
+		assert.Equal(t, tc.ok, ok, tc.path)
+		assert.Equal(t, tc.want, got, tc.path)
+	}
+}
+
+func TestConfigPath(t *testing.T) {
+	t.Setenv("HOME", "/home/someone")
+	assert.Equal(t, "/home/someone/.config/igit/themes", ConfigPath("themes"))
+}
